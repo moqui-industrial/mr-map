@@ -1,0 +1,28 @@
+<screen-outline title="Circles">
+    <description>Manage membership. Open the shared map to see positions or start a share.</description>
+    <link type="implements" artifact="screen:component://mr-map/screen/Map/Circles.xml"/>
+    <section id="srv7y" title="Circle membership">
+        <element id="ep5wx" kind="form" label="Create">
+            <interaction>Name a circle.</interaction>
+            <response>List the circle with the creator as its only member. No position is shared.</response>
+            <link type="designs" ref="story/ShareWithCircle#ac1rx"/>
+        </element>
+        <element id="eq6bx" kind="form" label="Invite">
+            <interaction>Select a person to invite.</interaction>
+            <response>Offer the recipient Accept and Decline. Access begins on acceptance.</response>
+            <link type="designs" ref="story/ShareWithCircle#ac2iv"/>
+            <link type="designs" ref="story/ShareWithCircle#ac3jn"/>
+        </element>
+        <element id="ef3mp" kind="link" label="People">
+            <interaction>Open the live panel. Choose the circle and precision. Confirm sharing.</interaction>
+            <response>Show the current audience, including the effect of future joins, and Stop.</response>
+            <link type="designs" ref="story/ShareWithCircle#ac4sh"/>
+            <link type="designs" ref="story/ShareWithCircle#ac9ps"/>
+        </element>
+        <element id="ek2ma" kind="button" label="Leave">
+            <interaction>Leave a circle.</interaction>
+            <response>Remove membership and end shares to the circle.</response>
+            <link type="designs" ref="story/ShareWithCircle#acalv"/>
+        </element>
+    </section>
+</screen-outline>

@@ -1,0 +1,9 @@
+<process-story title="Choose a stop">
+    <description>A traveler needs a suitable stop along the planned trip.</description>
+    <activity id="a6fyb" actors="Traveler"><action>finds nearby places open on arrival that meet accessibility needs</action></activity>
+    <activity id="ay8cu" actors="Traveler"><action>checks entrances, floors, photos, prices, ratings and menus</action></activity>
+    <activity id="aj7rk" actors="Traveler"><action>contacts the business or reserves a time</action></activity>
+    <activity id="a4wnd" actors="Traveler"><action>adds the chosen stop to a saved list and the current trip</action></activity>
+    <activity id="av3kd" actors="Traveler"><action>compares routes, traffic, transit connections, charging stops and arrival times</action></activity>
+    <activity id="axk47" actors="Traveler"><action>records the parking spot and continues on foot</action></activity>
+</process-story>

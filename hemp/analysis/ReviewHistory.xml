@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/ReviewHistory" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12. Revision 2 after the blind review.</description>
+    <overlap id="nh1tr" extent="partial">
+        <text>A share can keep a trail (LocationTrailPoint), read in pages by its owner, for the whole life of the share
+            and at most location@trail-max-days (30) after it ends. It needs an audience and an end.</text>
+        <link type="analysed" ref="story/ReviewHistory#ah1on"/>
+        <link type="existing" artifact="service:org.moqui.maps.LocationServices.get#Share"/>
+    </overlap>
+    <gap id="nh2hs">
+        <text>History shares: an ongoing share with no audience, read only by its owner, its points kept up to
+            location@history-max-days back from now (plans/initial-design.md §5.3).</text>
+        <link type="analysed" ref="story/ReviewHistory#ah1on"/>
+    </gap>
+    <gap id="nh6oq">
+        <text>Points taken offline. The phone keeps only the newest point not yet sent (crates/moqui-client/src/location.rs)
+            and report#Position refuses a point older than the latest, so a time with no signal leaves a hole. Needs a
+            bounded queue on the phone and report#Positions, a batch in any order (plans/initial-design.md §5.4).</text>
+        <link type="analysed" ref="story/ReviewHistory#ah2gp"/>
+    </gap>
+    <gap id="nh3tl">
+        <text>The Timeline: a day or a range on the map, with stops and moves computed when read.</text>
+        <link type="analysed" ref="story/ReviewHistory#ah3dy"/>
+        <link type="analysed" ref="story/ReviewHistory#ah4rg"/>
+    </gap>
+    <overlap id="nh4dl" extent="partial">
+        <text>delete#Trail deletes a share's whole trail at once. Deleting one day or a range is new.</text>
+        <link type="analysed" ref="story/ReviewHistory#ah5dl"/>
+    </overlap>
+    <overlap id="nh5gx" extent="partial">
+        <text>Maps reads and writes GPX and GeoJSON overlays. An export of a history range to them is new; an import
+            of another app's history is later.</text>
+        <link type="analysed" ref="story/ReviewHistory#ah6ex"/>
+        <link type="analysed" ref="story/ReviewHistory#ah7im"/>
+    </overlap>
+</analysis>

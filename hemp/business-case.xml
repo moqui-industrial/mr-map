@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<business-case title="MR Map" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Why MR Map exists. The design is plans/initial-design.md.</description>
+    <narrative title="Origin">The person wants the combined capabilities of Organic Maps, Google Maps and Paralino in one
+        MR Moqui app. Common tasks should work the same way everywhere. The person needs a beautiful, clear map that
+        keeps their destination, route and sharing choices together when connectivity changes.</narrative>
+    <narrative title="Trust">The person can be lost, hungry or afraid when they need the app. Every answer shows its age
+        and confidence, nothing fails without a word, and downloaded regions work with no network.</narrative>
+    <objective id="ounif" priority="high">
+        <text>I can find a place, invite a friend, navigate offline and review the trip without entering the same information twice.</text>
+        <link type="objective" ref="story/MrMap#artek"/>
+        <link type="objective" ref="story/MrMap#ashrk"/>
+        <link type="objective" ref="story/MrMap#ahstk"/>
+    </objective>
+    <objective id="oshrk" priority="high">
+        <text>My circles see where I am for as long as I choose, and only they do.</text>
+        <link type="objective" ref="story/MrMap#ashrk"/>
+    </objective>
+    <objective id="ohstk" priority="high">
+        <text>I can see where I was on any day, and delete it.</text>
+        <link type="objective" ref="story/MrMap#ahstk"/>
+    </objective>
+    <objective id="ososk" priority="high">
+        <text>In an emergency my contacts get my exact position at once, with or without a data connection.</text>
+        <link type="objective" ref="story/MrMap#asosk"/>
+    </objective>
+    <objective id="ooffk" priority="high">
+        <text>Maps, address search and routes work with no network in every region I downloaded.</text>
+        <link type="objective" ref="story/MrMap#aregk"/>
+        <link type="objective" ref="story/MrMap#artek"/>
+    </objective>
+    <objective id="ortrk" priority="high">
+        <text>A route never sends a car the wrong way on a one-way road, through a closed road or through a prohibited
+            turn, and a hiking route uses trails.</text>
+        <link type="objective" ref="story/MrMap#artek"/>
+    </objective>
+    <objective id="ovcek" priority="medium">
+        <text>I can do the main things by voice, with my hands busy.</text>
+        <link type="objective" ref="story/MrMap#avcek"/>
+    </objective>
+</business-case>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<experience-story actor="CircleMember" title="Circle Member" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <paragraph id="p1joi">
+        <text>Circle Member joins the family circle from an invitation and at once sees each member on the map, with how
+            old each position is and how much battery each phone has.</text>
+        <link type="experience" ref="story/ShareWithCircle#ac3jn"/>
+        <link type="experience" ref="story/ShareWithCircle#ac6vw"/>
+    </paragraph>
+    <paragraph id="p2alr">
+        <text>Circle Member sets an alert for when a child arrives at school, and gets it each morning. When a member's
+            battery runs low, they get a word before the phone goes dark.</text>
+        <link type="experience" ref="story/WatchPlaces#aw2al"/>
+        <link type="experience" ref="story/WatchPlaces#aw3nt"/>
+        <link type="experience" ref="story/WatchPlaces#aw6bt"/>
+    </paragraph>
+    <paragraph id="p3stl">
+        <text>When a member's position is old, the map says so and shows when it was last seen, so nobody trusts an old
+            dot as now.</text>
+        <link type="experience" ref="story/ShareWithCircle#ac7st"/>
+    </paragraph>
+</experience-story>

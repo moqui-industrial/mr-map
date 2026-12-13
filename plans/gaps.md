@@ -1,0 +1,35 @@
+# Offline release review
+
+The release test starts with a downloaded region. Disable cellular data and Wi-Fi. Force-close the app and restart the phone.
+Keep the network off until the trip ends. A server login, blank basemap or missing route fails the test.
+
+| HEMP story | Available in this checkout | Required before release |
+| --- | --- | --- |
+| DownloadRegion | Saved passes the map bounds to package setup. The device lists, filters, downloads, updates and removes prepared areas. | Publish named regions from one Overture release. Include street detail, addresses, places, trails, elevation and a routing graph. Check interrupted downloads, storage limits and atomic updates on Android. |
+| MeetAtPlace | Explore, Saved and People reuse one map. Decimal coordinates stay local during search. A fixed point uses the system share action. | Verify address coverage on a real download. Preserve the selection across the connected and downloaded screens. |
+| FindAndRoute | The Florence starter supports local address and place search, saved pins, and walking directions on mapped streets. | Route on roads and trails. Enforce access, direction and turn restrictions. Cross a region boundary. Reroute after a missed turn. |
+| AskByVoice | A downloaded dictation model can feed a place search. | Check recognition on hardware. Speak turns and handle voice commands with confirmation for actions. |
+| ShareWithCircle | Create an invite-only circle, invite, accept, decline, leave and select one audience. The server controls ongoing access. | Verify multiple accounts and background operation. Add pause, battery state and member-change notices. Keep the existing five-minute stale marker. |
+| ReviewHistory and RecordOuting | A saved point can wait for sync. | Record tracks privately without service. Resume after restart. Replay, export and delete locally. Verify retention and account separation. |
+| RaiseSos and WatchPlaces | No verified emergency workflow. | Evaluate arrival rules locally. Distinguish unsent, sent and acknowledged alerts. Never show a queued alert as delivered. Test loss of every transport. |
+| ChooseStop, Reminders and Contribute | The product scope and analysis describe these tasks. | Add opening hours, filters, trail statistics, trip reminders and queued corrections. Mark time-sensitive information with its source time. |
+
+## Android distribution
+
+The [release check](android-release.md) requires a signed APK and an in-place update through Obtainium. Both device checks remain open.
+
+## Evidence
+
+- StarterMap checks Via dei Fossi 51 to Caffè Gilli at 390 × 844. It also checks travel direction and coverage limits.
+- MapPoint checks coordinate bounds, audience selection, phone sizing and the download area.
+- MeetAtPlace checks a 390 × 844 view. It replaces system sharing with a capture function.
+- CircleActions exercises a timed approximate share over HTTP. It verifies revocation on leave.
+- ShellMapsOffline uses a simulated device, a small package and a simulated speech model. It cannot establish Android persistence or real address coverage.
+- Circles needs a separate three-account service test. Expert acceptance remains open in the HEMP reviews.
+
+## Data and connectivity
+
+Download only packages whose coverage matches the trip. A country outline alone cannot support street navigation.
+Show missing data before departure. Keep the last usable revision during replacement.
+Use a network for initial downloads, fresh traffic and synchronization. A disconnected phone cannot obtain a friend's current position.
+Show the age of the last report. Never imply that another person received a message without confirmation.

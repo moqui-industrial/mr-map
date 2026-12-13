@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<experience-story actor="Traveler" title="Traveler" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <paragraph id="p1reg">
+        <text>Traveler downloads their state before a trip, sees its size first, and updates all their regions at once
+            when a new release comes.</text>
+        <link type="experience" ref="story/DownloadRegion#ad4ls"/>
+        <link type="experience" ref="story/DownloadRegion#ad5dl"/>
+        <link type="experience" ref="story/DownloadRegion#ad6up"/>
+    </paragraph>
+    <paragraph id="p2fnd">
+        <text>Traveler types or says an address. The result says if it is the exact house, only the street, or only the
+            postal area, and when nothing is found it says what to try next.</text>
+        <link type="experience" ref="story/FindAndRoute#ar1sr"/>
+        <link type="experience" ref="story/FindAndRoute#ar2mt"/>
+        <link type="experience" ref="story/FindAndRoute#ar3nf"/>
+    </paragraph>
+    <paragraph id="p3drv">
+        <text>Traveler drives with the phone in a holder and the screen off. Each turn is spoken before it comes. After a
+            wrong turn, a new route comes at once, also with no signal.</text>
+        <link type="experience" ref="story/FindAndRoute#ar6nv"/>
+        <link type="experience" ref="story/FindAndRoute#ar7tn"/>
+        <link type="experience" ref="story/FindAndRoute#ar8rr"/>
+    </paragraph>
+    <paragraph id="p4voi">
+        <text>With hands busy, Traveler says "route to the trailhead on foot", hears the route said back, and says yes.</text>
+        <link type="experience" ref="story/AskByVoice#av1ak"/>
+        <link type="experience" ref="story/AskByVoice#av2cf"/>
+    </paragraph>
+</experience-story>

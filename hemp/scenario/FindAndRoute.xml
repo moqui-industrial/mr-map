@@ -1,0 +1,5 @@
+<test-scenario story="story/FindAndRoute">
+    <description>Open the starter map on a fresh install without a server. Confirm its coverage before routing.</description>
+    <step id="cflor"><text>Find Via dei Fossi 51 in Florence offline. Search for Caffè Gilli. Select each endpoint on the same map.</text><link type="tests" ref="story/FindAndRoute#ar2mt"/></step>
+    <step id="cwalk"><text>Calculate a walk between reachable entrances. Follow connected segments only. Refuse a route outside the installed area.</text><link type="tests" ref="story/FindAndRoute#ar4pf"/></step>
+</test-scenario>

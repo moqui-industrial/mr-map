@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<experience-story actor="Sharer" title="Sharer" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <paragraph id="p1day">
+        <text>Sharer shares their location with a family circle and a friends circle, exact with family and approximate
+            with friends. The phone sends in the background, and the notification says who sees it.</text>
+        <link type="experience" ref="story/ShareWithCircle#ac4sh"/>
+        <link type="experience" ref="story/ShareWithCircle#ac5bg"/>
+    </paragraph>
+    <paragraph id="p2hik">
+        <text>Before a hike, Sharer downloads the state, finds the trailhead, and asks for a hiking route. On the trail
+            there is no signal; the map, the route and the spoken turns still work.</text>
+        <link type="experience" ref="story/DownloadRegion#ad5dl"/>
+        <link type="experience" ref="story/FindAndRoute#ar4pf"/>
+        <link type="experience" ref="story/FindAndRoute#ar7tn"/>
+    </paragraph>
+    <paragraph id="p3sos">
+        <text>When Sharer is hurt or lost, they press SOS, or say "SOS". Their emergency contacts get the exact position
+            and its trail. The texts go from the phone even when there is no data, and wait for a signal when there is none.</text>
+        <link type="experience" ref="story/RaiseSos#as2go"/>
+        <link type="experience" ref="story/RaiseSos#as5sm"/>
+        <link type="experience" ref="story/AskByVoice#av1ak"/>
+    </paragraph>
+    <paragraph id="p4his">
+        <text>At the end of a month Sharer looks back at where they went, and deletes the days they want gone.</text>
+        <link type="experience" ref="story/ReviewHistory#ah3dy"/>
+        <link type="experience" ref="story/ReviewHistory#ah5dl"/>
+    </paragraph>
+</experience-story>

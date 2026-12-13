@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Find and Route" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Search, routing and navigation, online or offline (plans/initial-design.md §5.10 to §5.12).</description>
+    <activity id="ar1sr" actors="Traveler"><action>records a search for an address or a place</action></activity>
+    <activity id="ar2mt" actors="Traveler"><action>reviews the results, each with its match level: exact, street, postal area</action></activity>
+    <alternate after="ar2mt">
+        <activity id="ar3nf" actors="Traveler"><condition>If nothing matches</condition><action>reviews what was not found and the next thing to try</action></activity>
+    </alternate>
+    <activity id="ar4pf" actors="Traveler"><action>records a route request by car, on foot, on a hike or by bicycle</action></activity>
+    <activity id="ar5rv" actors="Traveler"><action>reviews the route: distance, time, climb, the data release and its warnings</action></activity>
+    <activity id="ar6nv" actors="Traveler"><action>records the start of navigation</action></activity>
+    <activity id="ar7tn" actors="Traveler"><condition>While navigating, also with the screen off and no network</condition><action>hears each turn before it, with its distance and the arrival time</action></activity>
+    <alternate after="ar7tn">
+        <activity id="ar8rr" actors="Traveler"><condition>If they leave the route</condition><action>reviews the new route from where they are</action></activity>
+    </alternate>
+    <activity id="ar9ar" actors="Traveler"><action>reviews the arrival</action></activity>
+    <activity id="arakh" actors="Traveler" phase="next"><condition>On a hike</condition><action>reviews the elevation profile and the trail's surface</action></activity>
+</process-story>

@@ -1,0 +1,36 @@
+#field {position:fixed;inset:0;z-index:3000;isolation:isolate;background:#f3f1e9;color:#182e33;font:15px/1.4 system-ui,sans-serif;--ink:#124e4a;--blue:#1967dc;--shade:0 3px 16px #0f313026}
+#field * {box-sizing:border-box}
+#field canvas {position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#field .icon {font-family:"Material Symbols Outlined";font-size:23px;line-height:1}
+#field button,#field input {font:inherit;color:inherit;border:0;background:transparent}
+#field button {cursor:pointer;min-height:44px;min-width:44px;display:inline-flex;gap:6px;align-items:center;justify-content:center;border-radius:24px;font-weight:600;padding:0 10px}
+#field button:active {background:#c8e6e2}
+#field .primary {background:var(--ink);color:white;padding:0 18px}
+#field .round {width:46px;height:46px;background:white;box-shadow:var(--shade)}
+#field .top {position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:14px;right:14px;max-width:540px;margin:auto}
+#field form {display:flex;align-items:center;padding:4px 6px 4px 15px;background:white;border-radius:32px;box-shadow:var(--shade);gap:8px;color:var(--ink)}
+#field input {flex:1;min-width:0;height:44px;outline-offset:0;font-size:16px}
+#field .chips {display:flex;gap:7px;overflow:auto;padding:10px 0;scrollbar-width:none}
+#field .chips button {flex:none;font-size:13px;background:#fff;box-shadow:0 1px 4px #26404729;min-height:35px;padding:0 13px}
+#field .chips .icon {font-size:18px}
+#field .rail {position:absolute;right:13px;top:calc(env(safe-area-inset-top) + 137px);display:grid;gap:9px}
+#field .panel {position:absolute;bottom:0;left:0;right:0;max-width:560px;margin:auto;background:#fff;box-shadow:0 -3px 22px #19363219;border-radius:26px 26px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+#field .content {max-height:48dvh;overflow:auto;padding:15px 18px 12px}
+#field h2 {font:bold 20px/1.25 system-ui;margin:0;letter-spacing:-.4px;overflow-wrap:anywhere}
+#field .rowline {display:flex;align-items:center;justify-content:space-between;gap:6px}
+#field small {display:block;color:#526569;font-size:13px;margin:3px 0}
+#field .actions {display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+#field nav {border-top:1px solid #e4ebe7;display:flex;padding:6px 10px 9px}
+#field nav button {flex:1;flex-direction:column;gap:1px;font-size:12px;color:#566966;min-height:49px}
+#field nav button.on {color:var(--ink);background:#def2eb}
+#field .item {display:flex;width:100%;text-align:left;justify-content:flex-start;gap:12px;padding:9px 0;border-bottom:1px solid #edf0eb;border-radius:0;font-size:14px}
+#field .item small {font-weight:400}
+#field .credit {position:absolute;bottom:100%;left:15px;font-size:10px;line-height:20px;background:#ffffffdf;border-radius:4px;padding:0 6px}
+#field .notice {position:absolute;bottom:calc(100% + 28px);left:12px;right:12px;background:#163833;color:white;border-radius:13px;padding:12px;box-shadow:var(--shade)}
+#field .notice:empty {display:none}
+#field .eyebrow {font-size:11px;letter-spacing:1.3px;font-weight:750;color:var(--ink);text-transform:uppercase;margin-bottom:4px}
+#field .danger {color:#ab3823}
+#field .loading {position:absolute;top:45%;width:100%;text-align:center;padding:24px}
+#field[hidden] {display:none}
+#field .record {color:#ae322c;font-weight:700}
+@media (max-height:530px){#field .chips{display:none}#field .rail{top:80px}#field .content{max-height:39dvh}}

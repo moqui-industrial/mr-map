@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Watch Places" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Places of a circle, arrive and leave alerts, and privacy zones (plans/initial-design.md §5.7).</description>
+    <activity id="aw1pl" actors="CircleMember"><action>records a place of the circle: a name, a point and a radius</action></activity>
+    <activity id="aw2al" actors="CircleMember"><action>records an alert for a member's arrival at or departure from a place</action></activity>
+    <activity id="aw3nt" actors="CircleMember"><condition>When the member's position crosses the place's border</condition><action>reviews the alert, with the time</action></activity>
+    <activity id="aw6bt" actors="CircleMember"><condition>When a member's battery is low</condition><action>reviews the low battery alert</action></activity>
+    <activity id="aw4ck" actors="Sharer"><action>records a check-in: tell these people once when I arrive at this place</action></activity>
+    <break/>
+    <activity id="aw5pz" actors="Sharer"><action>records a privacy zone where circles see an approximate position, only the zone's name, or nothing</action></activity>
+</process-story>

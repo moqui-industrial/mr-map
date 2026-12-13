@@ -1,0 +1,28 @@
+<analysis story="story/ChooseStop">
+    <overlap id="n3w9c" extent="partial">
+        <text>In Browse, search an imported place and select Save place. Views lists saved places. A view stores the map extent, not a trip.</text>
+        <link type="analysed" ref="story/ChooseStop#a6fyb"/>
+        <link type="analysed" ref="story/ChooseStop#a4wnd"/>
+        <link type="analysed" ref="story/ChooseStop#axk47"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Browse.xml"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Views.xml"/>
+    </overlap>
+    <gap id="nv1p4">
+        <text>Resolve duplicate providers by stable place identity. Keep separate branches. Filter by route distance, local opening times and accessibility.
+            Unknown hours must stay unknown. Add entrances, indoor maps, street imagery, menus and ratings with source and age.</text>
+        <link type="analysed" ref="story/ChooseStop#a6fyb"/>
+        <link type="analysed" ref="story/ChooseStop#ay8cu"/>
+    </gap>
+    <gap id="nxt8h">
+        <text>Connect verified contact and reservation providers. Ask before transmitting personal information. Distinguish a request from a confirmed reservation.</text>
+        <link type="analysed" ref="story/ChooseStop#aj7rk"/>
+    </gap>
+    <gap id="n8x39">
+        <text>Organize saved points in lists. Add ordered stops, alternatives and optimization to FindAndRoute.
+            Add transit schedules, live delays, closures, tolls, vehicle profiles and charging. Show feed age and disconnected states.
+            Preserve the parked position when switching from driving to walking.</text>
+        <link type="analysed" ref="story/ChooseStop#a4wnd"/>
+        <link type="analysed" ref="story/ChooseStop#av3kd"/>
+        <link type="analysed" ref="story/ChooseStop#axk47"/>
+    </gap>
+</analysis>

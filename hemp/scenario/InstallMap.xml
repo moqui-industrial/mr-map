@@ -1,0 +1,5 @@
+<test-scenario story="story/InstallMap">
+    <step id="capki"><text>Add the approved source to Obtainium. Install the signed APK. Sign in and verify that the map opens.</text><link type="tests" ref="story/InstallMap#ainst"/></step>
+    <step id="capkd"><text>Download central Florence. Disconnect, save a point and confirm local search after restart.</text><link type="tests" ref="story/InstallMap#ainst"/></step>
+    <step id="capku"><text>Reconnect and update through the same source. Disconnect again. Confirm the same account, region and saved point without a reinstall.</text><link type="tests" ref="story/InstallMap#aupgd"/></step>
+</test-scenario>

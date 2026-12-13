@@ -13,6 +13,7 @@ tag=v$version
 [[ $CERT_SHA256 =~ ^[[:xdigit:]]{64}$ ]] || { echo "Use 64 hex digits for CERT_SHA256" >&2; exit 2; }
 
 # Keep the verified copy stable while uploading. Never read the signing key.
+assets=$(cd "$(dirname "$0")/android/offline" && pwd)
 work=$(mktemp -d -p "$HOME" .android-release.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 name="mr-map-$version.apk"
@@ -34,8 +35,11 @@ if [[ ${CHECK_ONLY:-0} == 1 ]]; then
     exit 0
 fi
 
-gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes "" "$name" SHA256SUMS
+cp "$assets/credits.txt" "$assets/florence.json" .
+sha256sum credits.txt florence.json >> SHA256SUMS
+gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes "Android preview with central Florence map data." \
+    "$name" SHA256SUMS credits.txt florence.json
 gh release download "$tag" --repo "$repo" --dir downloaded
 cmp SHA256SUMS downloaded/SHA256SUMS
-cmp "$name" "downloaded/$name"
+(cd downloaded && sha256sum -c SHA256SUMS)
 echo "Verified the downloaded draft. Review the assets and release notes before publishing."

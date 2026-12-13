@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Raise SOS" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>An emergency (plans/initial-design.md §5.5).</description>
+    <activity id="as1ec" actors="Sharer"><action>records their emergency contacts</action></activity>
+    <break/>
+    <activity id="as2go" actors="Sharer"><action>records an SOS</action></activity>
+    <alternate after="as2go">
+        <activity id="as2cn" actors="Sharer"><condition>If they started it by mistake</condition><action>records a cancel before it is sent</action></activity>
+    </alternate>
+    <activity id="as3tl" actors="EmergencyContact"><action>reviews the SOS notice with the exact position, its accuracy and its time</action></activity>
+    <alternate after="as3tl">
+        <activity id="as4gl" actors="EmergencyContact"><condition>If the contact has no account</condition><action>reviews the position on the guest link</action></activity>
+    </alternate>
+    <alternate after="as2go">
+        <activity id="as5sm" actors="EmergencyContact"><condition>If the server does not confirm the SOS at once</condition><action>reviews the text message with the position, its accuracy and its time</action></activity>
+    </alternate>
+    <activity id="as5cl" actors="Sharer" phase="now"><action>records a call to the local emergency number</action></activity>
+    <activity id="as6tr" actors="EmergencyContact"><action>reviews the live position and trail until the SOS ends</action></activity>
+    <activity id="as7rt" actors="EmergencyContact"><action>records a route to the Sharer's position</action></activity>
+    <activity id="as8en" actors="Sharer"><action>records the end of the SOS</action></activity>
+</process-story>

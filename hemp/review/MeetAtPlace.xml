@@ -1,0 +1,20 @@
+<implementation-review story="story/MeetAtPlace">
+    <round>
+        <item id="v8ktq" support="supported">
+            <link type="reviews" ref="story/MeetAtPlace#a8ktq"/>
+            <text>The phone check selected a decimal pair without a geocoder. Address coverage depends on installed data.</text>
+        </item>
+        <item id="v9grz" support="supported">
+            <link type="reviews" ref="story/MeetAtPlace#a9grz"/>
+            <text>Invalid coordinates leave the marker in place.</text>
+        </item>
+        <item id="v72yf" support="supported">
+            <link type="reviews" ref="story/MeetAtPlace#a72yf"/>
+            <text>Explore returns to the same marker after Saved and People.</text>
+        </item>
+        <item id="v3mqx" support="supported">
+            <link type="reviews" ref="story/MeetAtPlace#a3mqx"/>
+            <text>The system share action receives coordinates only. The test replaces the share target and checks the audience.</text>
+        </item>
+    </round>
+</implementation-review>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entity-facade-xml type="seed">
+    <moqui.basic.Enumeration enumId="CrtCircle" enumTypeId="ChatRoomType" enumCode="circle"
+            optionValue="invite-only" description="Circle"/>
+</entity-facade-xml>

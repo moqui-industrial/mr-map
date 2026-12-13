@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/WatchPlaces" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12. Revision 2 after the blind review.</description>
+    <overlap id="nw1pl" extent="partial">
+        <text>Saved places exist per user (Maps/places.geojson) and GeoPoint holds a point. A place shared by a circle,
+            with a radius, is new (mr.map.CirclePlace).</text>
+        <link type="analysed" ref="story/WatchPlaces#aw1pl"/>
+    </overlap>
+    <gap id="nw2al">
+        <text>Arrive and leave alerts with hysteresis (mr.map.PlaceAlert, mr.map.PlacePresence, a SECA on
+            report#Position and report#Positions), and the one-use check-in. Check In is in Maps' Future-Plans.</text>
+        <link type="analysed" ref="story/WatchPlaces#aw2al"/>
+        <link type="analysed" ref="story/WatchPlaces#aw3nt"/>
+        <link type="analysed" ref="story/WatchPlaces#aw4ck"/>
+    </gap>
+    <gap id="nw4bt">
+        <text>Low battery alerts: the phone sends no battery level today (plans/initial-design.md §5.6).</text>
+        <link type="analysed" ref="story/WatchPlaces#aw6bt"/>
+    </gap>
+    <gap id="nw3pz">
+        <text>Privacy zones, applied on the server before a circle share's position is written (mr.map.PrivacyZone).
+            The approximate grid exists; a named zone does not.</text>
+        <link type="analysed" ref="story/WatchPlaces#aw5pz"/>
+    </gap>
+</analysis>

@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<requirements xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>One map for the combined capabilities of Organic Maps, Google Maps and Paralino.
+        See plans/product.md for the acceptance scenarios and remaining coverage.</description>
+    <requirement id="runif">
+        <text>I can use the same destination for search, directions and sharing. Reviewing a friend or losing signal
+            preserves my route. Sharing a destination never starts sharing my location.</text>
+        <link type="requires" ref="story/MeetAtPlace#a72yf"/>
+        <link type="requires" ref="story/MeetAtPlace#a3mqx"/>
+        <link type="requires" ref="story/FindAndRoute#ar1sr"/>
+        <link type="requires" ref="story/FindAndRoute#ar6nv"/>
+        <link type="requires" ref="story/ShareWithCircle#ac6vw"/>
+    </requirement>
+    <requirement id="rlook">
+        <text>I can read the next turn, see who can see me and stop sharing in bright light or darkness.
+            These actions remain available with large text and a screen reader.</text>
+        <link type="requires" ref="story/FindAndRoute#ar7tn"/>
+        <link type="requires" ref="story/ShareWithCircle#ac9ps"/>
+    </requirement>
+    <requirement id="r1own">
+        <text>Only the Sharer starts a share of their location, on a phone they hold. No administrator, circle owner or
+            schedule starts one, and no other reader sees it.</text>
+        <link type="requires" ref="story/ShareWithCircle#ac4sh"/>
+    </requirement>
+    <requirement id="r2vis">
+        <text>The Sharer always sees every share that is on, who sees it, and a way to stop it, wherever they are in the
+            app and on the phone, and again at set times.</text>
+        <link type="requires" ref="story/ShareWithCircle#ac9ps"/>
+        <link type="requires" ref="story/ShareWithCircle#ac3nt"/>
+        <link type="requires" ref="story/Reminders#at1rm"/>
+    </requirement>
+    <requirement id="r9gap">
+        <text>History and an SOS trail have no hole from a time with no signal.</text>
+        <link type="requires" ref="story/ReviewHistory#ah2gp"/>
+        <link type="requires" ref="story/RaiseSos#as6tr"/>
+    </requirement>
+    <requirement id="r0liv">
+        <text>A person who joins a circle sees its members, and a person who leaves sees nobody in it any more.</text>
+        <link type="requires" ref="story/ShareWithCircle#ac3jn"/>
+        <link type="requires" ref="story/ShareWithCircle#acalv"/>
+    </requirement>
+    <requirement id="r3age">
+        <text>Every position shows when it was taken and its accuracy. Every route shows its data release. Every search
+            result shows its match level.</text>
+        <link type="requires" ref="story/ShareWithCircle#ac6vw"/>
+        <link type="requires" ref="story/FindAndRoute#ar2mt"/>
+        <link type="requires" ref="story/FindAndRoute#ar5rv"/>
+    </requirement>
+    <requirement id="r4off">
+        <text>After a cold start without a network, open each downloaded region. Search, save, route, reroute, speak directions and record tracks locally.
+            Keep private history available. Show the age of remote information and distinguish pending delivery from confirmed receipt.</text>
+        <link type="requires" ref="story/DownloadRegion#ad8op"/>
+        <link type="requires" ref="story/DownloadRegion#ad9sr"/>
+        <link type="requires" ref="story/DownloadRegion#ad5dl"/>
+        <link type="requires" ref="story/FindAndRoute#ar4pf"/>
+    </requirement>
+    <requirement id="r5leg">
+        <text>A route never uses a road against its one-way direction, a road closed to the mode, or a prohibited turn.</text>
+        <link type="requires" ref="story/FindAndRoute#ar5rv"/>
+    </requirement>
+    <requirement id="r6sos">
+        <text>An SOS reaches every emergency contact quickly, with or without a data connection or a working server, with the
+            position, its accuracy and its time.</text>
+        <link type="requires" ref="story/RaiseSos#as3tl"/>
+        <link type="requires" ref="story/RaiseSos#as5sm"/>
+    </requirement>
+    <requirement id="r7del">
+        <text>The Sharer can delete any part of their history at once, and a deleted point leaves no trace.</text>
+        <link type="requires" ref="story/ReviewHistory#ah5dl"/>
+    </requirement>
+    <requirement id="r8say">
+        <text>When something cannot be done, the app says so and names the next thing to try.</text>
+        <link type="requires" ref="story/FindAndRoute#ar3nf"/>
+        <link type="requires" ref="story/AskByVoice#av4no"/>
+    </requirement>
+    <requirement id="r5bgn">
+        <text>I can choose a suitable stop, compare arrival times and continue the trip with my original destination.</text>
+        <link type="requires" ref="story/ChooseStop#a6fyb"/>
+        <link type="requires" ref="story/ChooseStop#av3kd"/>
+    </requirement>
+    <requirement id="r2nbs">
+        <text>I can record, review and export an outing without a network or an audience.</text>
+        <link type="requires" ref="story/RecordOuting#as8he"/>
+        <link type="requires" ref="story/RecordOuting#ak2nw"/>
+    </requirement>
+    <requirement id="r89ag">
+        <text>I can correct a place and control what others see without publishing my private history.</text>
+        <link type="requires" ref="story/Contribute#ack97"/>
+        <link type="requires" ref="story/Contribute#azu8m"/>
+    </requirement>
+    <idea id="i1e2e">
+        <text>End-to-end encrypted positions, as Paralino has: the server holds only ciphertext
+            (plans/initial-design.md §5.14).</text>
+    </idea>
+    <idea id="i2bat" status="incorporated">
+        <text>Battery level of each member on the circle map, as Paralino shows it.</text>
+        <link type="incorporates" ref="story/ShareWithCircle#ac6vw"/>
+        <link type="incorporates" ref="story/WatchPlaces#aw6bt"/>
+    </idea>
+    <idea id="i3iso">
+        <text>Contour lines on the hiking map from the elevation tiles, as Organic Maps draws them.</text>
+    </idea>
+    <requirement id="rapku">
+        <text>Install the signed Android app through Obtainium. Update it in place and keep downloaded regions, local saves and account settings.</text>
+        <link type="requires" ref="story/InstallMap#ainst"/>
+        <link type="requires" ref="story/InstallMap#aupgd"/>
+    </requirement>
+</requirements>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/DownloadRegion" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12.</description>
+    <gap id="nd1rl" kind="no-system-interaction">
+        <text>Overture publishes its releases on its own, with no use of this system. Reading the release is the import
+            (ad2im).</text>
+        <link type="analysed" ref="story/DownloadRegion#ad1rl"/>
+    </gap>
+    <overlap id="nd2im" extent="partial">
+        <text>Overture imports exist for places, buildings and addresses, for a region box of at most 2,500 km², staged,
+            validated, reviewed for licenses and activated (moqui.maps.OvertureRegion). Transportation, divisions and a
+            fixed catalog of state-sized regions are new: OvertureRegion is extended with a division, a parent and a
+            catalog flag, and the import must stream into files.</text>
+        <link type="analysed" ref="story/DownloadRegion#ad2im"/>
+        <link type="analysed" ref="story/DownloadRegion#ad3rv"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Configuration.xml"/>
+    </overlap>
+    <overlap id="nd3pk" extent="partial">
+        <text>Offline packages exist per owner, for a box they draw: basemap, places, addresses and postal codes, with a
+            size estimate, resumable download, update and delete, and the app serves them to the offline Maps screen. A
+            shared package per catalog region, with the routing graph and elevation, and an update of all regions
+            together, are new.</text>
+        <link type="analysed" ref="story/DownloadRegion#ad4ls"/>
+        <link type="analysed" ref="story/DownloadRegion#ad5dl"/>
+        <link type="analysed" ref="story/DownloadRegion#ad6up"/>
+        <link type="analysed" ref="story/DownloadRegion#ad7rm"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Offline.xml"/>
+        <link type="existing" artifact="service:org.moqui.maps.MapSourceServices.create#Package"/>
+    </overlap>
+    <overlap id="nd4lo" extent="partial">
+        <text>The bundled screen can read installed files and local address data. The launcher and list must work without a server response.
+            Search must include pending local saves, reject out-of-region coordinates and combine duplicate matches.</text>
+        <link type="analysed" ref="story/DownloadRegion#ad8op"/>
+        <link type="analysed" ref="story/DownloadRegion#ad9sr"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Offline.xml"/>
+    </overlap>
+</analysis>

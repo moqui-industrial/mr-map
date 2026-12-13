@@ -1,0 +1,21 @@
+<analysis story="story/RecordOuting">
+    <overlap id="n2g8z" extent="partial">
+        <text>Use Layers and Add overlay for GPX, KML and GeoJSON. Use Offline to estimate a map package.
+            A drawn line alone does not retain all original track timestamps or sensor readings.</text>
+        <link type="analysed" ref="story/RecordOuting#at4mh"/>
+        <link type="analysed" ref="story/RecordOuting#ae7qp"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Browse.xml"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Offline.xml"/>
+    </overlap>
+    <gap id="ny3k9">
+        <text>Import KMZ and saved lists. Add a ruler, trail styles, elevation profiles and offline terrain layers. Show missing elevation explicitly.</text>
+        <link type="analysed" ref="story/RecordOuting#at4mh"/>
+        <link type="analysed" ref="story/RecordOuting#ae7qp"/>
+    </gap>
+    <gap id="nj6hz">
+        <text>Record with no audience. Reuse the history queue and deletion policy. Preserve time, height and discontinuities through edit and file exchange.
+            Confirm cloud synchronization separately from sending a track.</text>
+        <link type="analysed" ref="story/RecordOuting#as8he"/>
+        <link type="analysed" ref="story/RecordOuting#ak2nw"/>
+    </gap>
+</analysis>

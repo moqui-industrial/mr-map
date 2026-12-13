@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entity-facade-xml type="seed">
+    <!-- Reuse the framework Maps grants. No new user, administrator or public access. -->
+    <artifactGroups artifactGroupId="MAPS_APP">
+        <artifacts artifactName="component://mr-map/screen/Map.xml" artifactTypeEnumId="AT_XML_SCREEN" inheritAuthz="Y"/>
+    </artifactGroups>
+</entity-facade-xml>

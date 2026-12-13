@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/AskByVoice" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12. Revision 2 after the blind review.</description>
+    <overlap id="nv1sp" extent="partial">
+        <text>WebrootSpeech.js uses the Android app's own speech_transcribe and speech_speak first, so speech in and out
+            work on the phone. Assist runs a server-side model, so it needs the network.</text>
+        <link type="analysed" ref="story/AskByVoice#av3an"/>
+        <link type="existing" artifact="service:org.moqui.call.SpeechServices.speak#Text"/>
+    </overlap>
+    <gap id="nv2gr">
+        <text>Offline commands: a fixed grammar for SOS, where is, route to, find, share and stop sharing, with no model,
+            each acting command said back for a yes; the online MR Map Assist profile for open questions
+            (plans/initial-design.md §5.13).</text>
+        <link type="analysed" ref="story/AskByVoice#av1ak"/>
+        <link type="analysed" ref="story/AskByVoice#av2cf"/>
+        <link type="analysed" ref="story/AskByVoice#av4no"/>
+    </gap>
+</analysis>

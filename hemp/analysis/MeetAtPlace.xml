@@ -1,0 +1,19 @@
+<analysis story="story/MeetAtPlace">
+    <overlap id="nkw8z" extent="partial">
+        <text>Browse already searches Overture and saved data. It keeps a selection, live shares and the map in one component.
+            Views lists places. Reuse their access checks, transitions and storage.</text>
+        <link type="analysed" ref="story/MeetAtPlace#a8ktq"/>
+        <link type="analysed" ref="story/MeetAtPlace#a72yf"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Browse.xml"/>
+    </overlap>
+    <gap id="np42k">
+        <text>Handle decimal coordinates locally before any geocoder request. Explain invalid ranges and keep the last selection.</text>
+        <link type="analysed" ref="story/MeetAtPlace#a8ktq"/>
+        <link type="analysed" ref="story/MeetAtPlace#a9grz"/>
+    </gap>
+    <gap id="n3wpv">
+        <text>Provide one app entry. Return to the chosen point after inspecting People or Saved. Share only the fixed coordinates.</text>
+        <link type="analysed" ref="story/MeetAtPlace#a72yf"/>
+        <link type="analysed" ref="story/MeetAtPlace#a3mqx"/>
+    </gap>
+</analysis>

@@ -1,0 +1,40 @@
+<implementation-review story="story/DownloadRegion">
+    <round>
+        <item id="vd1rl" support="not-supported">
+            <link type="reviews" ref="story/DownloadRegion#ad1rl"/>
+            <text>No automated release feed.</text>
+        </item>
+        <item id="vd2im" support="not-supported">
+            <link type="reviews" ref="story/DownloadRegion#ad2im"/>
+            <text>Imports cover bounded areas. A shared regional catalog and transport graph are missing.</text>
+        </item>
+        <item id="vd3rv" support="not-supported">
+            <link type="reviews" ref="story/DownloadRegion#ad3rv"/>
+            <text>No route validation for imported data.</text>
+        </item>
+        <item id="vd4ls" support="not-supported">
+            <link type="reviews" ref="story/DownloadRegion#ad4ls"/>
+            <text>The list contains personal packages. A common catalog is missing.</text>
+        </item>
+        <item id="vd5dl" support="supported">
+            <link type="reviews" ref="story/DownloadRegion#ad5dl"/>
+            <text>The native client downloads prepared packages. The browser fixture exercises the host interface only.</text>
+        </item>
+        <item id="vd8op" support="not-supported">
+            <link type="reviews" ref="story/DownloadRegion#ad8op"/>
+            <text>Device status and package reads have a local path. A cold start on a disconnected phone remains unverified.</text>
+        </item>
+        <item id="vd9sr" support="not-supported">
+            <link type="reviews" ref="story/DownloadRegion#ad9sr"/>
+            <text>The fixture covers address search, coordinates and queued saves. Real region coverage remains unverified.</text>
+        </item>
+        <item id="vd6up" support="not-supported">
+            <link type="reviews" ref="story/DownloadRegion#ad6up"/>
+            <text>Each package has an update action. The client cannot update a set together.</text>
+        </item>
+        <item id="vd7rm" support="supported">
+            <link type="reviews" ref="story/DownloadRegion#ad7rm"/>
+            <text>The package manager offers removal with confirmation. Verify physical storage reclamation on a phone.</text>
+        </item>
+    </round>
+</implementation-review>
