@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/FindAndRoute" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12. Revision 2 after the blind review.</description>
+    <overlap id="nr1sr" extent="partial">
+        <text>Address and place search over the active Overture imports exists on the server, and the package carries
+            them for Browse offline. Match levels on every result and a not-found answer with the next thing to try are
+            new.</text>
+        <link type="analysed" ref="story/FindAndRoute#ar1sr"/>
+        <link type="analysed" ref="story/FindAndRoute#ar2mt"/>
+        <link type="analysed" ref="story/FindAndRoute#ar3nf"/>
+        <link type="existing" artifact="service:org.moqui.maps.OvertureServices.search#OvertureAddresses"/>
+    </overlap>
+    <gap id="nr2rt">
+        <text>Routing: the moqui-route crate, its graph build from Overture transportation with border connectors, the
+            car, foot, hike and bicycle profiles, A* across regions, and find#Route on the server and on the phone, with
+            the ODbL attribution (plans/initial-design.md §5.8, §5.10). Routing is in Maps' Future-Plans.</text>
+        <link type="analysed" ref="story/FindAndRoute#ar4pf"/>
+        <link type="analysed" ref="story/FindAndRoute#ar5rv"/>
+    </gap>
+    <gap id="nr4el">
+        <text>Elevation: no elevation data, and the COG reader reads only a file's header, never its tiles (moqui-lib
+            geo/tiff.rs). Needs a DEM source with its license, tile reads and height sampling (plans/initial-design.md
+            §5.9).</text>
+        <link type="analysed" ref="story/FindAndRoute#arakh"/>
+    </gap>
+    <gap id="nr3nv">
+        <text>Navigation: the next maneuver, turns spoken by the Android service through the phone's own text to speech
+            (screen off, no network), re-routing, arrival (plans/initial-design.md §5.12).</text>
+        <link type="analysed" ref="story/FindAndRoute#ar6nv"/>
+        <link type="analysed" ref="story/FindAndRoute#ar7tn"/>
+        <link type="analysed" ref="story/FindAndRoute#ar8rr"/>
+        <link type="analysed" ref="story/FindAndRoute#ar9ar"/>
+    </gap>
+</analysis>

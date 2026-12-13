@@ -1,0 +1,7 @@
+<test-scenario story="story/MeetAtPlace">
+    <link type="spec" artifact="script:component://mr-map/test/acceptance/client/MeetAtPlace.spec.js"/>
+    <step id="c9as4"><text>Enter 0, -105.25. Verify a marker at that point and no search request.</text><link type="tests" ref="story/MeetAtPlace#a8ktq"/></step>
+    <step id="cv5ds"><text>Enter 91, 181. Verify a range message and no new marker.</text><link type="tests" ref="story/MeetAtPlace#a9grz"/></step>
+    <step id="c6xke"><text>Open Saved, People and Explore. Verify the same selected coordinates and map.</text><link type="tests" ref="story/MeetAtPlace#a72yf"/></step>
+    <step id="ch7bd"><text>Share the point. Verify only coordinates leave the app and the live audience is unchanged.</text><link type="tests" ref="story/MeetAtPlace#a3mqx"/></step>
+</test-scenario>

@@ -1,0 +1,4 @@
+<process-story title="Install and update the map">
+    <activity id="ainst" actors="Traveler"><action>adds the release source to Obtainium, installs the app and opens the map</action></activity>
+    <activity id="aupgd" actors="Traveler"><action>installs a newer version through Obtainium and reopens a previously downloaded map without service</action></activity>
+</process-story>

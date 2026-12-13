@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-outline title="Room Audience" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Closes gap analysis/ShareWithCircle#nc8la (plans/initial-design.md §5.2, the framework part), for
+        requirements r0liv (a person who joins sees the circle's members, one who leaves sees nobody) and r2vis (the
+        Sharer sees who sees their location). Built in the framework (M1a): the audience type LsaChatRoom, invite-only room
+        types (a ChatRoomType value with optionValue invite-only, which CrtCircle becomes in M1b), and the person invite.</description>
+    <link type="designs" ref="story/ShareWithCircle#ac2iv"/>
+    <link type="designs" ref="story/ShareWithCircle#ac3jn"/>
+    <link type="designs" ref="story/ShareWithCircle#ac3nt"/>
+    <link type="designs" ref="story/ShareWithCircle#ac6vw"/>
+    <link type="designs" ref="story/ShareWithCircle#acalv"/>
+    <link type="implements" artifact="service:mr.map.CircleServices.find#MyCircles"/>
+    <link type="implements" artifact="service:mr.map.CircleServices.update#Circle"/>
+    <link type="implements" artifact="service:org.moqui.chat.ChatInviteServices.invite#Person"/>
+    <link type="implements" artifact="service:org.moqui.chat.ChatInviteServices.accept#RoomInvite"/>
+    <link type="implements" artifact="eeca:component://framework/entity/ChatInviteOnly.eecas.xml#ChatRoomMemberInviteOnly"/>
+    <link type="implements" artifact="eeca:component://framework/entity/ChatInviteOnly.eecas.xml#ChatRoomMemberLeftInviteOnly"/>
+    <link type="implements" artifact="service:org.moqui.maps.LocationServices.get#Share"/>
+    <link type="implements" artifact="service:org.moqui.maps.LocationServices.notify#RoomJoined"/>
+    <link type="implements" artifact="service:org.moqui.maps.LocationServices.end#RoomShares"/>
+    <trigger>A member invites a person; the person accepts; a member leaves, is taken out or blocks the room; every read
+        and push of a share with the room.</trigger>
+    <step id="t3inv">
+        <text>invite#Person by a current member; accept#RoomInvite by the invited person, who joins (ac2iv, ac3jn). The
+            room has at most location@max-audience members.</text>
+    </step>
+    <step id="t6eca">
+        <text>ChatRoomMemberInviteOnly refuses every other write that makes someone a member of an invite-only room: a
+            bridge, an administrator's generic write, an import, another chat service.</text>
+    </step>
+    <step id="t8rdr">
+        <text>A share with the room (LsaChatRoom) is read and pushed to the room's current members at each read and push,
+            so the person who joined sees it at the next read with no audience row and no pause (r0liv, ac6vw).</text>
+    </step>
+    <step id="t1jnd">
+        <text>notify#RoomJoined tells each sharer once: the person and the room (ac3nt, r2vis).</text>
+    </step>
+    <step id="t5lft">
+        <text>A member who leaves, is taken out or blocks the room reads nothing at the next read and gets no push;
+            end#RoomShares ends their own shares with the room (acalv, r0liv).</text>
+    </step>
+</process-outline>

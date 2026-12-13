@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<services xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-service-definition.xsd">
+    <!-- hemp: mr-map:process/RoomAudience -->
+    <service verb="find" noun="MyCircles" allow-remote="false">
+        <out-parameters>
+            <parameter name="circles" type="List"/>
+            <parameter name="invitations" type="List"/>
+        </out-parameters>
+        <actions><script><![CDATA[
+            circles = []; invitations = []
+            const me = ec.user.userId
+            if (!me) return
+            const memberships = Array.from(ec.entity.find('moqui.chat.ChatRoomMember')
+                .condition({userId: me, leftDate: null, filterEnumId: null}).selectField('chatRoomId').list(), m => m.chatRoomId)
+            const pending = ec.service.sync().name('org.moqui.chat.ChatInviteServices.find#MyRoomInvites').call() || {}
+            const invites = Array.from(pending.inviteList || [])
+            const ids = Array.from(new Set(memberships.concat(invites.map(i => i.chatRoomId))))
+            if (!ids.length) return
+            const rows = Array.from(ec.entity.find('moqui.chat.ChatRoom').condition('chatRoomId', 'in', ids)
+                .condition({roomTypeEnumId: 'CrtCircle', archivedDate: null}).orderBy('roomName').list())
+            const current = new Set(memberships)
+            const allowed = new Set(rows.map(r => r.chatRoomId))
+            circles = rows.filter(r => current.has(r.chatRoomId)).map(r => ({chatRoomId: r.chatRoomId, roomName: r.roomName}))
+            invitations = invites.filter(i => allowed.has(i.chatRoomId))
+        ]]></script></actions>
+    </service>
+    <!-- hemp: mr-map:process/RoomAudience -->
+    <service verb="update" noun="Circle" allow-remote="false">
+        <in-parameters>
+            <parameter name="operation" required="true"/>
+            <parameter name="roomName"/>
+            <parameter name="chatRoomId"/>
+            <parameter name="invitee"/>
+            <parameter name="chatRoomInviteId"/>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="circleId"/>
+            <parameter name="invitationId"/>
+        </out-parameters>
+        <actions><script><![CDATA[
+            const chat = 'org.moqui.chat.ChatServices.'
+            const invite = 'org.moqui.chat.ChatInviteServices.'
+            const call = (name, params) => ec.service.sync().name(name).parameters(params).call() || {}
+            const refused = () => ec.message.addError(ec.l10n.localize('Circle or invitation unavailable'))
+            if (!ec.user.userId) return refused()
+            if (operation === 'create') {
+                const title = String(roomName || '').trim()
+                if (!title || title.length > 100) { ec.message.addError(ec.l10n.localize('Enter a circle name of up to 100 characters')); return }
+                circleId = call(chat + 'create#Room', {roomTypeEnumId: 'CrtCircle', roomName: title}).chatRoomId
+                return
+            }
+            // Check the target and the caller before delegating. Never accept a caller-supplied actor or service name.
+            const mine = call('mr.map.CircleServices.find#MyCircles', {})
+            if (ec.message.hasError()) return
+            if (operation === 'accept' || operation === 'decline') {
+                if (!Array.from(mine.invitations || []).some(i => i.chatRoomInviteId === chatRoomInviteId)) return refused()
+                circleId = call(invite + (operation === 'accept' ? 'accept#RoomInvite' : 'decline#RoomInvite'), {chatRoomInviteId}).chatRoomId || null
+                return
+            }
+            if (!Array.from(mine.circles || []).some(c => c.chatRoomId === chatRoomId)) return refused()
+            if (operation === 'invite') {
+                invitationId = call(invite + 'invite#Person', {chatRoomId, userId: invitee}).chatRoomInviteId
+            } else if (operation === 'leave') {
+                call(chat + 'remove#Member', {chatRoomId})
+            } else refused()
+        ]]></script></actions>
+    </service>
+</services>

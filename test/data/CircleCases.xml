@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entity-facade-xml type="test">
+    <moqui.security.UserAccount userId="MAP_CASE_LAKE" username="map.case.lake" userFullName="Lake Reed"/>
+    <moqui.security.UserAccount userId="MAP_CASE_JO" username="map.case.jo" userFullName="Jo Ellis"/>
+    <moqui.security.UserAccount userId="MAP_CASE_KIT" username="map.case.kit" userFullName="Kit Park"/>
+    <moqui.security.UserGroupMember userGroupId="MAPS_USERS" userId="MAP_CASE_LAKE" fromDate="2020-01-01 00:00:00"/>
+    <moqui.security.UserGroupMember userGroupId="MAPS_USERS" userId="MAP_CASE_JO" fromDate="2020-01-01 00:00:00"/>
+    <moqui.security.UserGroupMember userGroupId="MAPS_USERS" userId="MAP_CASE_KIT" fromDate="2020-01-01 00:00:00"/>
+</entity-facade-xml>

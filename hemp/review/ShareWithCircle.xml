@@ -1,0 +1,52 @@
+<implementation-review story="story/ShareWithCircle">
+    <round>
+        <item id="vc1rx" support="supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac1rx"/>
+            <text>The HTTP scenario creates a named private room and lists it as a share target.</text>
+        </item>
+        <item id="vc2iv" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac2iv"/>
+            <text>The invitation action needs a multi-account check.</text>
+        </item>
+        <item id="vc3jn" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac3jn"/>
+            <text>Acceptance needs a multi-account check.</text>
+        </item>
+        <item id="vc4sh" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac4sh"/>
+            <text>A timed approximate share passed. Ongoing shares depend on server policy and need verification.</text>
+        </item>
+        <item id="vc5bg" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac5bg"/>
+            <text>Phone restart and background reporting need verification.</text>
+        </item>
+        <item id="vc6vw" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac6vw"/>
+            <text>Age and accuracy appear. Battery state is missing.</text>
+        </item>
+        <item id="vc7st" support="supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac7st"/>
+            <text>The existing map marks stale positions after five minutes.</text>
+        </item>
+        <item id="vc3nt" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac3nt"/>
+            <text>The warning describes future members. A new member notification is missing.</text>
+        </item>
+        <item id="vc8dr" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac8dr"/>
+            <text>No routing engine.</text>
+        </item>
+        <item id="vc9ps" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#ac9ps"/>
+            <text>Stop exists. A resumable pause is missing.</text>
+        </item>
+        <item id="vcalv" support="supported">
+            <link type="reviews" ref="story/ShareWithCircle#acalv"/>
+            <text>The HTTP scenario verifies that leaving removes the share and prevents sharing again.</text>
+        </item>
+        <item id="vcdev" support="not-supported">
+            <link type="reviews" ref="story/ShareWithCircle#acdev"/>
+            <text>Phone selection needs a two-device check.</text>
+        </item>
+    </round>
+</implementation-review>

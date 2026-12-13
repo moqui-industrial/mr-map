@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="MR Map" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The summary story. Each high-level activity names the detailed story that tells it.</description>
+    <activity id="amapk" actors="Traveler" detail="story/InstallMap"><action>installs and updates the map through Obtainium</action></activity>
+    <activity id="a4fyu" actors="Traveler" detail="story/MeetAtPlace"><action>chooses a meeting point and shares it with a friend</action></activity>
+    <activity id="ashrk" actors="Sharer" detail="story/ShareWithCircle"><action>records a share of their location with a circle</action></activity>
+    <activity id="ahstk" actors="Sharer" detail="story/ReviewHistory"><action>reviews where they were</action></activity>
+    <activity id="aplak" actors="CircleMember" detail="story/WatchPlaces"><action>records alerts for the places of a circle</action></activity>
+    <activity id="asosk" actors="Sharer" detail="story/RaiseSos"><action>records an SOS to their emergency contacts</action></activity>
+    <activity id="aregk" actors="Traveler" detail="story/DownloadRegion"><action>records the download of a region for use with no network</action></activity>
+    <activity id="artek" actors="Traveler" detail="story/FindAndRoute"><action>records a route to a place</action></activity>
+    <activity id="avcek" actors="Traveler" detail="story/AskByVoice"><action>records spoken requests for a person, a place, a route, a share or an SOS</action></activity>
+    <activity id="atimk" actors="Sharer" detail="story/Reminders"><action>reviews the reminders that come at set times</action></activity>
+    <activity id="a5ght" actors="Traveler" detail="story/ChooseStop"><action>chooses a stop for a trip</action></activity>
+    <activity id="a9d7j" actors="Traveler" detail="story/RecordOuting"><action>records a private outing</action></activity>
+    <activity id="a7jre" actors="Traveler" detail="story/Contribute"><action>publishes a contribution</action></activity>
+</process-story>

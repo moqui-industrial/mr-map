@@ -1,0 +1,11 @@
+<analysis story="story/InstallMap">
+    <overlap id="nbapk" extent="partial">
+        <text>The mobile shell supports a separate application ID, label and start path. Use its signed release build.</text>
+        <link type="analysed" ref="story/InstallMap#ainst"/>
+        <link type="existing" artifact="screen:component://mr-map/screen/Map.xml"/>
+    </overlap>
+    <gap id="nupgd">
+        <text>Pin the package and signing certificate across releases. Verify increasing versions and preserved data through a real Obtainium upgrade.</text>
+        <link type="analysed" ref="story/InstallMap#aupgd"/>
+    </gap>
+</analysis>

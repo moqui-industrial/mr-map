@@ -1,4 +1,36 @@
-# mr-map
+# MR Map
+
+MR Map combines place search, walking routes, saved pins and invite-only location sharing.
+The ARM64 Android preview opens a bundled map of central Florence without signing in.
+The connected app adds shared maps and circles. Live updates require a network connection.
+Emergency delivery, background tracking and driving navigation are unverified.
+See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
+
+## Build from source
+
+Use the framework revision from [the companion change](https://github.com/moqui/mr-moqui/pull/298).
+Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/1159ef9cc7d89d488f2a2e78ef6521bf9cf04d36/crates/moqui-mobile/README.md).
+Run these commands from a clean directory. When reviewing a pull request, check out its head in the component directory before building.
+
+```bash
+git clone https://github.com/moqui/mr-moqui.git
+cd mr-moqui
+git checkout 1159ef9cc7d89d488f2a2e78ef6521bf9cf04d36
+git clone https://github.com/moqui/mr-mantle.git runtime/components/addon/mr-mantle
+git clone https://github.com/moqui/mr-map.git runtime/components/addon/mr-map
+./moq build
+target/release/moqui check --hemp
+./moq test-client mr-map --spec StarterMap
+```
+
+For server setup, load the component seed data and open `/qapps/Map/Explore` with Maps access.
+Use [the component configuration](MoquiConf.xml) for a normal installation.
+The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
+
+For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
+Run `runtime/components/addon/mr-map/android/build 0.1.0` from the framework root.
+Follow the [release and offline checks](plans/android-release.md).
+The [map data notices](android/offline/credits.txt) apply separately from the [source license](LICENSE.md).
 
 ## Install with Obtainium
 
@@ -21,7 +53,7 @@ CHECK_ONLY=1 ./prepare-release "$VERSION" "$APK"
 ./prepare-release "$VERSION" "$APK"
 ```
 
-The second command uploads the APK and SHA-256 checksum to a new draft.
+The second command uploads the APK, data, notices and SHA-256 checksums to a new draft.
 If verification fails, leave the draft unpublished and investigate the mismatch.
-Review the package, attach required license notices and data, and add release notes.
+Review the package, verify the notices and data, and add release notes.
 Publish the draft as a stable release. Check that Obtainium finds it and installs the update.

@@ -1,0 +1,7 @@
+<test-scenario story="story/ShareWithCircle">
+    <link type="spec" artifact="script:component://mr-map/test/Circles.spec.js"/>
+    <step id="cxb6d"><text>Lake creates a circle. Only Lake belongs to it.</text><link type="tests" ref="story/ShareWithCircle#ac1rx"/></step>
+    <step id="cm5ws"><text>Lake invites Jo. Kit cannot accept or invite. Jo sees the invitation without membership.</text><link type="tests" ref="story/ShareWithCircle#ac2iv"/></step>
+    <step id="c8ymf"><text>Jo accepts and sees the circle. Kit still sees nothing.</text><link type="tests" ref="story/ShareWithCircle#ac3jn"/></step>
+    <step id="cw3sb"><text>Jo leaves. Jo cannot use the previous invitation to rejoin.</text><link type="tests" ref="story/ShareWithCircle#acalv"/></step>
+</test-scenario>

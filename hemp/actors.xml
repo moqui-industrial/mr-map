@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<actors xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The actors of MR Map. One person can be a Sharer, a Circle Member and a Traveler at once.</description>
+    <actor name="Sharer">
+        <description>person who shares their own location, keeps their own history and can raise an SOS</description>
+    </actor>
+    <actor name="Circle Member">
+        <description>person in a circle who sees the locations shared with that circle and sets alerts on its places</description>
+    </actor>
+    <actor name="Emergency Contact">
+        <description>person the Sharer named as an emergency contact; may have no account on the server</description>
+    </actor>
+    <actor name="Traveler">
+        <description>person who searches for an address or place and follows a route by car, on foot, on a hike or by
+            bicycle</description>
+    </actor>
+    <actor name="Map Administrator">
+        <description>person who runs the server and chooses which regions and Overture releases it imports</description>
+    </actor>
+    <actor name="Phone" nature="system" removed="true">
+        <description>Removed in revision 2: the phone runs the MR Moqui app, which is part of what is built, so it is not
+            an actor. What it does is in the process outlines.</description>
+    </actor>
+    <actor name="Overture Maps Foundation" nature="organization">
+        <description>publishes the monthly map data releases: transportation, addresses, places, buildings, divisions</description>
+    </actor>
+</actors>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/RaiseSos" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui and mr-mantle origin/master, 2026-12-12. Revision 2 after the blind review.</description>
+    <overlap id="ns1ec" extent="partial">
+        <text>Mantle's store#EmergencyContact makes each contact a separate Person with a name and a required phone
+            number, with no email and no account (PeopleServices.xml). It is for employees (HR scope,
+            allow-remote="false", at most 5), so MR Map has its own store#SosContact on the same PrtEmergencyContact
+            relationship, with a link to the contact's account when they accept an invite.</text>
+        <link type="analysed" ref="story/RaiseSos#as1ec"/>
+    </overlap>
+    <gap id="ns2go">
+        <text>SOS: one exact, trail-keeping share with an audience row for each contact with an account and an
+            LsaChatRoom row for each circle (one share keeps it within max-active-shares and one link), a cancel time,
+            and an mr.map.SosEvent of who was told by which channel.</text>
+        <link type="analysed" ref="story/RaiseSos#as2go"/>
+        <link type="analysed" ref="story/RaiseSos#as2cn"/>
+        <link type="analysed" ref="story/RaiseSos#as8en"/>
+    </gap>
+    <overlap id="ns3gl" extent="partial">
+        <text>Guest links (LsaLink) and Maps/SharedLocation.xml show one share to a person with no account. Today a guest
+            share is made for a record (create#RecordGuestShare); an SOS guest share for a contact is new. Updates of the
+            trail need the offline queue (story/ReviewHistory, nh6oq).</text>
+        <link type="analysed" ref="story/RaiseSos#as3tl"/>
+        <link type="analysed" ref="story/RaiseSos#as4gl"/>
+        <link type="analysed" ref="story/RaiseSos#as6tr"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/SharedLocation.xml"/>
+    </overlap>
+    <overlap id="ns4sm" extent="partial">
+        <text>The direct-download APK can send texts with tauri-plugin-sim-sms; a build without it can open the SMS
+            composer. Sending to every contact, and the fallback when the server does not confirm in 10 seconds, are
+            new (plans/initial-design.md §5.5).</text>
+        <link type="analysed" ref="story/RaiseSos#as5sm"/>
+    </overlap>
+    <gap id="ns6cl">
+        <text>A call to the local emergency number through the phone's dialer, from the SOS screen.</text>
+        <link type="analysed" ref="story/RaiseSos#as5cl"/>
+    </gap>
+    <gap id="ns5rt">
+        <text>A route to the Sharer's position needs routing (story/FindAndRoute).</text>
+        <link type="analysed" ref="story/RaiseSos#as7rt"/>
+    </gap>
+</analysis>

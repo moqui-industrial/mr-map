@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Share With a Circle" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>A circle is a group of people who see one another's location (plans/initial-design.md §5.1, §5.2).</description>
+    <activity id="ac1rx" actors="Sharer"><action>records a circle with a name</action></activity>
+    <activity id="ac2iv" actors="Sharer"><action>records an invitation of a person to the circle</action></activity>
+    <activity id="ac3jn" actors="CircleMember"><condition>When invited</condition><action>records that they join the circle</action></activity>
+    <activity id="ac4sh" actors="Sharer"><action>records a share of their location with the circle, exact or approximate, with no end</action></activity>
+    <activity id="ac5ph" actors="Phone" removed="true"><condition>While the share is on</condition><action>reports the position, in the background, with its accuracy, time and battery level</action></activity>
+    <activity id="ac5bg" actors="Sharer"><action>reviews that their location is sent while the app is closed and after the phone restarts, and who sees it</action></activity>
+    <activity id="ac6vw" actors="CircleMember"><action>reviews each member's position on the circle map, with its age, accuracy and battery level</action></activity>
+    <alternate after="ac6vw">
+        <activity id="ac7st" actors="CircleMember"><condition>If a position is old</condition><action>reviews it as stale, with its last time</action></activity>
+    </alternate>
+    <alternate after="ac3jn">
+        <activity id="ac3nt" actors="Sharer"><condition>When a person joins the circle</condition><action>reviews that the new member now sees their location</action></activity>
+    </alternate>
+    <activity id="ac8dr" actors="CircleMember"><action>records a route to a member's position</action></activity>
+    <break/>
+    <activity id="ac9ps" actors="Sharer"><action>records a pause or a stop of their share with the circle</action></activity>
+    <activity id="acalv" actors="CircleMember"><action>records that they leave the circle, which stops their share with it</action></activity>
+    <activity id="acbrm" actors="Sharer" removed="true"><condition>Every 30 days</condition><action>reviews each ongoing share and its audience</action></activity>
+    <activity id="acdev" actors="Sharer" phase="next"><action>records which of their phones reports for the circle</action></activity>
+</process-story>

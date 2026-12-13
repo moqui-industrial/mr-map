@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- hemp: mr-map:outline/Map -->
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-xml-screen.xsd"
+        default-menu-title="Map" menu-image="sym_o_map" menu-image-type="icon">
+    <subscreens default-item="Explore">
+        <subscreens-item name="Explore" menu-title="Explore" menu-index="1" location="component://tools/screen/Maps/Browse.xml"/>
+        <subscreens-item name="Offline" menu-title="Offline maps" menu-index="3" location="component://tools/screen/Maps/Offline.xml"/>
+        <subscreens-item name="Preferences" menu-index="4" location="component://tools/screen/Maps/Preferences.xml"/>
+        <!-- Views and the terminal template use relative links to these siblings. -->
+        <subscreens-item name="Views" menu-include="false" location="component://tools/screen/Maps/Views.xml"/>
+        <subscreens-item name="Browse" menu-include="false" location="component://tools/screen/Maps/Browse.xml"/>
+        <subscreens-item name="LocalMap" menu-include="false" location="component://tools/screen/Maps/LocalMap.xml"/>
+        <subscreens-item name="LocationSharesTui" menu-include="false" location="component://tools/screen/Maps/LocationSharesTui.xml"/>
+    </subscreens>
+    <widgets><subscreens-panel id="map-panel" type="popup"/></widgets>
+</screen>

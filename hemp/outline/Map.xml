@@ -1,0 +1,37 @@
+<screen-outline title="Map">
+    <description>Mount the existing map and its sibling screens. Preserve the same map instance when the panel changes.</description>
+    <link type="implements" artifact="screen:component://mr-map/screen/Map.xml"/>
+    <section id="sbt4m" title="Explore">
+        <element id="ej43w" kind="field" label="Search">
+            <shows>A place, address or latitude and longitude.</shows>
+            <interaction>Submit a search.</interaction>
+            <response>Open the point or results. Explain a range error without sending coordinates to a provider.</response>
+            <link type="designs" ref="story/MeetAtPlace#a8ktq"/>
+            <link type="designs" ref="story/MeetAtPlace#a9grz"/>
+        </element>
+        <element id="e6r9k" kind="button" label="Explore, Saved, People">
+            <interaction>Change the open panel. Return to Explore.</interaction>
+            <response>Restore the selected point and its actions.</response>
+            <link type="designs" ref="story/MeetAtPlace#a72yf"/>
+        </element>
+        <element id="e57nm" kind="button" label="Share point">
+            <interaction>Open the system share sheet or copy the coordinates.</interaction>
+            <response>Pass only latitude and longitude. Keep live sharing unchanged.</response>
+            <link type="designs" ref="story/MeetAtPlace#a3mqx"/>
+        </element>
+    </section>
+    <section id="s4dlp" title="Offline maps">
+        <element id="ec8dl" kind="button" label="Offline maps">
+            <interaction>Choose Offline maps in Saved. Review the bounds, content and size. Download the prepared region in the app.</interaction>
+            <response>Show download progress, installed revision and available actions.</response>
+            <link type="designs" ref="story/DownloadRegion#ad5dl"/>
+        </element>
+        <element id="edv2p" kind="field" label="Place, address or coordinates">
+            <interaction>Open the installed region. Enter a search or dictate one with an installed local model.</interaction>
+            <response>List unique results inside the region. Include pending local saves. Show when a point falls outside the map.</response>
+            <link type="designs" ref="story/DownloadRegion#ad8op"/>
+            <link type="designs" ref="story/DownloadRegion#ad9sr"/>
+            <link type="designs" ref="story/AskByVoice#av1ak"/>
+        </element>
+    </section>
+</screen-outline>

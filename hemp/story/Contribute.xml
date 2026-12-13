@@ -1,0 +1,5 @@
+<process-story title="Contribute a correction">
+    <activity id="abw3f" actors="Traveler"><action>reports a closure or a missing or incorrect place</action></activity>
+    <activity id="ack97" actors="Traveler"><action>reviews the public identity, location and attachments before publishing a rating, review or photograph</action></activity>
+    <activity id="azu8m" actors="Traveler"><action>checks the review decision and edits or removes a contribution</action></activity>
+</process-story>

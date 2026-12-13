@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-story title="Review History" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>The Sharer's own location history, read only by them (plans/initial-design.md §5.3).</description>
+    <activity id="ah1on" actors="Sharer"><action>records that their history is kept, and for how many days</action></activity>
+    <activity id="ah2rp" actors="Phone" removed="true"><condition>While history is on</condition><action>reports each position to the history</action></activity>
+    <activity id="ah2gp" actors="Sharer"><condition>When they were where the phone had no signal</condition><action>reviews that time in their history with no gap</action></activity>
+    <activity id="ah3dy" actors="Sharer"><action>reviews a day on the map: the stops, the moves between them, distance and time</action></activity>
+    <activity id="ah4rg" actors="Sharer"><action>reviews a date range, and the places they were at most</action></activity>
+    <activity id="ah5dl" actors="Sharer"><action>records the deletion of a day, a range or all of their history</action></activity>
+    <activity id="ah6ex" actors="Sharer" phase="next"><action>records an export of a range as GPX or GeoJSON</action></activity>
+    <activity id="ah7im" actors="Sharer" phase="later"><action>records an import of a history file from another app</action></activity>
+</process-story>

@@ -1,0 +1,6 @@
+<process-story title="Record an outing">
+    <activity id="at4mh" actors="Traveler"><action>imports trail files and saved points</action></activity>
+    <activity id="ae7qp" actors="Traveler"><action>checks contours, slopes, water stops and distances on a downloaded map</action></activity>
+    <activity id="as8he" actors="Traveler"><action>starts a private recording and reviews distance, duration and ascent during the outing</action></activity>
+    <activity id="ak2nw" actors="Traveler"><action>stops recording, edits the track and exports a copy</action></activity>
+</process-story>

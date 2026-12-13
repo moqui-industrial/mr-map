@@ -1,0 +1,9 @@
+*.apk
+*.aab
+*.p12
+*.jks
+*.keystore
+*.pass
+*.parquet
+__pycache__/
+.env

@@ -1,0 +1,9 @@
+<process-story title="Meet at a place">
+    <description>Two people agree on a meeting point without disclosing their movements.</description>
+    <activity id="a8ktq" actors="Traveler"><action>finds a meeting point by name, address or coordinates</action></activity>
+    <alternate after="a8ktq">
+        <activity id="a9grz" actors="Traveler"><condition>If the coordinates are outside the world</condition><action>corrects the latitude or longitude</action></activity>
+    </alternate>
+    <activity id="a72yf" actors="Traveler"><action>checks saved places and friends who share with them, then returns to the meeting point</action></activity>
+    <activity id="a3mqx" actors="Traveler"><action>sends the chosen point without starting a live share</action></activity>
+</process-story>

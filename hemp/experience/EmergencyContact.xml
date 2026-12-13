@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<experience-story actor="EmergencyContact" title="Emergency Contact" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <paragraph id="p1txt">
+        <text>Emergency Contact has no account on the server. They get a text message that says who needs help, where,
+            how exact the position is and when it was taken, with a link to a map that follows the person.</text>
+        <link type="experience" ref="story/RaiseSos#as5sm"/>
+        <link type="experience" ref="story/RaiseSos#as4gl"/>
+        <link type="experience" ref="story/RaiseSos#as6tr"/>
+    </paragraph>
+    <paragraph id="p2gor">
+        <text>Emergency Contact opens a route to the person, drives there, and sees the position move until the person
+            ends the SOS.</text>
+        <link type="experience" ref="story/RaiseSos#as7rt"/>
+        <link type="experience" ref="story/RaiseSos#as8en"/>
+    </paragraph>
+</experience-story>

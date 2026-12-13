@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<analysis story="story/ShareWithCircle" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Read on mr-moqui origin/master, 2026-12-12. Revision 2 after the blind review.</description>
+    <overlap id="nc1rm" extent="partial">
+        <text>A chat room has members, invitations and blocks. A circle is a chat room of a new type, CrtCircle, with its
+            own screen.</text>
+        <link type="analysed" ref="story/ShareWithCircle#ac1rx"/>
+        <link type="analysed" ref="story/ShareWithCircle#ac2iv"/>
+    </overlap>
+    <gap id="ngw4b">
+        <text>The framework branch has guards for invite-only membership, but create#Room rejects custom types.
+            Permit only registered invite-only types, force member visibility and disallow initial invitees.
+            Browse needs the current rooms as distinct choices and must show the changing audience before consent.</text>
+        <link type="analysed" ref="story/ShareWithCircle#ac1rx"/>
+        <link type="analysed" ref="story/ShareWithCircle#ac4sh"/>
+    </gap>
+    <gap id="nc8la">
+        <text>A live room audience. send#LiveLocation takes a snapshot of the room's users at the start: a person who
+            joins later is not added, and one who leaves by themselves stays in the share until its owner takes them out
+            (ChatLocationServices.xml, send#LiveLocation). Circles need a new audience type, LsaChatRoom, read from the
+            room's current members at each read and push; membership of a circle room only by an accepted invite, every
+            other write path refused; a notice to each sharer when a person joins; and the share ended for a member who
+            leaves (plans/initial-design.md §5.2).</text>
+        <link type="analysed" ref="story/ShareWithCircle#ac3jn"/>
+        <link type="analysed" ref="story/ShareWithCircle#ac3nt"/>
+        <link type="analysed" ref="story/ShareWithCircle#acalv"/>
+    </gap>
+    <overlap id="nc2sh" extent="partial">
+        <text>create#Share makes an exact or approximate share. But a share must end within location@max-share-hours
+            (24).</text>
+        <link type="analysed" ref="story/ShareWithCircle#ac4sh"/>
+        <link type="existing" artifact="service:org.moqui.chat.ChatLocationServices.send#LiveLocation"/>
+        <link type="existing" artifact="service:org.moqui.maps.LocationServices.create#Share"/>
+    </overlap>
+    <gap id="nc3og">
+        <text>Ongoing shares: an opt-in framework setting location@allow-ongoing. The share keeps a rolling thruDate,
+            never more than max-share-hours ahead, that the server moves forward in report answers and the hourly
+            clean job (plans/initial-design.md §5.1).</text>
+        <link type="analysed" ref="story/ShareWithCircle#ac4sh"/>
+    </gap>
+    <gap id="nc4bg">
+        <text>The Android lifecycle. LocationShareService starts only while the app is in front and only for a share; the
+            app has no ACCESS_BACKGROUND_LOCATION and no restart after a reboot; the phone sends no battery level
+            (plans/initial-design.md §5.6).</text>
+        <link type="analysed" ref="story/ShareWithCircle#ac5bg"/>
+    </gap>
+    <overlap id="nc5vw" extent="partial">
+        <text>Browse draws shared positions with their age, an accuracy circle and a stale style after 300 s, and has
+            Directions by geo:. The circle map is a screen of its own that shows one circle with battery levels, and
+            routes with our own routing (story/FindAndRoute).</text>
+        <link type="analysed" ref="story/ShareWithCircle#ac6vw"/>
+        <link type="analysed" ref="story/ShareWithCircle#ac7st"/>
+        <link type="analysed" ref="story/ShareWithCircle#ac8dr"/>
+        <link type="existing" artifact="screen:component://tools/screen/Maps/Browse.xml"/>
+    </overlap>
+    <overlap id="nc6ps">
+        <text>stop#Share stops a share at once and tells a device still sending to stop.</text>
+        <link type="analysed" ref="story/ShareWithCircle#ac9ps"/>
+        <link type="existing" artifact="service:org.moqui.maps.LocationServices.stop#Share"/>
+    </overlap>
+    <overlap id="nc7dv" extent="partial">
+        <text>A share is bound to the device key it is sent from (userLoginKeyId). Choosing which of a person's phones
+            reports for a circle is not on any screen.</text>
+        <link type="analysed" ref="story/ShareWithCircle#acdev"/>
+    </overlap>
+</analysis>

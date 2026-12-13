@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Package Explore under the existing Maps grant on servers without room audiences.
+set -euo pipefail
+component=$(cd "$(dirname "$0")/.." && pwd)
+base="$component/../../base"
+dest=${1:?Supply an empty staging directory}
+mkdir -p "$dest/screen"
+cp "$component/component.xml" "$dest"
+cat > "$dest/MoquiConf.xml" <<'XML'
+<moqui-conf>
+    <screen-facade>
+        <screen location="component://tools/screen/Maps.xml">
+            <subscreens-item name="Explore" menu-title="Explore" menu-index="1" location="component://mr-map/screen/Explore.xml"/>
+        </screen>
+    </screen-facade>
+</moqui-conf>
+XML
+cp "$base/tools/screen/Maps/Browse.qvue" "$dest/screen/Explore.qvue"
+python3 - "$base/tools/screen/Maps/Browse.xml" "$dest/screen/Explore.xml" <<'PY'
+from pathlib import Path
+import sys
+s=Path(sys.argv[1]).read_text()
+s=s.replace("component://tools/screen/Maps/Browse.qvue","component://mr-map/screen/Explore.qvue")
+start=s.index('            // Offer only the caller')
+end=s.index('            ec.web.sendJsonResponse({rooms', start)
+s=s[:start]+'            const rooms = [], ongoingAllowed = false\n'+s[end:]
+s=s.replace("const ongoing = String(context.ongoing) === 'true'", "const ongoing = false").replace('slice(0, 100), ongoing, thruDate:', 'slice(0, 100), thruDate:')
+Path(sys.argv[2]).write_text(s)
+PY
+xmllint --noout "$dest/screen/Explore.xml"
+xmllint --noout --schema "$base/framework/xsd/mr-moqui-conf.xsd" "$dest/component.xml" "$dest/MoquiConf.xml"

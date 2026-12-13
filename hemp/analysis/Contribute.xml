@@ -1,0 +1,13 @@
+<analysis story="story/Contribute">
+    <gap id="n4kby">
+        <text>Private overlay edits do not update public records. Add reports with source, validity period and moderation.
+            Separate map corrections from time-limited traffic incidents.</text>
+        <link type="analysed" ref="story/Contribute#abw3f"/>
+    </gap>
+    <gap id="n3ytg">
+        <text>Add a publication preview, media metadata removal, public profile, moderation decisions, correction and withdrawal.
+            No private audience, track, device identifier or precise home location belongs in a contribution.</text>
+        <link type="analysed" ref="story/Contribute#ack97"/>
+        <link type="analysed" ref="story/Contribute#azu8m"/>
+    </gap>
+</analysis>

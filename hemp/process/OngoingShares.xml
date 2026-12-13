@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This software is in the public domain under CC0 1.0 Universal plus a
+Grant of Patent License.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighboring rights to this software to the
+public domain worldwide. This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public Domain Dedication
+along with this software (see the LICENSE.md file). If not, see
+<http://creativecommons.org/publicdomain/zero/1.0/>.
+-->
+<process-outline title="Ongoing Shares" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-hemp.xsd">
+    <description>Closes gap analysis/ShareWithCircle#nc3og (revision 3 of plans/initial-design.md §5.1: a rolling end, not
+        a missing end) and gap analysis/Reminders#nt1rm, for requirements r1own (only the Sharer starts a share) and r2vis
+        (the Sharer sees every share that is on, and again at set times). Built in the framework (M1a): the setting
+        location@allow-ongoing, which this component's MoquiConf.xml turns on in M1b.</description>
+    <link type="designs" ref="story/ShareWithCircle#ac4sh"/>
+    <link type="designs" ref="story/ShareWithCircle#ac9ps"/>
+    <link type="designs" ref="story/Reminders#at1rm"/>
+    <link type="implements" artifact="service:org.moqui.maps.LocationServices.create#Share"/>
+    <link type="implements" artifact="service:org.moqui.maps.LocationServices.report#Position"/>
+    <link type="implements" artifact="service:org.moqui.maps.LocationServices.clean#LocationShares"/>
+    <link type="implements" artifact="service:org.moqui.maps.LocationServices.stop#Share"/>
+    <link type="implements" artifact="service:org.moqui.maps.LocationServices.remind#OngoingShares"/>
+    <trigger>The Sharer starts a share with ongoing=true; each report of the phone; the hourly clean; the daily reminder.</trigger>
+    <step id="t4ogc">
+        <text>create#Share with ongoing=true, only while location@allow-ongoing is true (r1own: the owner, on a device they
+            hold): a real thruDate, now + location@max-share-hours.</text>
+    </step>
+    <step id="t7mvr">
+        <text>On a report, with less than half of the window left: thruDate = now + the window; the answer carries it and
+            the phone's reporter keeps it.</text>
+    </step>
+    <step id="t2mvc">
+        <text>The hourly clean#LocationShares moves the end the same way for a share whose phone did not report; with the
+            setting off nothing moves, so each ongoing share ends at its current end.</text>
+    </step>
+    <step id="t9stp">
+        <text>Stop, or a revoke of the device key, ends it at once; it is not moved after (ac9ps).</text>
+    </step>
+    <step id="t5rmd">
+        <text>Every location@ongoing-reminder-days (30) remind#OngoingShares sends the owner one notice listing each
+            ongoing share and its audience, to My location shares, where each has its Stop (nt1rm, r2vis).</text>
+    </step>
+</process-outline>

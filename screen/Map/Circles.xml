@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- hemp: mr-map:outline/Circles -->
+<screen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/mr-xml-screen.xsd"
+        default-menu-title="Circles" default-menu-index="2" menu-image="sym_o_group" menu-image-type="icon">
+    <transition name="people" read-only="true">
+        <actions><script><![CDATA[
+            const term = String(ec.web.parameters.term || '').trim()
+            const found = term.length < 2 ? {} : ec.service.sync().name('org.moqui.comms.CommsServices.search#Users')
+                .parameters({term, limit: 12}).call() || {}
+            ec.web.sendJsonResponse(Array.from(found.userList || []).filter(u => u.id !== ec.user.userId)
+                .map(u => ({value: u.id, label: u.label})))
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
+    <transition name="createCircle" method="post">
+        <service-call name="mr.map.CircleServices.update#Circle" in-map="{operation:'create', roomName:roomName}"/>
+        <default-response url="."/><error-response url="."/>
+    </transition>
+    <transition name="invite" method="post">
+        <service-call name="mr.map.CircleServices.update#Circle" in-map="{operation:'invite', chatRoomId:chatRoomId, invitee:invitee}"/>
+        <actions><if condition="!ec.message.hasError()"><script>ec.message.addMessage(ec.l10n.localize('Invitation sent'), 'success')</script></if></actions>
+        <default-response url="."/><error-response url="."/>
+    </transition>
+    <transition name="accept" method="post">
+        <service-call name="mr.map.CircleServices.update#Circle" in-map="{operation:'accept', chatRoomInviteId:chatRoomInviteId}"/>
+        <default-response url="."/><error-response url="."/>
+    </transition>
+    <transition name="decline" method="post">
+        <service-call name="mr.map.CircleServices.update#Circle" in-map="{operation:'decline', chatRoomInviteId:chatRoomInviteId}"/>
+        <default-response url="."/><error-response url="."/>
+    </transition>
+    <transition name="leave" method="post">
+        <service-call name="mr.map.CircleServices.update#Circle" in-map="{operation:'leave', chatRoomId:chatRoomId}"/>
+        <default-response url="."/><error-response url="."/>
+    </transition>
+    <actions><service-call name="mr.map.CircleServices.find#MyCircles" out-map="mine"/></actions>
+    <widgets>
+        <label type="h5" text="Circles"/>
+        <label type="p" style="m-muted" text="Joining a circle keeps your own location private. If you share, everyone who joins later can see it too."/>
+        <link url="../Explore" text="People on the map" icon="sym_o_map" parameter-map="{panel:'live'}"/>
+        <section name="PendingInvitations" condition="mine.invitations.length">
+            <widgets>
+                <form-list name="Invitations" list="mine.invitations" paginate="false" skip-form="true">
+                    <field name="roomName"><default-field title="Invitation"><display/></default-field></field>
+                    <field name="invitedByName"><default-field title="From"><display/></default-field></field>
+                    <field name="decision"><default-field title="">
+                        <link url="accept" text="Accept" link-type="hidden-form-link" parameter-map="{chatRoomInviteId:chatRoomInviteId}"/>
+                        <link url="decline" text="Decline" link-type="hidden-form-link" parameter-map="{chatRoomInviteId:chatRoomInviteId}"/>
+                    </default-field></field>
+                </form-list>
+            </widgets>
+        </section>
+        <section name="Memberships" condition="mine.circles.length">
+            <widgets>
+                <form-list name="MyCircles" list="mine.circles" paginate="false" skip-form="true">
+                    <field name="roomName"><default-field title="Your circles"><display/></default-field></field>
+                    <field name="leave"><default-field title="">
+                        <link url="leave" text="Leave" link-type="hidden-form-link" parameter-map="{chatRoomId:chatRoomId}"
+                                confirmation="Leave this circle and stop sharing with it?"/>
+                    </default-field></field>
+                </form-list>
+                <form-single name="InvitePerson" transition="invite">
+                    <field name="chatRoomId"><default-field title="Circle"><drop-down>
+                        <list-options list="mine.circles" key="${chatRoomId}" text="${roomName}"/>
+                    </drop-down></default-field></field>
+                    <field name="invitee"><default-field title="Person"><drop-down>
+                        <dynamic-options transition="people" server-search="true" min-length="2"/>
+                    </drop-down></default-field></field>
+                    <field name="send"><default-field title="Invite"><submit/></default-field></field>
+                </form-single>
+            </widgets>
+        </section>
+        <form-single name="NewCircle" transition="createCircle">
+            <field name="roomName"><default-field title="New circle name"><text-line/></default-field></field>
+            <field name="create"><default-field title="Create circle"><submit/></default-field></field>
+        </form-single>
+    </widgets>
+</screen>
