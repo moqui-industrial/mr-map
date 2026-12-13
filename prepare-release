@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 2 || ! $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! -f $2 || $2 != *.apk ]]; then
+    echo "Usage: ./prepare-release VERSION SIGNED.apk" >&2
+    exit 2
+fi
+version=$1
+repo=moqui/mr-map
+tag=v$version
+: "${PACKAGE_ID:?Set the expected Android package ID}"
+: "${CERT_SHA256:?Set the trusted signing certificate SHA-256 fingerprint}"
+[[ $CERT_SHA256 =~ ^[[:xdigit:]]{64}$ ]] || { echo "Use 64 hex digits for CERT_SHA256" >&2; exit 2; }
+
+# Keep the verified copy stable while uploading. Never read the signing key.
+work=$(mktemp -d -p "$HOME" .android-release.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+name="mr-map-$version.apk"
+cp -- "$2" "$work/$name"
+cd "$work"
+apksigner verify --print-certs "$name" > certs
+signer=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' certs)
+[[ $signer == "${CERT_SHA256,,}" ]] || { echo "Unexpected APK signer" >&2; exit 1; }
+aapt dump badging "$name" > manifest
+package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" manifest)
+actual=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" manifest)
+if [[ $package != "$PACKAGE_ID" || $actual != "$version" ]] || grep -Eq "^application-debuggable|^package: .* split=" manifest; then
+    echo "Expected a standalone release APK with the requested package and version" >&2
+    exit 1
+fi
+sha256sum "$name" > SHA256SUMS
+if [[ ${CHECK_ONLY:-0} == 1 ]]; then
+    cat SHA256SUMS
+    exit 0
+fi
+
+gh release create "$tag" --repo "$repo" --draft --title "$tag" --notes "" "$name" SHA256SUMS
+gh release download "$tag" --repo "$repo" --dir downloaded
+cmp SHA256SUMS downloaded/SHA256SUMS
+cmp "$name" "downloaded/$name"
+echo "Verified the downloaded draft. Review the assets and release notes before publishing."
