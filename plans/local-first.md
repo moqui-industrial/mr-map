@@ -25,6 +25,17 @@ The [starter index](../android/regions/venues.py) covers a five-by-five tile gri
 For other recognized cities, check place tiles within a 10 km square around the city center.
 Read missing tiles only when streaming is on. Filter the records locally. City boundaries and source data can be incomplete.
 
+## Wide-area search
+
+Use the visible map rectangle for categories. Keep nearby matches and include more distant parts of the view.
+Group overlapping pins. Tap a group to zoom and repeat the search. Keep individual results accessible in the list.
+Use local business data, installed sections and cached tiles before streaming missing data.
+For large views, check a grid and visible cities. Identify sampled results. Avoid claiming complete coverage.
+
+The [thermal place importer](../android/regions/thermal_places.py) reads any GeoJSON point collection with unnamed thermal features.
+Use the [source collection](https://drawonamap.com/library/hot-springs-united-states.e7ed2fbfd9bb.geojson) and a local cache directory.
+It selects Overture places by category. It does not identify an entrance or grant access.
+
 ## Flexible search and walking directions
 
 Match a partial name, reordered words, common synonyms and single-letter errors in place names.

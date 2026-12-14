@@ -97,5 +97,8 @@ window.locationOverview = (() => {
         candidates.sort((a,b)=>b.length-a.length||a.gap-b.gap);
         return candidates[0]||null;
     }
-    return {load,draw,cities,addressCity,businessCity};
+    function within([w,s,e,n]){
+        return (atlas?.cities||[]).filter(([x,y])=>x>=w && x<=e && y>=s && y<=n);
+    }
+    return {load,draw,cities,addressCity,businessCity,within};
 })();

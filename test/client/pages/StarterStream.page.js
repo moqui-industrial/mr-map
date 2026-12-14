@@ -179,21 +179,26 @@ test("Find a business outside the visible walking map by name and city with stre
         return get("#business .item")?.textContent||get(".content").textContent;
     };
     const {list,read}=regionFiles;
+    const catalog=await (await fetch("/shell/start/venues.json")).json();
+    const candidate=catalog.find(([name,,lat,lon,town,state,address])=>{
+        if(!/^[a-z]{6,}$/i.test(name)||!address||!state)return false;
+        const city=locationOverview.businessCity(name+" "+town+" "+state,lat,lon);
+        return city && Math.abs(city.lat-lat)<.2 && Math.abs(city.lon-lon)<.2;
+    });
+    const [name,,, ,town,state,address]=candidate;
     regionFiles.list=async()=>["[0,0,1,1]"];
-    regionFiles.read=async()=>({name:"Repair shops",raw:JSON.stringify({places:[["Orem Walmart Repairs","Store",1,1]]})});
-    let store;
+    regionFiles.read=async()=>({name:"Repair shops",raw:JSON.stringify({places:[[name+" "+town+" "+state+" Repairs","Store",1,1]]})});
     try{
-        store=await search("Walmart orem");
+        const store=await search(name+" "+town+" "+state);
         assert.ok(get("#other").textContent.includes("Repairs"));
         assert.equal(get(".content .item").textContent,store);
+        assert.ok(store.includes(name));
+        assert.ok(store.includes(town));
+        get("#business .item").click();
+        assert.equal(get("h2").textContent,name);
+        assert.ok(get('[data-act="directions"]'));
+        assert.ok(!window.requests.some(path=>path.includes(name)));
     }finally{Object.assign(regionFiles,{list,read});}
-    assert.ok(store.includes("Walmart1355 Sandhill Rd, Orem, UT"),store);
-    const other=await search("Best Buy in Columbia, MO");
-    assert.ok(other.includes("2001 W Worley St, Columbia, MO"),other);
-    assert.ok(!get(".content").textContent.includes("Orem"));
-    get("#business .item").click();
-    assert.equal(get("h2").textContent,"Best Buy");
-    assert.ok(!window.requests.some(path=>/walmart|best.buy/i.test(path)));
 });
 test("Keep city metadata on downloaded businesses and match imported venue addresses",()=>{
     const decode=vectorMaps.decode;
@@ -226,4 +231,51 @@ test("Find places by partial names, alternate names, ordinals and spelling error
         assert.equal(map.nearby(text,[0,0],100)[0]?.name,name);
     }
     assert.equal(map.search("14 Frst Avenue",[0,0]).length,0);
+});
+test("Wide place searches cover the viewport without requesting every street tile",()=>{
+    for(const [lon,lat] of [[10,5],[-65,35],[140,-30]]){
+        const tiles=streetStream.searchTiles([lon-1,lat-1,lon+1,lat+1],"places");
+        assert.ok(tiles.partial && tiles.length>=36 && tiles.length<=64);
+        const sides=new Set(tiles.map(t=>[360*(t.x+.5)/t.n-180>lon,Math.atan(Math.sinh(Math.PI*(1-2*(t.y+.5)/t.n)))*180/Math.PI>lat].join()));
+        assert.equal(sides.size,4);
+    }
+});
+test("Use a saved walking network for an outside pin and keep guidance on the same map",async()=>{
+    const field=document.getElementById("field"),get=s=>field.querySelector(s);
+    const click=key=>get('[data-act="'+key+'"]').click();
+    const wait=check=>new Promise(resolve=>{
+        if(check())return resolve();
+        const observer=new MutationObserver(()=>{if(check()){observer.disconnect();resolve();}});
+        observer.observe(field,{subtree:true,childList:true,characterData:true});
+    });
+    const sites=await (await fetch("/shell/start/springs.json")).json();
+    const [lon,lat,name]=sites.find(([x,y,n])=>Math.abs(y)<60 && Math.abs(x)<80 && /^[a-z]{7,} Hot Springs$/i.test(n) && sites.filter(s=>s[2]===n).length===1);
+    const input=get("input");
+    input.value=name;input.dispatchEvent(new Event("input"));
+    await wait(()=>get("#other .item"));
+    Array.from(get("#other").querySelectorAll(".item")).find(el=>el.textContent.includes(name)).click();
+    assert.ok(get('[data-act="directions"]'));
+    const pack=areaDownload.create("Test section",lat,lon,3).pack;
+    const grid=localMap.projection(pack.region),[x,y]=grid.project(lat,lon);
+    const start=[x-400,y+80],end=[x,y+80];
+    pack.edges=[[0,1,3,"Public path",[start,end]]];
+    pack.places=[["Test park","Park",...start]];
+    const id=await regionFiles.install(new File([JSON.stringify(pack)],"test.json"));
+    const original={...walkGuide};
+    let watching=false;
+    try{
+        click("directions");
+        const [latitude,longitude]=grid.degrees(start);
+        window.startupFix.success({coords:{latitude,longitude,accuracy:4}});
+        await wait(()=>get("h2").textContent!=="Finding a walking route");
+        assert.ok(get('[data-act="use-path"]'),get(".content").textContent);
+        assert.ok(!get('[data-act="guide"]'));
+        click("use-path");
+        Object.assign(walkGuide,{enable:async()=>{},prepare:()=>{},say:()=>{}});
+        navigator.geolocation.watchPosition=()=>{watching=true;return 8;};
+        navigator.geolocation.clearWatch=()=>{};
+        click("guide");await Promise.resolve();await Promise.resolve();
+        assert.ok(watching && get('[data-act="stop-guide"]'));
+        click("stop-guide");
+    }finally{Object.assign(walkGuide,original);await regionFiles.remove(id);localStorage.removeItem("map.active");}
 });

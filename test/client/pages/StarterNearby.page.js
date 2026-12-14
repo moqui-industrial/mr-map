@@ -78,9 +78,9 @@ test("Find nearby coffee offline, zoom, pan and open directions from an area res
 });
 
 test("Search the corners of a rectangular view and exclude points below its sheet",()=>{
-    const map=localMap.index({edges:[],places:[["EōS Fitness","fitness_center",1500,900],
-        ["EōS Fitness","fitness_center",1500,901],["EōS Fitness","fitness_center",1510,0]]});
-    const found=map.nearby("eos gym",[0,0],Number.MAX_VALUE,[-1500,-900,1500,900]);
+    const map=localMap.index({edges:[],places:[["Bāy Fitness","fitness_center",1500,900],
+        ["Bāy Fitness","fitness_center",1500,901],["Bāy Fitness","fitness_center",1510,0]]});
+    const found=map.nearby("bay gym",[0,0],Number.MAX_VALUE,[-1500,-900,1500,900]);
     assert.deepEqual(found.map(p=>p.point),[[1500,900]]);
 });
 

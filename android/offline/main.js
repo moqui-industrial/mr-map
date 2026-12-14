@@ -150,10 +150,17 @@
         if(near){
             field.classList.toggle("changed",near.zoom!==zoom || distance(near.center,center)*zoom>1);
             ctx.font="bold 12px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
-            for(let i=results.length-1;i>=0;i--){
-                const p=results[i].point;
-                marker(p,"#ab3f25",12);
-                ctx.fillStyle="white";ctx.fillText(String(i+1),...pixel(p));
+            near.groups=[];
+            for(const [i,result] of results.entries()){
+                const point=result.point;
+                const group=near.groups.find(g=>distance(g.point,point)*zoom<36);
+                if(group)group.items.push(result);
+                else near.groups.push({point,index:i,items:[result]});
+            }
+            for(const {point,index,items} of near.groups){
+                const multiple=items.length>1;
+                marker(point,multiple?"#125751":"#ab3f25",multiple?16:12);
+                ctx.fillStyle="white";ctx.fillText(multiple?items.length+"+":String(index+1),...pixel(point));
             }
         }
         marker(from?.point,"#115848",8);marker((picked||destination)?.point,"#d84f3e",9);marker(outside?project(outside.latitude,outside.longitude):gps,"#186eda",8);
@@ -386,10 +393,23 @@
         const current=()=>near===request && request.zoom===zoom && distance(request.center,center)*zoom<1;
         const clipped=!inside(box.slice(0,2)) || !inside(box.slice(2));
         results=visibleHits(api,text,origin,box);
+        const all=[],seen=new Map();
         function merge(more){
-            for(const p of more)if(!results.some(q=>localMap.fold(q.name)===localMap.fold(p.name) && distance(q.point,p.point)<25))results.push(p);
-            results.sort((a,b)=>a.gap-b.gap);if(title!=="Hot springs")results.length=Math.min(results.length,24);
+            for(const p of more){
+                const key=localMap.fold(p.name),same=seen.get(key)||[];
+                if(same.some(q=>distance(q.point,p.point)<25))continue;
+                same.push(p);seen.set(key,same);all.push(p);
+            }
+            all.sort((a,b)=>a.gap-b.gap);
+            // Preserve nearby results and reserve room for more distant parts of the view.
+            const cells=new Set(),chosen=new Set(all.slice(0,12));
+            for(const p of all){
+                const [x,y]=pixel(p.point),cell=Math.floor(x/58)+"|"+Math.floor(y/58);
+                if(!cells.has(cell)){chosen.add(p);cells.add(cell);}
+            }
+            results=title==="Hot springs"?all.slice():all.filter((p,i)=>i<24 || chosen.has(p)).slice(0,120);
         }
+        merge(results);
         function show(status){
             if(!current())return;
             const rows=results.map((p,i)=>'<button class="item" data-act="pick'+i+'"><b>'+(i+1)+'</b><span>'+escape(p.name)+
@@ -401,6 +421,21 @@
         }
         show(clipped?"Searching…":"");
         const [w,s,e,n]=bounds;
+        if(stream && !/\d/.test(text)){
+            try{
+                await locationOverview.load();
+                venues??=await (await fetch("/shell/start/venues.json")).json();
+                if(!current())return;
+                const category=localMap.category(text),match=localMap.placeMatcher(text),hits=[];
+                for(const [name,kind,lat,lon,town,state,address] of venues){
+                    if(lon<w || lon>e || lat<s || lat>n)continue;
+                    if(category?!category.kind.test(kind):!Number.isFinite(match(localMap.fold(name),kind)))continue;
+                    const point=project(lat,lon);
+                    hits.push({name,kind:[address,town,state].filter(Boolean).join(", ")||kind,point,gap:distance(origin,point)});
+                }
+                if(hits.length){merge(hits);show("Searching…");}
+            }catch(_){}
+        }
         if(clipped){
             let saved=[];
             try{saved=await regionFiles.list();}catch(_){}
@@ -433,7 +468,7 @@
                     if(!thermal && !Number.isFinite(matchSpring(site)))continue;
                     if(lon<w || lon>e || lat<s || lat>n)continue;
                     const point=project(lat,lon);
-                    hits.push({name,point,kind:"Thermal spring · Access unknown",gap:distance(origin,point)});
+                    hits.push({name,point,kind:"Thermal spring · Approximate location · Access unknown",gap:distance(origin,point)});
                 }
                 merge(hits);
                 if(hits.length || thermal)show("Mapped springs · Access unknown");
@@ -572,7 +607,7 @@
                         const [lon,lat,name,area]=site,rank=match(site);
                         if(!Number.isFinite(rank) || localMap.category(name))continue;
                         const point=project(lat,lon);
-                        matches.push({name,point,area,rank,kind:"Thermal spring · Access unknown",gap:distance(center,point)});
+                        matches.push({name,point,area,rank,kind:"Thermal spring · Approximate location · Access unknown",gap:distance(center,point)});
                     }
                     for(const site of matches.sort((a,b)=>a.rank-b.rank||a.gap-b.gap).slice(0,8)){
                         target.append(sectionRow(site.name,site.area+" · Thermal spring · "+coord(site.point),()=>{$("input").blur();select(site);}));
@@ -1023,8 +1058,13 @@
             const p=world(...tap);tap=null;
             if(planning){center=p;bound();return updateSelection();}
             if(near){
-                const hit=results.find(poi=>distance(poi.point,p)<=17/zoom);
-                if(hit)select(hit);
+                const hit=near.groups?.find(g=>distance(g.point,p)<=20/zoom);
+                if(hit?.items.length===1)select(hit.items[0]);
+                else if(hit){
+                    const text=near.text;
+                    center=hit.point.slice();zoom=Math.min(6,zoom*3);moved=true;render();
+                    nearbyPlaces(text);
+                }
                 return;
             }
             if(outside || !inside(p))return select({point:p,name:"Dropped pin",kind:"Coordinates"});

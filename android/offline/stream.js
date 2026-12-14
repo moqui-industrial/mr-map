@@ -95,10 +95,37 @@ window.streetStream=(()=>{
     function searchTiles([west,south,east,north],theme){
         const n=16384, left=Math.max(0,Math.floor((west+180)*n/360)),right=Math.min(n-1,Math.floor((east+180)*n/360));
         const top=Math.max(0,Math.floor(tileY(north,n))),bottom=Math.min(n-1,Math.floor(tileY(south,n)));
-        if((right-left+1)*(bottom-top+1)>64)return null;
-        const tiles=[];
-        for(let x=left;x<=right;x++)for(let y=top;y<=bottom;y++)
-            tiles.push({x,y,n,key:[areaDownload.release,theme,14,x,y].join("/")});
+        const tiles=[],keys=new Set();
+        function add(x,y){
+            const key=[areaDownload.release,theme,14,x,y].join("/");
+            if(keys.has(key) || x<left || x>right || y<top || y>bottom)return;
+            keys.add(key);tiles.push({x,y,n,key});
+        }
+        if((right-left+1)*(bottom-top+1)>64){
+            // Place tiles only exist at z14. Spread a bounded request budget across the view.
+            if(theme!=="places")return null;
+            tiles.partial=true;
+            const cities=window.locationOverview?.within?.([west,south,east,north])||[];
+            for(const [lon,lat] of cities){
+                add(Math.floor((lon+180)*n/360),Math.floor(tileY(lat,n)));
+                if(tiles.length>=20)break;
+            }
+            for(let i=0;i<6;i++)for(let j=0;j<6;j++)
+                add(Math.floor(left+(right-left+1)*(i+.5)/6),Math.floor(top+(bottom-top+1)*(j+.5)/6));
+            add(Math.floor((left+right)/2),Math.floor((top+bottom)/2));
+            tiles.cached=async()=>{
+                const prefix=[areaDownload.release,theme,14,""].join("/");
+                const range=IDBKeyRange.bound(prefix,prefix+"\uffff");
+                for(const source of [()=>store("readonly",s=>s.getAllKeys(range)),()=>offline("tiles","readonly",s=>s.getAllKeys(range))]){
+                    const rows=await source();
+                    for(const key of rows){
+                        const [, , ,x,y]=key.split("/");
+                        add(+x,+y);
+                        if(tiles.length>=320)return;
+                    }
+                }
+            };
+        }else for(let x=left;x<=right;x++)for(let y=top;y<=bottom;y++)add(x,y);
         return tiles.sort((a,b)=>Math.hypot(a.x-(left+right)/2,a.y-(top+bottom)/2)-Math.hypot(b.x-(left+right)/2,b.y-(top+bottom)/2));
     }
     function searchPoints(bytes,tile,theme,project,box){
@@ -312,7 +339,10 @@ window.streetStream=(()=>{
         // Search uses the same disk budget as browsing. Do not send the search string.
         async function search(bounds,theme,project,box,online,valid,accept){
             const token=generation,tiles=searchTiles(bounds,theme),missing=[];
-            if(!tiles)return "Zoom in to search this area";
+            if(!tiles)return "Address search needs a smaller area";
+            const summary=tiles.partial?"Sample of this area":"";
+            if(tiles.cached)try{await tiles.cached();}catch(_){}
+
             const live=()=>token===generation && valid();
             function decode(tile,bytes){
                 if(bytes.byteLength && live())accept(searchPoints(bytes,tile,theme,project,box));
@@ -325,7 +355,7 @@ window.streetStream=(()=>{
                 }catch(_){}
                 missing.push(tile);
             }
-            if(!missing.length)return "";
+            if(!missing.length)return summary;
             if(!online || !read)return "Partial offline coverage";
             const pm=archives[theme]??=archive(theme,read);
             let incomplete=false;
@@ -344,7 +374,7 @@ window.streetStream=(()=>{
             }
             await Promise.all([worker(),worker(),worker()]);
             if(incomplete){delete archives[theme];return "Partial coverage · Retry when online";}
-            return "";
+            return summary;
         }
         window.addEventListener("online",()=>{failed.clear();redraw();});
         function status(){
