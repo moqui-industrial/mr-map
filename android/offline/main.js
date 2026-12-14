@@ -23,7 +23,7 @@
     const render = () => { if(!frame) frame=requestAnimationFrame(draw); };
     const pixel = p => [(p[0]-center[0])*zoom+width/2,(p[1]-center[1])*zoom+height*.44];
     const world = (x,y) => [(x-width/2)/zoom+center[0],(y-height*.44)/zoom+center[1]];
-    let overview=false;
+    let overview=false,near=null,fixTime=0;
     function bound(){
         // The camera anchor sits above the screen midpoint. Keep all four edges inside coverage.
         // Leave room for the route overview or a selected point near a boundary.
@@ -110,6 +110,24 @@
         }
         if(itinerary) {stroke(itinerary.line,"white",9);stroke(itinerary.line,"#126bd5",5);}
         for(const p of pins) marker(p.point,"#e1942c",5);
+        if(near){
+            const [x,y]=pixel(near.origin);
+            ctx.beginPath();ctx.arc(x,y,near.radius*zoom,0,Math.PI*2);
+            ctx.strokeStyle="#167568";ctx.lineWidth=1.5;ctx.stroke();
+            ctx.fillStyle="#1675680d";ctx.fill();
+            if(!near.gps)marker(near.origin,"#405d64",5);
+            if(distance(near.origin,center)*zoom>10){
+                const [u,v]=pixel(center);
+                ctx.beginPath();ctx.moveTo(u-9,v);ctx.lineTo(u+9,v);ctx.moveTo(u,v-9);ctx.lineTo(u,v+9);
+                ctx.strokeStyle="#124e4a";ctx.lineWidth=2;ctx.stroke();
+            }
+            ctx.font="bold 12px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+            for(let i=results.length-1;i>=0;i--){
+                const p=results[i].point;
+                marker(p,"#ab3f25",12);
+                ctx.fillStyle="white";ctx.fillText(String(i+1),...pixel(p));
+            }
+        }
         marker(from?.point,"#115848",8);marker((picked||destination)?.point,"#d84f3e",9);marker(gps,"#186eda",8);
         ctx.restore();
     }
@@ -125,7 +143,9 @@
         zoom=Math.max(.12,Math.min(3,(width-80)/Math.max(10,hi-lo),height*.34/Math.max(10,bottom-top)));
         center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
     }
-    function panel(title,subtitle,actions="",body=""){
+    function panel(title,subtitle,actions="",body="",keepNearby=false){
+        if(near && !keepNearby){near=null;render();}
+        field.classList.toggle("nearby",keepNearby);
         field.classList.toggle("locating",title==="Finding your location…" && !itinerary);
         field.classList.toggle("searching",title==="Search results");
         $(".content").innerHTML='<div class="rowline"><div><h2>'+escape(title)+'</h2><small>'+escape(subtitle)+'</small></div>'+
@@ -177,7 +197,7 @@
             if(!inside(point))return fallback("Your location is outside this map. Choose a start inside it.");
             if(!(accuracy<=50))return fallback("GPS is imprecise. Choose a start or retry.");
             $(".notice").textContent="";
-            gps=point;routeFrom({point,name:"My location",kind:"GPS"});
+            gps=point;fixTime=Date.now();routeFrom({point,name:"My location",kind:"GPS"});
         },()=>fallback("Could not get your location. Search or tap a start."),{enableHighAccuracy:true,timeout:10000});
     }
     function select(p){
@@ -221,10 +241,33 @@
             '<span>'+escape(a.name)+'<small>'+(a.id===activeId?"Recenter":"Open offline map")+
             (a.id==="utah"||a.id==="missouri"?" · Limited area":"")+'</small></span></button>';
     }
-    function search(text){
+    function nearbyPlaces(text,origin=center,radius=1000,useGPS=false){
+        clearTimeout(searchTimer);
+        tab="explore";
+        if(outside)return explore();
+        if(useGPS && (!gps || (!near?.gps && Date.now()-fixTime>60000)))return locate(false,{text,radius});
+        const title=localMap.category(text)?.title||text.trim();
+        near={text,origin:origin.slice(),radius,gps:useGPS};
+        results=api.nearby(text,near.origin,radius);
+        const clipped=origin.some((v,i)=>v<radius || size[i]-v<radius);
+        const scope=useGPS?"My location":"Map center";
+        const filters=[500,1000,2000].map(r=>'<button data-act="radius-'+r+'" aria-pressed="'+(radius===r)+'">'+
+            (r===500?"500 m":(r/1000)+" km")+'</button>').join("");
+        const rows=results.map((p,i)=>'<button class="item" data-act="pick'+i+'"><b>'+(i+1)+'</b><span>'+escape(p.name)+
+            '<small>'+escape(p.kind)+'</small></span><strong>'+metres(p.gap)+'</strong></button>').join("");
+        panel(title,scope+" · Straight line"+(clipped?" · Partial map coverage":""),"",
+            '<div class="radii">'+filters+'<button data-act="near-gps" aria-pressed="'+useGPS+'">Near me</button></div>'+
+            (rows||'<p>No matching places here. Widen the radius or move the map.</p>'+button("data","map","Offline maps")),true);
+        render();
+    }
+    function search(text,submitted=true){
         clearTimeout(searchTimer);locationRequest++;$(".notice").textContent="";
         tab="explore"; if($("input").value!==text)$("input").value=text;
         const q=window.localMap.fold(text);
+        if(window.localMap.category(text) || (submitted && q.endsWith(" near me"))){
+            const useGPS=q.endsWith(" near me") || (gps && distance(gps,center)<10 && Date.now()-fixTime<=60000);
+            return nearbyPlaces(text,useGPS&&gps?gps:center,1000,useGPS);
+        }
         const matches=a=>q && (window.localMap.fold(a.name).includes(q)||a.aliases.includes(q));
         areas=bundled.filter(matches);others=[];
         const active=bundled.find(a=>a.id===activeId);
@@ -233,6 +276,7 @@
         const local=results.map((p,i)=>'<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+
             '<span>'+escape(p.name)+'<small>'+escape(p.kind)+' · '+escape(regionName)+'</small></span></button>').join("");
         panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
+            (!outside && !areas.length && q && !/\d/.test(q)?button("near-name","travel_explore","Search this area","near-name"):"")+
             '<div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>'+
             '<div class="actions">'+button("data","map","Maps")+button("online","travel_explore","Search online")+'</div>');
         const target=$("#other");
@@ -308,7 +352,7 @@
         $(".credit").textContent=data.region?"© OpenStreetMap contributors · Overture · Maps":"© OpenStreetMap contributors · Overture · ANNCSU";
         render();
     }
-    function locate(startup=false){
+    function locate(startup=false,nearRequest=null){
         if(tracking){if(gps){center=gps.slice();render();}return;}
         const request=++locationRequest;
         const current=()=>request===locationRequest;
@@ -353,7 +397,11 @@
                 catch(_){return failed();}
             }
             leaveOverview();
-            gps=project(latitude,longitude);center=gps.slice();zoom=Math.max(1.25,zoom);
+            gps=project(latitude,longitude);fixTime=Date.now();center=gps.slice();zoom=Math.max(1.25,zoom);
+            if(nearRequest){
+                $("input").value=nearRequest.text;
+                return nearbyPlaces(nearRequest.text,gps,nearRequest.radius,true);
+            }
             if(startup){
                 picked={name:"My location",kind:"GPS ±"+metres(accuracy),point:gps};
                 explore();
@@ -420,7 +468,7 @@
             }else if(result.status==="end"){
                 stopGuide();say("end");explore();return toast("End of mapped route. Check the destination pin.");
             }else{
-                gps=p;center=p.slice();zoom=Math.max(zoom,1.6);
+                gps=p;fixTime=Date.now();center=p.slice();zoom=Math.max(zoom,1.6);
                 const step=result.step;
                 cueText=metres(Math.max(0,result.remaining))+" · "+(step?step.label+" · "+step.name:"End of mapped route");
                 if(result.status==="ahead")say("ahead",step,result.remaining);
@@ -465,6 +513,19 @@
         if(key!=="mic") stopVoice();
         if(key!=="route-gps")locationRequest++;
         if(outside && ["start","saved","people","account"].includes(key))leaveOverview();
+        if(key==="near-name" || key==="near-center"){
+            $("input").blur();
+            return nearbyPlaces(near?.text||$("input").value,center,near?.radius||1000);
+        }
+        if(near && key.startsWith("radius-")){
+            $("input").blur();return nearbyPlaces(near.text,near.origin,+key.slice(7),near.gps);
+        }
+        if(near && key==="near-gps"){
+            $("input").blur();
+            if(!gps || Date.now()-fixTime>60000)return locate(false,near);
+            center=gps.slice();return nearbyPlaces(near.text,gps,near.radius,true);
+        }
+        if(near && key==="close"){$("input").value="";$("input").blur();return explore();}
         if(key.startsWith("play-")){
             const cue=itinerary?.steps[Number(key.slice(5))];
             if(cue)return walkGuide.enable().then(()=>walkGuide.say("preview",cue)).catch(()=>toast("Audio unavailable."));
@@ -578,6 +639,11 @@
             fingers.delete(e.pointerId);if(!tap)return;
             const p=world(...tap);tap=null;
             if(!inside(p))return toast("Outside this region.");
+            if(near){
+                const hit=results.find(poi=>distance(poi.point,p)<=17/zoom);
+                if(hit)select(hit);
+                return;
+            }
             let found=null,gap=16/zoom;
             for(const point of api.points){const d=distance(p,point.point); if(d<gap){found=point;gap=d;}}
             select(found||{point:p,name:"Dropped pin",kind:"Coordinates"});
@@ -779,7 +845,8 @@
         }
         field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div class="top"><form>'+icon("search")+
             '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+'</form>'+
-            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Cafe","local_cafe","Cafés")+button("find-Restaurant","restaurant","Food")+button("find-Museum","museum","Museums")+'</div></div>'+
+            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Museum","museum","Museums")+'</div></div>'+
+            button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
             '<section class="panel"><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><div class="content"></div><nav>'+
             button("explore","explore","Explore")+button("saved","bookmarks","Saved")+button("people","group","People")+'</nav></section>';
@@ -790,11 +857,11 @@
         if(id==="utah" || id==="missouri"){
             $(".chips").innerHTML=button("data","offline_pin","Maps")+
                 button("find-"+(id==="utah"?"Provo River Parkway":"MKT Trail"),"hiking","Trail")+
-                button("find-Cafe","local_cafe","Cafés")+button("find-Restaurant","restaurant","Food");
+                button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants");
         }
         field.onclick=e=>{const b=e.target.closest("[data-act]");if(b)action(b.dataset.act);};
         $("form").onsubmit=e=>{e.preventDefault();stopVoice();$("input").blur();search($("input").value);};
-        $("input").oninput=e=>{locationRequest++;stopVoice();if(e.target.value.trim().length>=2)search(e.target.value); else explore();};
+        $("input").oninput=e=>{locationRequest++;stopVoice();if(e.target.value.trim().length>=2)search(e.target.value,false); else explore();};
         gestures($("canvas"));explore();return true;
     }
     async function boot(){

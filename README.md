@@ -19,6 +19,13 @@ On launch, Android requests a fresh location while the app is in use. Allow prec
 The app selects a matching installed street map. Outside coverage, an offline regional overview shows your position and accuracy.
 You can decline location and search manually. A location fix does not start sharing.
 
+## Find nearby places
+
+Tap **Coffee** or **Restaurants**. For another business, type its name and tap **Search this area**.
+Choose **Near me** or pan the map and tap **Search this area**. Select 500 m, 1 km or 2 km.
+The [nearby search](plans/nearby.md) lists up to 24 places in the active offline map by straight-line distance.
+Tap a numbered pin or row for directions. Partial coverage means the circle extends past the map edge.
+
 ## Walk offline
 
 1. Search for a destination or tap it on the map. Select **Directions**.
@@ -48,6 +55,8 @@ git clone https://github.com/moqui/mr-map.git runtime/components/addon/mr-map
 ./moq build
 target/release/moqui check --hemp
 ./moq test-client mr-map --spec StarterMap
+./moq test-client mr-map --spec StarterAreas
+./moq test-client mr-map --spec StarterNearby
 ```
 
 For server setup, load the component seed data and open `/qapps/Map/Explore` with Maps access.
@@ -55,7 +64,7 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.9` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.10` from the framework root.
 Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.

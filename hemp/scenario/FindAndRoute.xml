@@ -1,4 +1,6 @@
 <test-scenario story="story/FindAndRoute">
+    <link type="spec" artifact="script:component://mr-map/test/client/StarterMap.spec.js"/>
+    <link type="spec" artifact="script:component://mr-map/test/client/StarterAreas.spec.js"/>
     <description>Open the starter map on a fresh install without a server. Confirm its coverage before routing.</description>
     <step id="cfix"><text>Open offline. Allow a fresh location fix. Open nearby installed streets or show the regional overview. Deny permission and verify manual search.</text><link type="tests" ref="story/FindAndRoute#ar1sr"/></step>
     <step id="cflor"><text>Find Via dei Fossi 51 in Florence offline. Search for Caffè Gilli. Select each endpoint on the same map.</text><link type="tests" ref="story/FindAndRoute#ar2mt"/></step>

@@ -12,10 +12,33 @@
     const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     const length = line => line.slice(1).reduce((sum, point, i) => sum + distance(point, line[i]), 0);
     const fold = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const categories=[
+        {title:"Coffee",query:/^(coffee( shops?| houses?)?|cafes?|caffe|espresso)$/,kind:/^(cafe|coffee shop|coffee house|espresso bar|coffee roaster|coffee and tea)$/},
+        {title:"Restaurants",query:/^(restaurants?|food|places to eat|dining)$/,kind:/(^| )restaurant$|^(diner|pizzeria|food truck|food court|fast food|pizza)$/}
+    ];
+    function category(text){
+        const q=fold(text).replace(/ near me$/,"");
+        return categories.find(c=>c.query.test(q));
+    }
     function index(data, searchOnly=false) {
         const {project,inside} = projection(data.region);
         const points = data.places.map(([name, kind, x, y]) => ({name, kind, point: [x,y], key: fold(name), category: fold(kind)}));
         if(searchOnly)return {search};
+        const businesses=points.filter(p=>!["address","road","path","street"].includes(p.category));
+        function nearby(text,origin,radius){
+            const group=category(text);
+            const words=fold(text).replace(/ near me$/,"").split(" ").filter(Boolean);
+            if(!words.length || !Number.isFinite(radius) || radius<=0)return [];
+            const hits=[],seen=new Set();
+            for(const p of businesses){
+                if(group?!group.kind.test(p.category):!words.every(w=>p.key.includes(w)||p.category.includes(w)))continue;
+                const gap=distance(origin,p.point);
+                if(gap>radius)continue;
+                const id=p.key+"|"+p.point.join(",");
+                if(!seen.has(id)){seen.add(id);hits.push({...p,gap});}
+            }
+            return hits.sort((a,b)=>a.gap-b.gap||a.name.localeCompare(b.name)).slice(0,24);
+        }
         const nodes = [], links = [];
         function add(a, b, name, shape) {
             nodes[a] = shape[0];
@@ -123,7 +146,7 @@
             return {line:path.flatMap(e=>e.shape), steps, metres:path.reduce((s,e)=>s+e.cost,0),
                 startGap:origin.gap, endGap:dest.gap};
         }
-        return {search, route, points};
+        return {search, nearby, route, points};
     }
-    window.localMap = {projection,distance,index,fold};
+    window.localMap = {projection,distance,index,fold,category};
 })();

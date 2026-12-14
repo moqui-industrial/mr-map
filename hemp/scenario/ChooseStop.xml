@@ -1,0 +1,7 @@
+<test-scenario story="story/ChooseStop">
+    <link type="spec" artifact="script:component://mr-map/test/client/StarterNearby.spec.js"/>
+    <description>Find a business in a chosen area offline.</description>
+    <step id="cnear"><text>Search for coffee shops and restaurants. Verify distance order, the radius boundary and category synonyms.</text><link type="tests" ref="story/ChooseStop#anear"/></step>
+    <step id="cmove"><text>Pan, search this area and select a result. Verify the matching place card and directions action.</text><link type="tests" ref="story/ChooseStop#amove"/></step>
+    <step id="climit"><text>Search at a map edge. Show partial coverage. With no matches, offer a larger radius or another area.</text><link type="tests" ref="story/ChooseStop#anear"/></step>
+</test-scenario>
