@@ -253,7 +253,7 @@
         if(!inside(p.point)){
             stopGuide();itinerary=destination=from=null;
             if(!p.usedAt && p.kind!=="Coordinates")remember(p);
-            center=p.point.slice();zoom=.18;moved=true;picked=p;render();
+            center=p.point.slice();zoom=.18;moved=true;picked=p;$("canvas").setAttribute("aria-label","Map of "+p.name);render();
             return panel(p.name,p.kind+" · "+coord(p.point),
                 button("save","bookmark","Save")+button("share","share","Share pin"));
         }
@@ -452,14 +452,20 @@
                     const sites=await springs();
                     if(!target.isConnected)return;
                     const matches=[];
-                    for(const [lon,lat,name] of sites){
+                    for(const [lon,lat,name,area,country] of sites){
                         const key=localMap.fold(name);
-                        if(localMap.category(key) || !(key.includes(q) || q.startsWith(key+" ")))continue;
+                        if(localMap.category(key))continue;
+                        if(!key.includes(q)){
+                            if(!q.startsWith(key+" "))continue;
+                            const suffix=q.slice(key.length+1).replace(/ (?:us|usa|united states)$/,"");
+                            const state=localMap.fold(area);
+                            if(suffix!==state && !(country==="US" && localMap.states[state]===suffix))continue;
+                        }
                         const point=project(lat,lon);
-                        matches.push({name,point,kind:"Thermal spring · Access unknown",gap:distance(center,point)});
+                        matches.push({name,point,area,kind:"Thermal spring · Access unknown",gap:distance(center,point)});
                     }
                     for(const site of matches.sort((a,b)=>a.gap-b.gap).slice(0,8)){
-                        target.append(sectionRow(site.name,"Thermal spring · "+coord(site.point),()=>{$("input").blur();select(site);}));
+                        target.append(sectionRow(site.name,site.area+" · Thermal spring · "+coord(site.point),()=>{$("input").blur();select(site);}));
                     }
                 }catch(_){ /* Continue with installed places. */ }
             }

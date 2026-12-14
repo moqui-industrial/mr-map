@@ -109,7 +109,8 @@ test("Find a named spring outside the current map without opening the download p
         const observer=new MutationObserver(()=>{observer.disconnect();resolve();});
         observer.observe(target,{childList:true});
     });
-    assert.ok(target.textContent.includes("Saratoga Hot Springs"));
+    assert.ok(target.textContent.includes("Saratoga Hot SpringsUT"));
+    assert.equal(target.childElementCount,1);
     target.querySelector("button").click();
     assert.equal(get("h2").textContent,"Saratoga Hot Springs");
     assert.ok(get('[data-act="save"]') && get('[data-act="share"]'));

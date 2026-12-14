@@ -286,5 +286,5 @@
         }
         return {search, nearby, route, points};
     }
-    window.localMap = {projection,distance,index,fold,category};
+    window.localMap = {projection,distance,index,fold,category,states};
 })();
