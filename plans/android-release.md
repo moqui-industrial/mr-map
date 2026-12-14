@@ -114,3 +114,5 @@ A custom walking section is saved in one operation. Restart an interrupted walki
 For the release check, start a region with several batches. Switch apps and check that more batches commit.
 Return to Maps, pause and resume the region. Check the saved region after relaunch with networking off.
 Force-stop, Android time limits, storage limits and network failures can interrupt a download.
+The service logs each saved batch under the `MapTransfer` tag. Check that the log continues with the screen off.
+Regions start the world base layer at zoom 6. Lower base tiles exceed 8 MB. The overview draws those zooms.

@@ -22,6 +22,7 @@
         };
         const signal=new AbortController().signal;
         const report=(label,percent=-1)=>port.postMessage(JSON.stringify({state:"running",label,percent}));
+        report("Connecting…");
         await script("download");
         if(job.area){
             for(const file of ["engine","regions","reader"])await script(file);
@@ -39,7 +40,7 @@
         }
         port.postMessage("done");
     }catch(error){
-        console.error("Offline transfer failed",error.name);
-        port.postMessage("failed");
+        console.error("Offline transfer failed: "+String(error?.message||error).slice(0,200));
+        port?.postMessage("failed");
     }
 })();

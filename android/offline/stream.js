@@ -188,7 +188,8 @@ window.streetStream=(()=>{
         const out=[];
         for(const theme of ["base","transportation","places","addresses"]){
             const max=theme==="base"?13:14;
-            for(let z=theme==="base"?0:theme==="transportation"?4:14;z<=max;z++){
+            // World base tiles below z6 exceed 8 MB (z0 is 17 MB). The bundled overview draws those zooms.
+            for(let z=theme==="base"?6:theme==="transportation"?4:14;z<=max;z++){
                 const n=2**z, x=v=>Math.max(0,Math.min(n-1,Math.floor((v+180)*n/360)));
                 const l=x(west),r=x(east),t=Math.max(0,Math.floor(tileY(north,n))),b=Math.min(n-1,Math.floor(tileY(south,n)));
                 out.push({theme,z,l,t,width:r-l+1,count:(r-l+1)*(b-t+1)});
@@ -206,7 +207,8 @@ window.streetStream=(()=>{
     async function install(section,read,progress,signal){
         const bins=ranges(section.bounds),id=section.id;
         const previous=await offline("sections","readonly",s=>s.get(id));
-        const state=previous?.release===areaDownload.release?previous:
+        // Resume only a plan with the same tiles. A changed plan starts again; shared tiles are reused.
+        const state=previous?.release===areaDownload.release && previous.total===bins.reduce((sum,b)=>sum+b.count,0)?previous:
             {...section,release:areaDownload.release,done:0,total:bins.reduce((sum,b)=>sum+b.count,0),bytes:0};
         const sources={};
         await offline("sections","readwrite",s=>s.put(state,id));
@@ -224,7 +226,8 @@ window.streetStream=(()=>{
                         const pm=sources[theme]??=archive(theme,read);
                         bytes=(await pm.getZxy(z,x,y))?.data||new ArrayBuffer(0);
                     }
-                    if(bytes.byteLength>8388608)throw Error("Tile too large");
+                    // A generalized world tile over 8 MB is kept empty. Lower zooms then show the overview.
+                    if(bytes.byteLength>8388608){console.warn("Skipped large tile "+key);bytes=new ArrayBuffer(0);}
                     const compressed=bytes.byteLength>2048 && !!window.CompressionStream && !!window.DecompressionStream;
                     if(compressed)bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
                     item={bytes,compressed,owners:[]};

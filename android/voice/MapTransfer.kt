@@ -91,7 +91,16 @@ class MapTransfer : Service() {
                 allowFileAccess=false
                 allowContentAccess=false
             }
+            // The one WebView renderer is shared with the map. Keep it important while the map is hidden.
+            view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false)
+            view.webChromeClient=object: WebChromeClient(){
+                override fun onConsoleMessage(m: ConsoleMessage):Boolean {
+                    android.util.Log.i("MapTransfer","Worker: "+m.message().take(300))
+                    return true
+                }
+            }
             view.webViewClient=object: WebViewClient(){
+                override fun onPageFinished(v:WebView,url:String?) { android.util.Log.i("MapTransfer","Worker page loaded") }
                 override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest)=true
                 override fun shouldInterceptRequest(v:WebView,r:WebResourceRequest):WebResourceResponse {
                     try {
@@ -99,9 +108,13 @@ class MapTransfer : Service() {
                         require(u.scheme=="http" && u.authority=="moqui-shell.localhost")
                         if (u.path=="/range") return range(u)
                         val file=u.lastPathSegment
+                        // A data document with an http base URL fails to load. Serve the page like the map's own.
+                        if (file=="transfer.html") return WebResourceResponse("text/html","utf-8",
+                            ByteArrayInputStream("<!doctype html><script src='/transfer.js'></script>".toByteArray()))
                         require(file in listOf("tiles.js","regions.js","stream.js","reader.js","engine.js","download.js","transfer.js"))
                         return WebResourceResponse("application/javascript","utf-8",assets.open("transfer/$file"))
-                    } catch (_:Exception) {
+                    } catch (e:Exception) {
+                        android.util.Log.w("MapTransfer","Request refused: ${r.url.path} ${e.javaClass.simpleName}")
                         return WebResourceResponse("text/plain","utf-8",503,"Unavailable",emptyMap(),ByteArrayInputStream(byteArrayOf()))
                     }
                 }
@@ -113,7 +126,7 @@ class MapTransfer : Service() {
                 if (!top || ended) return@addWebMessageListener
                 val value=message.data.orEmpty()
                 when(value){
-                    "ready" -> reply.postMessage(job)
+                    "ready" -> { android.util.Log.i("MapTransfer","Worker ready"); reply.postMessage(job) }
                     "done","failed" -> finish(value)
                     else -> {
                         val now=SystemClock.elapsedRealtime()
@@ -128,7 +141,7 @@ class MapTransfer : Service() {
                     }
                 }
             }
-            view.loadDataWithBaseURL("$ORIGIN/","<!doctype html><script src='/transfer.js'></script>","text/html","UTF-8",null)
+            view.loadUrl("$ORIGIN/transfer.html")
         } catch (_:Exception) { finish("failed") }
         return START_REDELIVER_INTENT
     }
