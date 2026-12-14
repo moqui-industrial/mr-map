@@ -27,7 +27,9 @@
     const world = (x,y) => [(x-width/2)/zoom+center[0],(y-height*.44)/zoom+center[1]];
     let overview=false,near=null,fixTime=0;
     let moved=false,atlasLoad,planning=false;
-    let hike=null,hikeMode=false,dragging=null;
+    let hike=null,hikeMode=false,dragging=null,waterPoints=[];
+    const waterPoint=kind=>/^(?:seasonal )?spring$|^hot spring$|^drinking water$|^waterfall$/i.test(kind||"");
+    const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$/i.test(kind||"");
     let streaming=localStorage.getItem("map.stream")!=="off";
     const stream=window.streetStream?.create(window.moquiDesktop?.packages?.overture,render);
     function bound(){
@@ -98,6 +100,11 @@
                 ctx.beginPath(); for(let i=1;i<area.length;i++) line(area[i]);
                 ctx.fillStyle=colors[area[0]];ctx.fill("evenodd");
             }
+            for(const [kind,,path] of (data.waterways||[]).filter(r=>visible(r.box))){
+                if(kind.startsWith("seasonal"))ctx.setLineDash([5,3]);
+                stroke(path,"#4aa3d8",Math.max(1.2,Math.min(8,zoom*(/river|canal/.test(kind)?6:2.5))));
+                ctx.setLineDash([]);
+            }
             const roads=data.roads.filter(r=>visible(r.box));
             const trailKinds=["footway","path","steps","track","bridleway","cycleway"];
             for(const border of [true,false]) for(const [kind,,path] of roads){
@@ -133,6 +140,11 @@
                 let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
                 if(Math.abs(angle)>Math.PI/2) angle+=Math.PI;
                 label(s,[(a[0]+b[0])/2,(a[1]+b[1])/2],"#67736e",11,angle);
+            }
+            if(zoom>.3)for(const p of waterPoints){
+                const [x,y]=pixel(p.point);
+                if(x<0 || y<0 || x>width || y>height)continue;
+                marker(p.point,/drinking/i.test(p.kind)?"#0b5fa5":"#2f8fd0",5);
             }
             if(zoom>1.25) for (const p of labelsInView) {
                 label(p.name,p.point,"#306658",11);
@@ -278,11 +290,20 @@
         } else if(picked) {
             panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+distanceLabel(picked.point),
                 (from?button("walk","directions_walk","Walk here","primary"):button("directions","directions_walk","Directions","primary"))+
-                button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))?"Remove":"Save")+button("route-from","flag","Route from")+button("share","share","Share","",false)+trailActions(picked));
+                button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))?"Remove":"Save")+button("route-from","flag","Route from")+button("share","share","Share","",false)+trailActions(picked),
+                waterKind(picked.kind)?'<p class="water-note">'+escape(waterNote(picked.kind))+"</p>":"");
         } else if(from) panel("Choose a destination","From "+from.name,button("clear","close","Cancel"));
         else panel(regionName,"Available offline · "+metres(size[0])+" × "+metres(size[1]),
             button("gps","my_location","My location","primary")+button("data","map","Offline maps"));
         render();
+    }
+    // What the map data can and cannot say about a water source.
+    function waterNote(kind){
+        const k=kind.toLowerCase();
+        const source=/drinking/.test(k)?"Mapped drinking water. Check that it is turned on before you rely on it.":
+            /spring/.test(k)?"Mapped spring. Flow is not known.":"Mapped "+k+". Flow and access are not known.";
+        return (k.startsWith("seasonal")?"Seasonal: it can be dry. ":"")+source+
+            (/drinking/.test(k)?"":" Treat or filter the water before you drink it.");
     }
     let routeRequest;
     async function routeFrom(p){
@@ -619,6 +640,12 @@
         }
         const trails=["Trails","Trailheads"].includes(title);
         if(!current())return;
+        // Springs, streams and drinking water drawn from the base tiles already on screen or in the cache.
+        if(stream && localMap.category(text)?.water){
+            const shown=stream.water(project);
+            const hits=visibleHits(localMap.index({...shown,edges:[]}),text,origin,box);
+            if(hits.length){merge(hits);show("Straight line");}
+        }
         if(!stream || (!thermal && !trails && !clipped && results.length))return show(thermal?"Mapped springs · Access unknown":clipped?"Partial map coverage":"");
         let status;
         try{
@@ -1680,7 +1707,8 @@
         locationRequest++;destination=picked=from=itinerary=gps=null;results=[];home();
         api=window.localMap.index(data);gesture=null;near=null;
         labelsInView=api.points.filter(p=>p.kind!=="Address" && p.name.length<=34);
-        for(const item of [...data.land,...data.roads]){
+        waterPoints=api.points.filter(p=>waterPoint(p.kind));
+        for(const item of [...data.land,...data.roads,...(data.waterways||[])]){
             const path=item[typeof item[1]==="string"?2:1];
             const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]);
             item.box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
@@ -1688,7 +1716,7 @@
         field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div id="people-pins"></div><div class="top"><form>'+icon("search")+
             '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+
             issueMenu()+'</form>'+
-            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("hike","route","Plan hike")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
+            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Water","water_drop","Water")+button("hike","route","Plan hike")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
             '<section class="panel"><div class="ruler"></div><span class="tile-state" hidden></span><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><button type="button" class="sheet-grip" aria-label="Show list" aria-expanded="false"><span></span></button><div class="content"></div><nav>'+

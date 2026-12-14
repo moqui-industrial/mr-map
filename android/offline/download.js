@@ -4,8 +4,20 @@ window.areaDownload=(()=>{
     const themes=[
         ["transportation/segment","Streets",["class","subclass","road_surface","names","subtype","connectors","access_restrictions","road_flags","prohibited_transitions"]],
         ["addresses/address","Addresses",["street","number","unit","postal_city","address_levels","postcode","country"]],
-        ["places/place","Places",["names","basic_category","addresses","operating_status"]]
+        ["places/place","Places",["names","basic_category","addresses","operating_status"]],
+        ["base/water","Water",["names","subtype","class","is_intermittent"]],
+        ["base/infrastructure","Drinking water",["names","subtype","class"]]
     ];
+    // Overture water classes as place kinds. Oceans and pools are left out: coasts come from the base map.
+    const waterKinds={spring:"spring",hot_spring:"hot spring",stream:"stream",river:"river",lake:"lake",oxbow:"lake",
+        lagoon:"lake",pond:"pond",reservoir:"reservoir",basin:"reservoir",water_storage:"reservoir",waterfall:"waterfall",
+        canal:"canal",ditch:"ditch",drain:"drain",water:"water"};
+    function waterKind(theme,row){
+        if(theme==="base/infrastructure")return row.subtype==="water" && row.class==="drinking_water"?"drinking water":null;
+        if(["ocean","human_made","wastewater"].includes(row.subtype))return null;
+        const kind=waterKinds[row.class]||waterKinds[row.subtype];
+        return kind && (row.is_intermittent && ["stream","river","spring","lake","pond"].includes(kind)?"seasonal "+kind:kind);
+    }
     const rad=Math.PI/180;
     function length(a,b){
         const y=(a[1]+b[1])*rad/2,d=1-.00669438*Math.sin(y)**2;
@@ -59,8 +71,8 @@ window.areaDownload=(()=>{
         const w=lon-km*500/scale,e=lon+km*500/scale;
         if(w< -180||e>180)throw Error("Choose an area away from the date line.");
         const region={name:name.slice(0,80),bounds:[w,s,e,n],scale,credits:"© OpenStreetMap contributors · Overture Maps Foundation "+release+
-            " · Transportation, addresses and places. See https://docs.overturemaps.org/attribution/"};
-        const pack={release,region,land:[],roads:[],edges:[],places:[],connectors:[]};
+            " · Transportation, addresses, places and water. See https://docs.overturemaps.org/attribution/"};
+        const pack={release,region,land:[],roads:[],edges:[],places:[],connectors:[],waterways:[]};
         const nodes=new Map(),seen=new Set(),sources=new Set();
         const intersects=([x,y,r,t])=>x<=e && r>=w && y<=n && t>=s;
         const inside=([x,y])=>x>=w && x<=e && y>=s && y<=n;
@@ -84,10 +96,71 @@ window.areaDownload=(()=>{
             if(!nodes.has(id))nodes.set(id,nodes.size);
             return nodes.get(id);
         }
+        // Local points at least 3 m apart, at most 30,000 per line.
+        function thin(points){
+            const out=[];
+            for(const p of points){
+                const q=xy(p),last=out.at(-1);
+                if(!last || Math.hypot(q[0]-last[0],q[1]-last[1])>=3)out.push(q);
+            }
+            const stride=Math.ceil(out.length/30000);
+            return stride>1?out.filter((_,i)=>i%stride===0):out;
+        }
+        // Clip a polygon ring to the square (Sutherland–Hodgman).
+        function clip(ring){
+            let out=ring;
+            for(const [axis,limit,keep] of [[0,w,v=>v>=w],[0,e,v=>v<=e],[1,s,v=>v>=s],[1,n,v=>v<=n]]){
+                const input=out;out=[];
+                for(let i=0;i<input.length;i++){
+                    const a=input[i],b=input[(i+1)%input.length],ia=keep(a[axis]),ib=keep(b[axis]);
+                    if(ia)out.push(a);
+                    if(ia!==ib){
+                        const t=(limit-a[axis])/(b[axis]-a[axis]);
+                        out.push(axis?[a[0]+t*(b[0]-a[0]),limit]:[limit,a[1]+t*(b[1]-a[1])]);
+                    }
+                }
+                if(!out.length)return [];
+            }
+            return thin(out);
+        }
+        // The parts of a line inside the square, each with one point past the edge.
+        function runs(line){
+            const parts=[];let run=[];
+            line.forEach((p,i)=>{
+                if(inside(p) || inside(line[i-1]||p) || inside(line[i+1]||p))run.push(p);
+                else if(run.length){parts.push(run);run=[];}
+            });
+            if(run.length)parts.push(run);
+            return parts.map(thin).filter(r=>r.length>=2);
+        }
+        function water(theme,row,title){
+            const kind=waterKind(theme,row);
+            if(!kind)return;
+            const coords=row.geometry.coordinates,type=row.geometry.type;
+            const label=title || (["spring","seasonal spring","hot spring","drinking water","waterfall"].includes(kind)?kind[0].toUpperCase()+kind.slice(1):"");
+            if(type==="Point")return point(label,kind,coords);
+            if(type==="LineString" || type==="MultiLineString"){
+                for(const line of type==="LineString"?[coords]:coords){
+                    for(const run of runs(line))pack.waterways.push([kind,title,run]);
+                    if(title)point(title,kind,line[Math.floor(line.length/2)]);
+                }
+                return;
+            }
+            if(type!=="Polygon" && type!=="MultiPolygon")return;
+            for(const polygon of type==="Polygon"?[coords]:coords){
+                const rings=polygon.map(clip);
+                if(rings[0].length<3)continue;
+                pack.land.push(["water",...rings.filter(r=>r.length>=3)]);
+                if(title){
+                    const [x,y]=rings[0].reduce(([a,b],[c,d])=>[a+c/rings[0].length,b+d/rings[0].length],[0,0]);
+                    point(title,kind,[w+x/scale,n-y/111110]);
+                }
+            }
+        }
         function accept(theme,row){
             const b=row.bbox;
             if(!b || !intersects([b.xmin,b.ymin,b.xmax,b.ymax]))return;
-            if(pack.places.length>180000 || pack.edges.length>160000 || pack.roads.length>100000)
+            if(pack.places.length>180000 || pack.edges.length>160000 || pack.roads.length>100000 || pack.waterways.length>60000)
                 throw Error("This section is too dense. Choose a smaller square.");
             const coords=row.geometry?.coordinates;
             if(!coords)throw Error("Unsupported map geometry.");
@@ -99,6 +172,7 @@ window.areaDownload=(()=>{
                 return point(address.slice(0,3).filter(Boolean).join(" "),"Address",coords,address);
             }
             const title=row.names?.primary||"";
+            if(theme.startsWith("base/"))return water(theme,row,title);
             if(theme==="places/place"){
                 if(row.operating_status==="permanently_closed")return;
                 for(const fields of venueAddresses(row.addresses))point(title+" · "+fields[1]+" "+fields[0],"Address",coords,fields);
@@ -201,5 +275,5 @@ window.areaDownload=(()=>{
         check();
         return area.finish();
     }
-    return {download,create,release,venueAddresses,walkSpeeds};
+    return {download,create,release,venueAddresses,walkSpeeds,waterKind};
 })();

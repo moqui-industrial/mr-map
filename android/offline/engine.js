@@ -62,11 +62,26 @@
         {title:"Restaurants",query:/^(restaurants?|food|places to eat|dining)$/,kind:/(^| )restaurant$|^(diner|pizzeria|food truck|food court|fast food|pizza)$/},
         {title:"Trails",query:/^(?:(?:hiking|walking|bike|biking|running|nature) )?(?:trails?|paths?)$|^hikes?$/,
             kind:/^(?:path|trail|hiking trail|recreational trail or path|trail ?head)$/},
-        {title:"Trailheads",query:/^trail ?heads?$/,kind:/^trail ?head$/}
+        {title:"Trailheads",query:/^trail ?heads?$/,kind:/^trail ?head$/},
+        // Water. Phrases allow one typing error per word: "watr", "sprng", "drinkng water".
+        {title:"Drinking water",phrases:["drinking water","potable water","water fountain","water tap","water point"],
+            kind:/^(?:drinking water|drinking fountain|water fountain)$/},
+        {title:"Springs",phrases:["spring","springs","water spring"],kind:/^(?:seasonal )?spring$|^hot spring$/},
+        {title:"Streams",phrases:["stream","streams","creek","creeks","brook","river","rivers"],kind:/^(?:seasonal )?(?:stream|river)$|^canal$/},
+        {title:"Lakes",phrases:["lake","lakes","pond","ponds","reservoir"],kind:/^(?:seasonal )?(?:lake|pond)$|^reservoir$/},
+        {title:"Water",phrases:["water","water source","water sources","waterfall"],
+            kind:/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water|water)$/}
     ];
+    for(const c of categories)c.water=!!c.phrases;
     function category(text){
-        const q=fold(text).replace(/ near me$/,"");
-        return categories.find(c=>c.query.test(q));
+        const q=fold(text).replace(/ near me$/,"").replace(/^(?:nearest|closest|find) /,"");
+        const exact=categories.find(c=>c.query?.test(q) || c.phrases?.includes(q));
+        if(exact)return exact;
+        const words=q.split(" ");
+        return categories.find(c=>c.phrases?.some(phrase=>{
+            const parts=phrase.split(" ");
+            return parts.length===words.length && parts.every((p,i)=>p===words[i] || nearWord(words[i],p));
+        }));
     }
     // Keep number, street and unit separate. A unit or ZIP can never supply a house number.
     const expansions=new Map(Object.entries({
@@ -179,6 +194,19 @@
                 if(group?!group.kind.test(p.category) && !(group.named?.test(p.key) && /^(place|spring|natural feature|spa|nature preserve|park|attraction|tourist attraction)$/.test(p.category)):!words.every(w=>p.key.includes(w)||p.category.includes(w)||
                     (w==="gym" && /fitness|health club|gymnasium/.test(p.key+" "+p.category))))continue;
                 include(p);
+            }
+            // The nearest point of each stream, river or canal, named or not.
+            if(group?.water)for(const [kind,name,line] of data.waterways||[]){
+                if(!group.kind.test(kind))continue;
+                let best=null;
+                for(let i=1;i<line.length;i++){
+                    const a=line[i-1],b=line[i],dx=b[0]-a[0],dy=b[1]-a[1],len=dx*dx+dy*dy;
+                    const t=len?Math.min(1,Math.max(0,((origin[0]-a[0])*dx+(origin[1]-a[1])*dy)/len)):0;
+                    const point=[a[0]+t*dx,a[1]+t*dy],gap=distance(origin,point);
+                    if(!best || gap<best.gap)best={point,gap};
+                }
+                const label=kind[0].toUpperCase()+kind.slice(1);
+                if(best)include({name:name||label,kind:label,point:best.point,key:fold(name||kind),category:kind});
             }
             if(!group && !hits.size)for(const p of places){
                 if(visible(p.point) && Number.isFinite(approx(p.key,p.category)))include(p);

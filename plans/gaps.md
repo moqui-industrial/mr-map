@@ -44,6 +44,7 @@ and [place actions](https://github.com/organicmaps/organicmaps/blob/d62f5b00496b
 | Find a named path without a place label | Search path geometry, allow spelling errors and combine segments. Keep separate entrances. | StarterTrails |
 | Pick a destination | Highlight the path. Offer marked trailheads when available. Keep Directions and Save on the card. | StarterTrails and StarterMap |
 | Plan from a different point | Choose Route from, then select a destination on the same map. | StarterMap |
+| Find water | Search springs, streams, lakes and drinking water by category, with spelling errors. List the nearest point of each stream. Say on the card that flow is unknown. | StarterPlan. A real 3 km section compiled in Node kept springs, drinking water, rivers and seasonal streams. Check on a phone. |
 | Follow a whole loop | Track progress along an ordered track and detect deviations. | StarterTrails covers connected named loops, coincident endpoints, direction limits and forks. Field checks and imported tracks remain open. |
 
 A matching entrance name does not establish public access. A drawn path alone cannot authorize a walking route.

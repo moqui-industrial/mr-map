@@ -47,6 +47,16 @@ def records(name):
                 yield row, geom
 
 result = {'release':release, 'land':[], 'roads':[], 'edges':[], 'places':[]}
+# The water kinds of android/offline/download.js waterKind.
+WATER_KINDS = {'spring':'spring','hot_spring':'hot spring','stream':'stream','river':'river','lake':'lake','oxbow':'lake',
+    'lagoon':'lake','pond':'pond','reservoir':'reservoir','basin':'reservoir','water_storage':'reservoir','waterfall':'waterfall',
+    'canal':'canal','ditch':'ditch','drain':'drain','water':'water'}
+POINT_WATER = {'spring','seasonal spring','hot spring','waterfall'}
+def water_kind(r):
+    if r.get('subtype') in ('ocean','human_made','wastewater'): return None
+    kind = WATER_KINDS.get(r.get('class')) or WATER_KINDS.get(r.get('subtype'))
+    if kind and r.get('is_intermittent') and kind in ('stream','river','spring','lake','pond'): kind = 'seasonal ' + kind
+    return kind
 if custom:
     if metadata.get("includeAddresses") and not metadata.get("networkOnly"):
         notices = (Path(__file__).resolve().parents[1]/"offline/credits.txt").read_text()
@@ -58,10 +68,21 @@ for theme in ([] if network_only else ['land_use','water','building']):
         typ = r.get('class')
         if theme == 'land_use' and typ not in ['park','garden','grass','flowerbed','plaza','pedestrian']: continue
         key = 'square' if typ in ['plaza','pedestrian'] else theme
+        kind = water_kind(r) if theme == 'water' else None
+        name = (r.get('names') or {}).get('primary') if isinstance(r.get('names'), dict) else r.get('names.primary')
         area = g.intersection(region).simplify(.000008)
         for part in getattr(area,'geoms',[area]):
             if part.geom_type == 'Polygon':
                 result['land'].append([key,points(part.exterior),*[points(h) for h in part.interiors]])
+            elif part.geom_type == 'LineString' and kind:
+                result.setdefault('waterways', []).append([kind, name or '', points(part)])
+            elif part.geom_type == 'Point' and kind and (name or kind in POINT_WATER):
+                x, y = points(part)[0]
+                result['places'].append([name or kind.capitalize(), kind, x, y])
+        # As android/offline/download.js: named water is searchable by its kind.
+        if kind and name and not area.is_empty and g.geom_type != 'Point':
+            x, y = points(area.representative_point())[0]
+            result['places'].append([name, kind, x, y])
 
 # Organic Maps' pedestrian classes (routing_common/pedestrian_model.cpp, AllAllowed), in Overture names.
 WALK_CLASSES = {'footway','pedestrian','path','track','living_street','service','unclassified','residential',

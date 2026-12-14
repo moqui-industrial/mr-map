@@ -75,10 +75,19 @@ window.streetStream=(()=>{
     }
     function parse(bytes,tile){
         const layers=vectorMaps.decode(bytes),shapes=[];
-        for(const name of ["land_use","water","segment"]){
+        for(const name of ["land_use","water","segment","infrastructure"]){
             const layer=layers[name];if(!layer)continue;
             for(let i=0;i<layer.length;i++){
                 const f=layer.feature(i),p=f.properties;
+                // Springs, waterfalls and drinking water are points. Keep them for drawing and water search.
+                const water=(name==="water" || name==="infrastructure") && areaDownload.waterKind(name==="water"?"base/water":"base/infrastructure",p);
+                if(f.type===1 && water && ["spring","seasonal spring","hot spring","waterfall","drinking water"].includes(water)){
+                    const pt=f.loadGeometry()[0]?.[0];
+                    if(pt)shapes.push({kind:"waterpoint",cls:water,label:p["@name"]||water[0].toUpperCase()+water.slice(1),
+                        points:[[lat(tile.y+pt.y/f.extent,tile.n),lon(tile.x+pt.x/f.extent,tile.n)]]});
+                    continue;
+                }
+                if(name==="infrastructure")continue;
                 if(name==="land_use" && !["park","grass","garden","forest"].includes(p.class))continue;
                 if(name==="segment" && p.subtype && p.subtype!=="road")continue;
                 const major=["motorway","trunk","primary","secondary","tertiary"].includes(p.class);
@@ -91,7 +100,7 @@ window.streetStream=(()=>{
                     if(path.length<2)continue;
                     const points=path.map(pt=>[lat(tile.y+pt.y/f.extent,tile.n),lon(tile.x+pt.x/f.extent,tile.n)]);
                     if(f.type===3)rings.push(points);
-                    else shapes.push({kind,points,label:p["@name"],cls:p.class});
+                    else shapes.push({kind,points,label:p["@name"],cls:kind==="river"?water||"stream":p.class});
                 }
                 if(rings.length)shapes.push({kind,points:rings[0],holes:rings.slice(1)});
             }
@@ -313,10 +322,21 @@ window.streetStream=(()=>{
                 ctx.save();ctx.beginPath();ctx.rect(u,v,r-u,b-v);ctx.clip();
                 ctx.lineCap=ctx.lineJoin="round";
                 for(const {kind,points,label,holes,cls} of shapes){
+                    if(kind==="waterpoint"){
+                        if(tile.z<12)continue;
+                        const [x,y]=screen(...points[0]);
+                        ctx.beginPath();ctx.arc(x,y,4.5,0,Math.PI*2);
+                        ctx.fillStyle=cls==="drinking water"?"#0b5fa5":"#2f8fd0";ctx.fill();
+                        ctx.lineWidth=1.5;ctx.strokeStyle="white";ctx.stroke();
+                        continue;
+                    }
                     ctx.beginPath();
                     for(const p of points)ctx.lineTo(...screen(...p));
                     if(kind==="river"){
-                        ctx.strokeStyle="#82cce4";ctx.lineWidth=1.4;ctx.stroke();
+                        // Seasonal streams are dashed, as on a topographic map.
+                        if(cls?.startsWith("seasonal"))ctx.setLineDash([5,3]);
+                        ctx.strokeStyle="#4aa3d8";ctx.lineWidth=/river|canal/.test(cls||"")?2.2:1.4;ctx.stroke();
+                        ctx.setLineDash([]);
                     }else if(kind==="trail"){
                         // Trails and tracks are dashed, as on a topographic map.
                         ctx.setLineDash(cls==="track"?[6,3]:[3,3]);
@@ -403,7 +423,19 @@ window.streetStream=(()=>{
             stop();generation++;ready.clear();failed.clear();storageFull=false;
             await store("readwrite",table=>table.clear());
         }
-        return {draw,stop,ready,status,clear,search};
+        // Water in the loaded base tiles of the view: springs and drinking water as places, streams as lines.
+        function water(project){
+            const places=[],waterways=[];
+            for(const tile of current){
+                if(tile.theme!=="base")continue;
+                for(const s of ready.get(tile.key)||[]){
+                    if(s.kind==="waterpoint")places.push([s.label,s.cls,...project(...s.points[0])]);
+                    else if(s.kind==="river" && s.points.length>1)waterways.push([s.cls||"stream",s.label||"",s.points.map(p=>project(...p))]);
+                }
+            }
+            return {places,waterways};
+        }
+        return {draw,stop,ready,status,clear,search,water};
     }
     return {create,visible,archive,parse,searchTiles,searchPoints,sections,install,removeSection,ranges};
 })();
