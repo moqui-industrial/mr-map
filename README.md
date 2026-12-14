@@ -27,6 +27,8 @@ Use **Route from** to plan from another point. The distance on the place card is
 Choose **Follow trail** for a connected named section or loop. Review the highlighted route.
 Use **Reverse** when both directions are permitted. Tap **Start** near the green start marker.
 Guidance waits until you are within 20 m. It warns if you leave the trail and keeps the planned path.
+Tap **Plan hike** to plan your own route. Tap the map to add points and drag a numbered point to move it.
+The plan shows distance, time and, with elevation, climb and descent. It stays on the device after a restart. Tap **Use route** to follow it.
 Walking sections that touch open together, so routes cross their edges. A trail that reaches the edge of your sections shows the missing area. For forks or gaps, choose a mapped point and use **Directions**.
 
 ## People

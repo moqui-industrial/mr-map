@@ -27,6 +27,7 @@
     const world = (x,y) => [(x-width/2)/zoom+center[0],(y-height*.44)/zoom+center[1]];
     let overview=false,near=null,fixTime=0;
     let moved=false,atlasLoad,planning=false;
+    let hike=null,hikeMode=false,dragging=null;
     let streaming=localStorage.getItem("map.stream")!=="off";
     const stream=window.streetStream?.create(window.moquiDesktop?.packages?.overture,render);
     function bound(){
@@ -159,6 +160,17 @@
                 ctx.restore();
             }
         }
+        if(hikeMode && hike){
+            ctx.save();ctx.lineJoin=ctx.lineCap="round";
+            if(hike.result?.line.length){stroke(hike.result.line,"white",9);stroke(hike.result.line,"#7b3fa0",5);}
+            ctx.font="700 12px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+            hike.points.forEach((q,i)=>{
+                const p=project(...q),[x,y]=pixel(p);
+                marker(p,i===0?"#1d7a46":i===hike.points.length-1?"#a3261f":"#7b3fa0",11);
+                ctx.fillStyle="white";ctx.fillText(String(i+1),x,y);
+            });
+            ctx.restore();
+        }
         if(itinerary) {
             ctx.save();
             if(itinerary.incomplete)ctx.setLineDash([8,6]);
@@ -217,6 +229,7 @@
             people.leave();if(tab==="people")tab="explore";
         }
         if(planning){planning=false;field.classList.remove("planning");render();}
+        if(hikeMode && title!=="Plan a hike"){hikeMode=false;render();}
         if(near && !keepNearby){near=null;render();}
         if(!keepNearby)expandResults(false);
         field.classList.toggle("nearby",keepNearby);
@@ -255,6 +268,7 @@
                 "<p>Choose a mapped pedestrian entrance. The missing stretch may cross a barrier or private property.</p>");
         }else if(itinerary) {
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
+                itinerary.plan?"Planned hike · "+distanceLabel(from.point)+" to start":
                 itinerary.trail?picked.name+(itinerary.loop?" · Loop":" · Mapped section")+" · "+distanceLabel(from.point)+" to start":
                 itinerary.approach?"To mapped path · "+metres(itinerary.approach)+" from "+picked.name:
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
@@ -370,6 +384,58 @@
     }
     // A point within 60 m of the edge of the downloaded files, where no other file continues.
     const atMapEdge=q=>[[60,0],[-60,0],[0,60],[0,-60]].some(([dx,dy])=>!regionFiles.covers(data,[q[0]+dx,q[1]+dy]));
+    // Hike planner: tap to add via points, drag a numbered point to move it. Each change is saved on the device.
+    function hikeHeight(){
+        return window.terrain?.ready?.() ? p=>window.terrain.height(...degrees(p)) : null;
+    }
+    function hikeUpdate(){
+        hikePlan.save(hike);
+        const points=hike.points.map(q=>project(...q));
+        hike.result=points.length>1?hikePlan.legs(points,(a,b)=>api.route(a,b)):null;
+        hike.stats=hike.result?.line.length?hikePlan.metrics(hike.result.line,hikeHeight()):null;
+    }
+    function openHike(){
+        stopGuide();itinerary=destination=from=picked=null;$(".notice").textContent="";
+        hike??={points:hikePlan.load()?.points||[]};
+        hikeMode=true;hikeUpdate();
+        if(hike.result?.line.length)fit(hike.result.line);
+        showHike();
+    }
+    function hikeSummary(stats){
+        return metres(stats.metres)+" · "+hikePlan.duration(stats.seconds)+
+            (stats.ascent===null?" · Climb unknown":" · ↑ "+Math.round(stats.ascent)+" m ↓ "+Math.round(stats.descent)+" m");
+    }
+    function showHike(){
+        tab="explore";
+        const n=hike.points.length,gaps=hike.result?.gaps||[];
+        const subtitle=n<2?"Tap the map to add "+(n?"the next point":"the start"):
+            gaps.length?"No walking connection to point "+(gaps[0]+1)+". Move it onto a mapped path.":hikeSummary(hike.stats);
+        panel("Plan a hike",subtitle,
+            (n>1 && !gaps.length?button("hike-start","navigation","Use route","primary"):"")+
+            (n?button("hike-undo","undo","Undo"):"")+(n>1?button("hike-reverse","swap_horiz","Reverse"):"")+
+            (n?button("hike-clear","delete","Clear"):"")+button("hike-close","close","Close"),
+            "<p>Tap the map to add a point. Drag a numbered point to move it. The plan stays on this device after a restart.</p>"+
+            (hike.stats?.profile?'<div id="profile"></div>':"")+
+            (hike.stats && hike.stats.ascent===null?"<p>Download elevation with the region for climb and a profile. Time assumes 5 km/h on flat ground.</p>":""));
+        if(hike.stats?.profile)window.terrain?.drawProfile?.($("#profile"),hike.stats.profile);
+        render();
+    }
+    function hikeAction(key){
+        if(key==="hike-undo")hike.points.pop();
+        if(key==="hike-clear"){if(!confirm("Clear this planned hike?"))return;hike.points=[];}
+        if(key==="hike-reverse")hike.points.reverse();
+        if(key==="hike-close"){hikeMode=false;return explore();}
+        if(key==="hike-start"){
+            if(!hike.result?.line.length || hike.result.gaps.length)return;
+            const line=hike.result.line;
+            hikeMode=false;
+            itinerary={...hike.result,trail:true,plan:true,startGap:0,endGap:0};
+            from={name:"Plan start",point:line[0]};
+            picked={name:"Planned hike",kind:"Plan",point:line.at(-1)};
+            fit(line);return explore();
+        }
+        hikeUpdate();showHike();
+    }
     function missingMap(point,message,keep=false){
         const [lat,lon]=degrees(point);
         const text=message+" Missing area: "+lat.toFixed(4)+", "+lon.toFixed(4)+".";
@@ -994,6 +1060,8 @@
         if(key.startsWith("region-"))return chooseArea(regionIds[Number(key.slice(7))]);
         if(key.startsWith("pick"))return select(results[+key.slice(4)]);
         if(key.startsWith("find-"))return search(key.slice(5));
+        if(key.startsWith("hike-"))return hikeAction(key);
+        if(key==="hike")return openHike();
         switch(key){
         case "stop-guide":stopGuide();return explore();
         case "guide":return startGuide();
@@ -1150,9 +1218,20 @@
             canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY]);
             tap=fingers.size===1?[e.clientX,e.clientY]:null;
             if(fingers.size===2)span=distance(...fingers.values());
+            // In the hike planner, a finger on a numbered point drags that point instead of the map.
+            dragging=null;
+            if(hikeMode && fingers.size===1)hike.points.forEach((q,i)=>{
+                if(distance(pixel(project(...q)),[e.clientX,e.clientY])<=24)dragging=i;
+            });
         };
         canvas.onpointermove=e=>{
             const old=fingers.get(e.pointerId);if(!old)return;
+            if(dragging!==null){
+                fingers.set(e.pointerId,[e.clientX,e.clientY]);
+                if(tap&&distance(tap,[e.clientX,e.clientY])>6)tap=null;
+                if(!tap){hike.points[dragging]=degrees(world(e.clientX,e.clientY));render();}
+                return;
+            }
             gesture??={center:center.slice(),zoom};
             const p=[e.clientX,e.clientY]; fingers.set(e.pointerId,p);
             if(tap&&distance(tap,p)>6)tap=null;
@@ -1171,9 +1250,16 @@
         }
         canvas.onpointercancel=e=>{release(e);tap=null;};
         canvas.onpointerup=e=>{
-            release(e);if(!tap){if(planning)updateSelection();return;}
+            const moving=dragging;dragging=null;
+            release(e);
+            if(hikeMode && moving!==null && !tap){hikeUpdate();return showHike();}
+            if(!tap){if(planning)updateSelection();return;}
             const p=world(...tap);tap=null;
             if(planning){center=p;bound();return updateSelection();}
+            if(hikeMode){
+                if(moving===null && hike.points.length<50)hike.points.push(degrees(p));
+                hikeUpdate();return showHike();
+            }
             if(near){
                 const hit=near.groups?.find(g=>distance(g.point,p)<=20/zoom);
                 if(hit?.items.length===1)select(hit.items[0]);
@@ -1602,7 +1688,7 @@
         field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div id="people-pins"></div><div class="top"><form>'+icon("search")+
             '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+
             issueMenu()+'</form>'+
-            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
+            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("hike","route","Plan hike")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
             '<section class="panel"><div class="ruler"></div><span class="tile-state" hidden></span><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><button type="button" class="sheet-grip" aria-label="Show list" aria-expanded="false"><span></span></button><div class="content"></div><nav>'+
