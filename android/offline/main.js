@@ -164,11 +164,11 @@
                 button("route-gps","my_location","My location","primary")+button("cancel-start","close","Cancel"));
         }else if(itinerary) {
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
-                from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · "+metres(itinerary.endGap)+" from end",
+                from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
                 (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute"):button("guide","navigation","Start voice","primary"))+
                 button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
         } else if(picked) {
-            panel(picked.name,picked.kind+" · "+coord(picked.point),
+            panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+coord(picked.point),
                 (from?button("walk","directions_walk","Walk here","primary"):(button("directions","directions_walk","Directions","primary")+button("start","flag","Start here")))+
                 button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))?"Remove":"Save")+button("share","share","Share"));
         } else if(from) panel("Choose a destination","From "+from.name,button("clear","close","Cancel"));
@@ -221,13 +221,14 @@
     }
     const bundled=[
         {id:"",name:"Central Florence",bounds:[11.245,43.765,11.265,43.78],aliases:["florence","firenze","central florence","italy","italia"]},
-        {id:"utah",name:"Provo River Parkway, Utah",bounds:[-111.685,40.253,-111.651,40.282],aliases:["utah","ut","provo","orem"]},
+        {id:"utah",name:"Provo River Parkway, Utah",bounds:[-111.685,40.253,-111.651,40.282],aliases:["utah","ut","provo"]},
+        {id:"orem",name:"Orem, Utah",bounds:[-111.712,40.2835,-111.676,40.3105],aliases:["orem","orem ut"]},
         {id:"missouri",name:"Columbia MKT Trail, Missouri",bounds:[-92.36,38.929,-92.327,38.952],aliases:["missouri","mo","columbia"]}
     ];
     let areas=[],others=[],searchTimer,opening=0;
     const searchIndexes=new Map();
     function localQuery(text,area){
-        if(!area || /^[-+]?\d+(?:[.]\d+)?\s*,/.test(text.trim()))return text;
+        if(!area || (area.id && /\d/.test(text)) || /^[-+]?\d+(?:[.]\d+)?\s*,/.test(text.trim()))return text;
         let q=window.localMap.fold(text);
         for(let i=0;i<3;i++){
             const suffix=area.aliases.find(a=>q.endsWith(" "+a));
@@ -239,7 +240,7 @@
     function areaRow(a,i){
         return '<button class="item area" data-act="area-'+i+'">'+icon("map")+
             '<span>'+escape(a.name)+'<small>'+(a.id===activeId?"Recenter":"Open offline map")+
-            (a.id==="utah"||a.id==="missouri"?" · Limited area":"")+'</small></span></button>';
+            (a.id && !a.id.startsWith("[")?" · Limited area":"")+'</small></span></button>';
     }
     function nearbyPlaces(text,origin=center,radius=1000,useGPS=false){
         clearTimeout(searchTimer);
@@ -257,6 +258,7 @@
             '<small>'+escape(p.kind)+'</small></span><strong>'+metres(p.gap)+'</strong></button>').join("");
         panel(title,scope+" · Straight line"+(clipped?" · Partial map coverage":""),"",
             '<div class="radii">'+filters+'<button data-act="near-gps" aria-pressed="'+useGPS+'">Near me</button></div>'+
+            (title==="Trails" && rows?"<p>Paths show the closest mapped point. Search for trailheads to find marked entrances.</p>":"")+
             (rows||'<p>No matching places here. Widen the radius or move the map.</p>'+button("data","map","Offline maps")),true);
         render();
     }
@@ -274,7 +276,7 @@
         const query=localQuery(text,active);
         results=api.search(query,center);
         const local=results.map((p,i)=>'<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+
-            '<span>'+escape(p.name)+'<small>'+escape(p.kind)+' · '+escape(regionName)+'</small></span></button>').join("");
+            '<span>'+escape(p.name)+'<small>'+escape(p.postal?.locality||p.kind)+' · '+escape(regionName)+'</small></span></button>').join("");
         panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
             (!outside && !areas.length && q && !/\d/.test(q)?button("near-name","travel_explore","Search this area","near-name"):"")+
             '<div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>'+
@@ -313,7 +315,7 @@
                     for(const hit of hits.slice(0,5)){
                         const i=others.push({area,hit})-1;
                         target.insertAdjacentHTML("beforeend",'<button class="item" data-act="other-'+i+'">'+icon("location_on")+
-                            '<span>'+escape(hit.name)+'<small>'+escape(hit.kind)+' · '+escape(area.name)+'</small></span></button>');
+                            '<span>'+escape(hit.name)+'<small>'+escape(hit.postal?.locality||hit.kind)+' · '+escape(area.name)+'</small></span></button>');
                     }
                 }catch(_){incomplete=true;}
             }
@@ -567,7 +569,7 @@
         case "data":return regions().catch(()=>toast("Could not access device storage."));
         case "import":return $("#map-file").click();
         case "starter":return chooseArea("");
-        case "utah":case "missouri":return chooseArea(key);
+        case "utah":case "orem":case "missouri":return chooseArea(key);
         case "remove-region":return removeCurrent().catch(()=>toast("Could not remove the map."));
         case "credits":return (data.region ? Promise.resolve(data.region.credits) : fetch("/shell/start/credits.txt").then(r=>r.text()))
             .then(s=>panel("Map credits",regionName,"","<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>"+escape(s)+"</pre>"));
@@ -808,7 +810,7 @@
     }
     async function loadRegion(id){
         let next;
-        if(id==="utah" || id==="missouri"){
+        if(id && bundled.some(a=>a.id===id)){
             next=await (await fetch("/shell/start/"+id+"-walk.json")).json();
             regionFiles.validate(next);
         }else if(id){
@@ -845,7 +847,7 @@
         }
         field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div class="top"><form>'+icon("search")+
             '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+'</form>'+
-            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Museum","museum","Museums")+'</div></div>'+
+            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
             '<section class="panel"><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><div class="content"></div><nav>'+
@@ -854,11 +856,6 @@
         $("input").placeholder="Search places, addresses or maps";
         $("input").setAttribute("aria-label","Search places, addresses or maps");
         if(data.region)$(".credit").textContent="© OpenStreetMap contributors · Overture · Maps";
-        if(id==="utah" || id==="missouri"){
-            $(".chips").innerHTML=button("data","offline_pin","Maps")+
-                button("find-"+(id==="utah"?"Provo River Parkway":"MKT Trail"),"hiking","Trail")+
-                button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants");
-        }
         field.onclick=e=>{const b=e.target.closest("[data-act]");if(b)action(b.dataset.act);};
         $("form").onsubmit=e=>{e.preventDefault();stopVoice();$("input").blur();search($("input").value);};
         $("input").oninput=e=>{locationRequest++;stopVoice();if(e.target.value.trim().length>=2)search(e.target.value,false); else explore();};

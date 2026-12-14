@@ -14,30 +14,97 @@
     const fold = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const categories=[
         {title:"Coffee",query:/^(coffee( shops?| houses?)?|cafes?|caffe|espresso)$/,kind:/^(cafe|coffee shop|coffee house|espresso bar|coffee roaster|coffee and tea)$/},
-        {title:"Restaurants",query:/^(restaurants?|food|places to eat|dining)$/,kind:/(^| )restaurant$|^(diner|pizzeria|food truck|food court|fast food|pizza)$/}
+        {title:"Restaurants",query:/^(restaurants?|food|places to eat|dining)$/,kind:/(^| )restaurant$|^(diner|pizzeria|food truck|food court|fast food|pizza)$/},
+        {title:"Trails",query:/^(?:(?:hiking|walking|bike|biking|running|nature) )?(?:trails?|paths?)$|^hikes?$/,
+            kind:/^(?:path|trail|hiking trail|recreational trail or path|trail ?head)$/},
+        {title:"Trailheads",query:/^trail ?heads?$/,kind:/^trail ?head$/}
     ];
     function category(text){
         const q=fold(text).replace(/ near me$/,"");
         return categories.find(c=>c.query.test(q));
     }
+    // Keep number, street and unit separate. A unit or ZIP can never supply a house number.
+    const expansions=new Map(Object.entries({
+        n:"north",s:"south",e:"east",w:"west",ne:"northeast",nw:"northwest",se:"southeast",sw:"southwest",
+        st:"street",ave:"avenue",rd:"road",ln:"lane",blvd:"boulevard",dr:"drive",pkwy:"parkway",
+        ct:"court",pl:"place",cir:"circle",hwy:"highway",ter:"terrace",trl:"trail"
+    }));
+    const canonical=s=>fold(s).split(" ").map(w=>expansions.get(w)||w).join(" ");
+    const states=Object.fromEntries("al Alabama|ak Alaska|az Arizona|ar Arkansas|ca California|co Colorado|ct Connecticut|de Delaware|dc District of Columbia|fl Florida|ga Georgia|hi Hawaii|id Idaho|il Illinois|in Indiana|ia Iowa|ks Kansas|ky Kentucky|la Louisiana|me Maine|md Maryland|ma Massachusetts|mi Michigan|mn Minnesota|ms Mississippi|mo Missouri|mt Montana|ne Nebraska|nv Nevada|nh New Hampshire|nj New Jersey|nm New Mexico|ny New York|nc North Carolina|nd North Dakota|oh Ohio|ok Oklahoma|or Oregon|pa Pennsylvania|ri Rhode Island|sc South Carolina|sd South Dakota|tn Tennessee|tx Texas|ut Utah|vt Vermont|va Virginia|wa Washington|wv West Virginia|wi Wisconsin|wy Wyoming|pr Puerto Rico".split("|").map(v=>[v.slice(0,2),fold(v.slice(3))]));
+    function postalRecord(fields){
+        const [street,house,unit,city,state,zip,country]=fields;
+        const road=canonical(street),number=fold(house);
+        const locality=[city,state,zip,country].filter(Boolean).join(" ");
+        return {road,number,unit:fold(unit),city:fold(city),state:fold(state),zip:fold(zip),country:fold(country),locality};
+    }
+    function matchesAddress(record,q){
+        const {road,number,unit,city,state,zip,country}=record;
+        if(!road || !number)return false;
+        const first=number+" "+road,last=road+" "+number;
+        const base=[first,last].find(s=>q===s || q.startsWith(s+" "));
+        if(!base)return false;
+        let tail=q.slice(base.length).trim();
+        const consume=value=>{
+            if(!value || !(tail===value || tail.startsWith(value+" ")))return false;
+            tail=tail.slice(value.length).trim();
+            return true;
+        };
+        const explicit=/^(?:apt|unit|apartment|suite|ste)(?: |$)/.test(tail);
+        if(explicit)tail=tail.replace(/^\S+\s*/,"");
+        if(explicit && !consume(unit))return false;
+        if(!explicit && unit && !/^\d{5}$/.test(tail))consume(unit);
+        consume(canonical(city));
+        if(!consume(canonical(state)) && country==="us")consume(states[state]);
+        consume(zip);
+        consume(canonical(country));
+        return !tail;
+    }
+    function legacyAddress(key,q){
+        // Older maps store one street-first label. Require the complete number in position.
+        const label=canonical(key);
+        if(label===q)return true;
+        const parts=q.match(/^(\d+\w*) (.+?)(?: (?:unit|apt|suite|apartment|ste) (.+))?$/);
+        return !!parts && label===[parts[2],parts[1],parts[3]].filter(Boolean).join(" ");
+    }
     function index(data, searchOnly=false) {
         const {project,inside} = projection(data.region);
-        const points = data.places.map(([name, kind, x, y]) => ({name, kind, point: [x,y], key: fold(name), category: fold(kind)}));
+        const points = data.places.map(([name, kind, x, y, fields]) => {
+            const p={name,kind,point:[x,y],key:fold(name),category:fold(kind)};
+            if(fields)p.postal=postalRecord(fields);
+            return p;
+        });
         if(searchOnly)return {search};
-        const businesses=points.filter(p=>!["address","road","path","street"].includes(p.category));
+        const places=points.filter(p=>!["address","road","street"].includes(p.category));
+        // A long path can cross the search circle even when its stored label is outside.
+        const paths=(data.roads||[]).filter(([kind,name])=>name && ["path","footway","cycleway"].includes(kind));
         function nearby(text,origin,radius){
             const group=category(text);
             const words=fold(text).replace(/ near me$/,"").split(" ").filter(Boolean);
             if(!words.length || !Number.isFinite(radius) || radius<=0)return [];
-            const hits=[],seen=new Set();
-            for(const p of businesses){
-                if(group?!group.kind.test(p.category):!words.every(w=>p.key.includes(w)||p.category.includes(w)))continue;
+            const hits=new Map(),trails=group?.title==="Trails";
+            function include(p){
                 const gap=distance(origin,p.point);
-                if(gap>radius)continue;
-                const id=p.key+"|"+p.point.join(",");
-                if(!seen.has(id)){seen.add(id);hits.push({...p,gap});}
+                if(gap>radius)return;
+                // Keep one nearest point per named path. Separate entrances remain distinct.
+                const id=trails && !/^trail ?head$/.test(p.category)?p.key:p.key+"|"+p.point.join(",");
+                if(!hits.has(id)||gap<hits.get(id).gap)hits.set(id,{...p,gap});
             }
-            return hits.sort((a,b)=>a.gap-b.gap||a.name.localeCompare(b.name)).slice(0,24);
+            for(const p of places){
+                if(group?!group.kind.test(p.category):p.category==="path" || !words.every(w=>p.key.includes(w)||p.category.includes(w)))continue;
+                include(p);
+            }
+            if(trails)for(const [,name,line] of paths){
+                const key=fold(name);
+                for(let i=1;i<line.length;i++){
+                    const a=line[i-1],b=line[i],dx=b[0]-a[0],dy=b[1]-a[1];
+                    const squared=dx*dx+dy*dy;
+                    if(!squared)continue;
+                    const t=Math.min(1,Math.max(0,((origin[0]-a[0])*dx+(origin[1]-a[1])*dy)/squared));
+                    const point=[a[0]+t*dx,a[1]+t*dy];
+                    if(inside(point))include({name,key,point,kind:"Path",category:"path"});
+                }
+            }
+            return [...hits.values()].sort((a,b)=>a.gap-b.gap||a.name.localeCompare(b.name)).slice(0,24);
         }
         const nodes = [], links = [];
         function add(a, b, name, shape) {
@@ -57,30 +124,41 @@
             }
             const q = data.region ? fold(query) : fold(query).replace(/\s+(firenze|florence)$/, "");
             if (!q) return [];
+            const numbered=/\d/.test(q);
+            const postalQuery=numbered?canonical(query.replace(/#/g," unit ").replace(/\s+Firenze$|\s+Florence$/i,s=>data.region?s:"")):"";
             const words = q.split(" ").filter(w => !["apt","unit","apartment"].includes(w));
             if (!words.length) return [];
             const aliases = new Map([["st","street"],["ave","avenue"],["rd","road"],["ln","lane"],["blvd","boulevard"],["dr","drive"],["pkwy","parkway"],["caffe","cafe"]]);
-            const numbers = words.filter(w => /^\d+$/.test(w));
-            // Overture labels put the street before the house number. Accept house-first queries
-            // without treating a unit number as the street number on numbered streets.
-            const streetFirst=/^\d+$/.test(words[0]) ? [...words.slice(1),words[0]].join(" ") : "";
-            const score = p => {
-                const address = p.kind === "Address" && numbers.length;
-                const digits = address ? p.key.split(" ").filter(w => /^\d+$/.test(w)) : [];
-                if(address && (p.key===q || p.key===streetFirst))return distance(center,p.point)-40000;
-                const houseFirst=address && streetFirst && p.key.startsWith(streetFirst+" ");
-                const wrongNumber = address && !houseFirst && numbers.some((n,i) => digits[i] !== n);
-                const match = p.key === q ? 0 : p.key.startsWith(q) ? 1 : p.key.includes(q) ? 2 : 3;
-                return (wrongNumber ? 10 : address && digits.length > numbers.length ? 5 : match)*40000 + distance(center,p.point);
-            };
-            return points.filter(p => words.every(w => /^\d+$/.test(w) ? p.key.split(" ").includes(w) :
-                p.key.includes(w) || p.category.includes(w) || (aliases.has(w) && (p.key.includes(aliases.get(w)) || p.category.includes(aliases.get(w)))))).sort((a,b) => score(a)-score(b)).slice(0,24);
+            function match(p){
+                if(p.kind==="Address" && numbered)
+                    return p.postal ? matchesAddress(p.postal,postalQuery) : legacyAddress(p.key,postalQuery);
+                return words.every(w => /^\d+$/.test(w) ? p.key.split(" ").includes(w) :
+                    p.key.includes(w) || p.category.includes(w) ||
+                    (aliases.has(w) && (p.key.includes(aliases.get(w)) || p.category.includes(aliases.get(w)))));
+            }
+            function score(p){
+                if(p.kind==="Address" && numbered)return distance(center,p.point)+(p.postal?.unit?0:-40000);
+                const rank=p.key===q?0:p.key.startsWith(q)?1:p.key.includes(q)?2:3;
+                return rank*40000+distance(center,p.point);
+            }
+            return points.filter(match).sort((a,b)=>score(a)-score(b)).slice(0,24);
         }
         // Project onto permitted edges, keeping the distance from each pin separate.
         // Split selected edges in this route only. The original graph remains reusable.
-        function closest(pin) {
+        // Components identify isolated paths. Direction and access still come from the route graph.
+        const parent=Int32Array.from({length:nodes.length},(_,i)=>i);
+        function component(i){
+            while(parent[i]!==i){
+                parent[i]=parent[parent[i]];
+                i=parent[i];
+            }
+            return i;
+        }
+        for(const [a,b] of data.edges)parent[component(a)]=component(b);
+        function closest(pin,required) {
             let best=null;
             for(const edge of data.edges){
+                if(required!==undefined && component(edge[0])!==required)continue;
                 const line=edge[4];
                 for(let i=1;i<line.length;i++){
                     const a=line[i-1],b=line[i],dx=b[0]-a[0],dy=b[1]-a[1];
@@ -96,8 +174,17 @@
         }
         function route(from,to){
             if(!inside(from)||!inside(to))return null;
-            const origin=closest(from),dest=closest(to);
+            let origin=closest(from),dest=closest(to);
             if(!origin||!dest)return null;
+            const startGroup=component(origin.edge[0]),endGroup=component(dest.edge[0]);
+            if(startGroup!==endGroup){
+                // Keep pins on their exact paths. Move only one endpoint, at most 35 m from its pin.
+                const a=origin.gap>1?closest(from,endGroup):null;
+                const b=dest.gap>1?closest(to,startGroup):null;
+                if(a && a.gap<=35 && (!b || b.gap>35 || a.gap+dest.gap<origin.gap+b.gap))origin=a;
+                else if(b && b.gap<=35)dest=b;
+                else return null;
+            }
             const graph=links.slice();
             let count=nodes.length;
             function link(a,b,name,shape){

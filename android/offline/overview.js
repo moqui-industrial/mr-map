@@ -1,12 +1,13 @@
 // Regional context only. Keep the device fix separate from street graphs and saved maps.
 window.locationOverview = (() => {
-    let atlas;
+    let atlas,cityIndex;
     const wrap=x=>((x+540)%360)-180;
     async function load(){
         if(!atlas){
             const res=await fetch("/shell/start/overview.json");
             if(!res.ok)throw Error("Overview unavailable");
             atlas=await res.json();
+            cityIndex=atlas.cities.map(city=>({city,key:localMap.fold(city.slice(2,5).join(" "))}));
         }
     }
     function draw(ctx,w,h,fix){
@@ -56,7 +57,13 @@ window.locationOverview = (() => {
     function cities(text){
         const query=localMap.fold(text);
         if(query.length<2)return [];
-        return (atlas?.cities||[]).filter(([,,name,state,code])=>localMap.fold([name,state,code].join(" ")).includes(query))
+        const seen=new Set();
+        return (cityIndex||[]).filter(entry=>entry.key.includes(query)).map(entry=>entry.city)
+            .filter(([lon,lat,name])=>{
+                const id=[name,lat.toFixed(2),lon.toFixed(2)].join("|");
+                if(seen.has(id))return false;
+                seen.add(id);return true;
+            })
             .sort((a,b)=>Number(localMap.fold(b[2])===query)-Number(localMap.fold(a[2])===query)).slice(0,12)
             .map(([lon,lat,city,state,code])=>({name:[city,state===city?null:state,code].filter(Boolean).join(", "),lat,lon}));
     }

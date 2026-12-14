@@ -4,7 +4,7 @@
 
 A traveler wants coffee near their current position or a restaurant near a later stop.
 
-1. Choose Coffee or Restaurants. Accept common names for each category in the search box.
+1. Choose Coffee, Restaurants or Trails. Keep marked trailheads separate from path results. Accept common names for each category in the search box.
 2. Let the traveler search by business name or another category in the same area.
 3. Offer the GPS position or map center. Keep the center fixed when the traveler adjusts the radius.
 4. Start at 1 km. Offer 500 m and 2 km. Show the nearest 24 matches with straight-line distances and numbered pins.

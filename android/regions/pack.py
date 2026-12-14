@@ -117,7 +117,13 @@ for theme in themes:
             category=(r['basic_category'] or 'Place').replace('_',' ').capitalize()
         if not title or (title.casefold(),x,y) in seen:continue
         seen.add((title.casefold(),x,y))
-        result['places'].append([title,category,x,y])
+        place=[title,category,x,y]
+        if theme=='address' and 'postcode' in r:
+            levels=[v.get('value') or '' for v in r.get('address_levels') or []]
+            place.append([r.get('street') or '',r.get('number') or '',r.get('unit') or '',
+                          r.get('postal_city') or (levels[-1] if len(levels)>1 else ''),
+                          levels[0] if levels else '',r.get('postcode') or '',r.get('country') or ''])
+        result['places'].append(place)
 print({k:len(v) for k,v in result.items()},Counter(p[1] for p in result['places']).most_common(4))
 if not result['edges'] or not result['places']:
     raise ValueError('No walking graph or search entries in this area')

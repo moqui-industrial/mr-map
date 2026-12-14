@@ -3,7 +3,7 @@ window.areaDownload=(()=>{
     const release="2026-11-18.0";
     const themes=[
         ["transportation/segment","Streets",["class","names","subtype","connectors","access_restrictions","road_flags","prohibited_transitions"]],
-        ["addresses/address","Addresses",["street","number","unit"]],
+        ["addresses/address","Addresses",["street","number","unit","postal_city","address_levels","postcode","country"]],
         ["places/place","Places",["names","basic_category"]]
     ];
     const rad=Math.PI/180;
@@ -37,10 +37,10 @@ window.areaDownload=(()=>{
         const intersects=([x,y,r,t])=>x<=e && r>=w && y<=n && t>=s;
         const inside=([x,y])=>x>=w && x<=e && y>=s && y<=n;
         const xy=([x,y])=>[Math.round((x-w)*scale*10)/10,Math.round((n-y)*1111100)/10];
-        function point(label,kind,p){
+        function point(label,kind,p,address){
             if(!label || !inside(p))return;
             const [x,y]=xy(p),key=[label,x,y].join("|");
-            if(!seen.has(key)){seen.add(key);pack.places.push([label,kind,x,y]);}
+            if(!seen.has(key)){seen.add(key);pack.places.push(address?[label,kind,x,y,address]:[label,kind,x,y]);}
         }
         function node(link){
             const id=link.connector_id;
@@ -53,7 +53,12 @@ window.areaDownload=(()=>{
             const coords=row.geometry?.coordinates;
             if(!coords)throw Error("Unsupported map geometry.");
             for(const src of row.sources||[])sources.add([src.dataset,src.license].filter(Boolean).join(" · "));
-            if(theme==="addresses/address")return point([row.street,row.number,row.unit].filter(Boolean).join(" "),"Address",coords);
+            if(theme==="addresses/address"){
+                const levels=row.address_levels||[];
+                const address=[row.street,row.number,row.unit,row.postal_city||(levels.length>1?levels.at(-1)?.value:""),
+                    levels[0]?.value,row.postcode,row.country].map(v=>v||"");
+                return point(address.slice(0,3).filter(Boolean).join(" "),"Address",coords,address);
+            }
             const title=row.names?.primary||"";
             if(theme==="places/place")return point(title,(row.basic_category||"Place").replaceAll("_"," "),coords);
             if(row.subtype!=="road" || row.geometry.type!=="LineString" || coords.length<2)return;

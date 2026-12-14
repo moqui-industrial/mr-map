@@ -37,7 +37,7 @@ cmp florence.json "$app/android/offline/florence.json"
 ```
 
 Check the matching data notices in `android/offline/credits.txt` before changing the extract.
-The starter includes Florence and two small US transport extracts. Keep Boston data out of the APK pending redistribution review.
+The starter includes Florence and three small US transport extracts. Keep Boston data out of the APK pending redistribution review.
 
 ## Prepare another area
 

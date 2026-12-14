@@ -19,7 +19,8 @@ window.regionFiles = (() => {
             !pack.edges.length || !pack.places.length ||
             !pack.land.every(a => Array.isArray(a) && a.length>1 && text(a[0]) && a.slice(1).every(line)) ||
             !pack.roads.every(a => Array.isArray(a) && text(a[0]) && text(a[1]) && line(a[2])) ||
-            !pack.places.every(a => Array.isArray(a) && text(a[0]) && text(a[1]) && point(a.slice(2))) ||
+            !pack.places.every(a => Array.isArray(a) && text(a[0]) && text(a[1]) && point(a.slice(2,4)) &&
+                (a.length===4 || (a.length===5 && a[1]==="Address" && Array.isArray(a[4]) && a[4].length===7 && a[4].every(text)))) ||
             !pack.edges.every(a => Array.isArray(a) && node(a[0]) && node(a[1]) &&
                 [1,2,3].includes(a[2]) && text(a[3]) && line(a[4]))) bad();
         const nodes=new Map(), {inside}=localMap.projection(r);

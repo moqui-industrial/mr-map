@@ -38,5 +38,21 @@ for item in features("10m_populated_places_simple"):
     x, y = item["geometry"]["coordinates"]
     cities.append([round(x, 4), round(y, 4), props["name"], props["adm1name"], props["iso_a2"], props["scalerank"]])
 cities.sort(key=lambda item: item[-1])
+# Natural Earth omits smaller municipalities. Keep its label priority on the overview.
+from zipfile import ZipFile
+from io import TextIOWrapper
+from csv import DictReader
+import re
+
+gazetteer = cache / "cities.zip"
+if not gazetteer.exists():
+    urlretrieve("https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_place_national.zip", gazetteer)
+with ZipFile(gazetteer) as archive:
+    with archive.open(archive.namelist()[0]) as source_file:
+        rows = DictReader(TextIOWrapper(source_file, encoding="utf-8"), delimiter="\t")
+        rows.fieldnames = [key.strip() for key in rows.fieldnames]
+        for row in rows:
+            name = re.sub(r" (city|town|village|CDP|borough|municipality)$", "", row["NAME"])
+            cities.append([round(float(row["INTPTLONG"]), 5), round(float(row["INTPTLAT"]), 5), name, row["USPS"], "US", 20])
 out = Path(__file__).resolve().parents[1] / "offline" / "overview.json"
 out.write_text(json.dumps(dict(land=land, borders=borders, cities=cities), separators=(",", ":"), ensure_ascii=False))

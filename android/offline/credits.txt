@@ -244,3 +244,5 @@ Names, categories and projected locations only. Duplicate listings were combined
 Offline location overview
 Made with Natural Earth. Public domain, version 5.1.2.
 https://www.naturalearthdata.com/
+US place centers from the U.S. Census Bureau, 2024 Gazetteer Files.
+https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2024.html

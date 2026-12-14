@@ -1,10 +1,11 @@
 # MR Map
 
 MR Map combines place search, walking routes, saved pins and invite-only location sharing.
-The ARM64 preview bundles central Florence and two small US walking maps.
+The ARM64 preview bundles central Florence and small walking maps in Provo, Orem and Columbia.
 Search **Utah** or **Missouri** to open the included area. Search for a street address across offline maps.
 Use **Maps** to review the installed areas. Switching areas ends the current route.
-All three samples include house numbers. Coverage stops at each sample boundary.
+All four samples include house numbers. Search **Orem Public Library** or **58 N State St, Orem, UT 84057**.
+New downloads keep postal fields when available. Older downloads need a new extract for full postal searches. Coverage stops at each sample boundary.
 Use **Maps → Download map** to search for a city or enter latitude and longitude.
 Select **Near me** to use the current position. Check the center and select **Download** on Wi-Fi.
 Keep the app open. Each download covers 3 × 3 km and may transfer over 100 MB.
@@ -21,7 +22,7 @@ You can decline location and search manually. A location fix does not start shar
 
 ## Find nearby places
 
-Tap **Coffee** or **Restaurants**. For another business, type its name and tap **Search this area**.
+Tap **Coffee**, **Restaurants** or **Trails**. Search **trailheads** for marked entrances. A path result shows its closest mapped point. For another business, type its name and tap **Search this area**.
 Choose **Near me** or pan the map and tap **Search this area**. Select 500 m, 1 km or 2 km.
 The [nearby search](plans/nearby.md) lists up to 24 places in the active offline map by straight-line distance.
 Tap a numbered pin or row for directions. Partial coverage means the circle extends past the map edge.
@@ -57,6 +58,8 @@ target/release/moqui check --hemp
 ./moq test-client mr-map --spec StarterMap
 ./moq test-client mr-map --spec StarterAreas
 ./moq test-client mr-map --spec StarterNearby
+./moq test-client mr-map --spec StarterPostal
+./moq test-client mr-map --spec StarterTrails
 ```
 
 For server setup, load the component seed data and open `/qapps/Map/Explore` with Maps access.
@@ -64,8 +67,8 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.10` from the framework root.
-Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview.
+Run `runtime/components/addon/mr-map/android/build 0.1.11` from the framework root.
+Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview with US Census place centers.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.
 The [Parquet reader source](android/vendor/reader.js) and [rebuild script](android/vendor/rebuild) accompany the bundled library.
