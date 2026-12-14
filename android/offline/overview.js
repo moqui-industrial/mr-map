@@ -1,0 +1,57 @@
+// Regional context only. Keep the device fix separate from street graphs and saved maps.
+window.locationOverview = (() => {
+    let atlas;
+    const wrap=x=>((x+540)%360)-180;
+    async function load(){
+        if(!atlas){
+            const res=await fetch("/shell/start/overview.json");
+            if(!res.ok)throw Error("Overview unavailable");
+            atlas=await res.json();
+        }
+    }
+    function draw(ctx,w,h,fix){
+        const {latitude:lat,longitude:lon,accuracy,scale}=fix;
+        const dx=Math.max(.15,Math.cos(lat*Math.PI/180))*scale;
+        const cx=w/2,cy=h*.42;
+        ctx.fillStyle="#addbe7";ctx.fillRect(0,0,w,h);
+        if(!atlas)return;
+        const path=([west,south,east,north,points],offset)=>{
+            if((east+offset-lon)*dx < -cx || (west+offset-lon)*dx>cx ||
+               (lat-north)*scale>h-cy || (lat-south)*scale < -cy)return false;
+            for(let i=0;i<points.length;i++){
+                const [x,y]=points[i];
+                const u=cx+(x+offset-lon)*dx,v=cy+(lat-y)*scale;
+                if(!i)ctx.moveTo(u,v);else ctx.lineTo(u,v);
+            }
+            return true;
+        };
+        ctx.lineWidth=1.2;
+        for(const offset of [-360,0,360]){
+            ctx.fillStyle="#e9efdf";ctx.strokeStyle="#88aba2";
+            for(const polygon of atlas.land){
+                ctx.beginPath();
+                if(!path(polygon[0],offset))continue;
+                for(const hole of polygon.slice(1))path(hole,offset);
+                ctx.fill("evenodd");ctx.stroke();
+            }
+            ctx.strokeStyle="#aebba2";ctx.beginPath();
+            for(const line of atlas.borders)path(line,offset);
+            ctx.stroke();
+        }
+        const labels=[];
+        ctx.font="600 13px system-ui";ctx.textBaseline="middle";ctx.lineWidth=3;
+        for(const [x,y,name] of atlas.cities){
+            const u=cx+wrap(x-lon)*dx,v=cy+(lat-y)*scale;
+            if(u<4 || v<90 || u>w || v>h-100)continue;
+            const end=u+ctx.measureText(name).width+12;
+            if(end>w || labels.some(([left,right,top])=>u<right && end>left && Math.abs(top-v)<20))continue;
+            labels.push([u,end,v]);
+            ctx.fillStyle="#435c54";ctx.strokeStyle="#f5f8ee";
+            ctx.strokeText(name,u+6,v);ctx.fillText(name,u+6,v);ctx.fillRect(u-2,v-2,4,4);
+        }
+        ctx.beginPath();ctx.arc(cx,cy,Math.max(18,accuracy/111110*scale),0,2*Math.PI);
+        ctx.fillStyle="#1967dc30";ctx.fill();
+        ctx.beginPath();ctx.arc(cx,cy,9,0,2*Math.PI);ctx.fillStyle="#1967dc";ctx.fill();ctx.strokeStyle="white";ctx.stroke();
+    }
+    return {load,draw};
+})();

@@ -1,5 +1,6 @@
 <test-scenario story="story/FindAndRoute">
     <description>Open the starter map on a fresh install without a server. Confirm its coverage before routing.</description>
+    <step id="cfix"><text>Open offline. Allow a fresh location fix. Open nearby installed streets or show the regional overview. Deny permission and verify manual search.</text><link type="tests" ref="story/FindAndRoute#ar1sr"/></step>
     <step id="cflor"><text>Find Via dei Fossi 51 in Florence offline. Search for Caffè Gilli. Select each endpoint on the same map.</text><link type="tests" ref="story/FindAndRoute#ar2mt"/></step>
     <step id="carea"><text>From Florence, search Utah offline. Check the listed Provo coverage. Open that map and find an address in Columbia, Missouri.</text><link type="tests" ref="story/FindAndRoute#ar2mt"/></step>
     <step id="cview"><text>Pan and zoom out on a phone. Keep the map in view. For an unknown place, show offline coverage and let the traveler close results.</text><link type="tests" ref="story/FindAndRoute#ar3nf"/></step>

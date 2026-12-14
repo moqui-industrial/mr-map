@@ -15,7 +15,7 @@
     let personalKey;
     let pins=[];
 
-    let destination=null, locationRequest=0;
+    let destination=null, locationRequest=0, outside=null;
     let data, api, center=size.map(v=>v/2), zoom=.82, picked=null, from=null, itinerary=null, gps=null, tab="explore";
     let width, height, ctx, frame=0, toastId, results=[], speech, recorder, voiceSeq=0;
     const home = () => { center=size.map(v=>v/2); zoom=.82; };
@@ -62,6 +62,7 @@
             canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
         }
         ctx=canvas.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);
+        if(outside)return locationOverview.draw(ctx,width,height,outside);
         ctx.fillStyle="#dce5e0";ctx.fillRect(0,0,width,height);
         const [x,y]=pixel([0,0]);
         ctx.save();ctx.beginPath();ctx.rect(x,y,size[0]*zoom,size[1]*zoom);ctx.clip();
@@ -125,6 +126,7 @@
         center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
     }
     function panel(title,subtitle,actions="",body=""){
+        field.classList.toggle("locating",title==="Finding your location…" && !itinerary);
         field.classList.toggle("searching",title==="Search results");
         $(".content").innerHTML='<div class="rowline"><div><h2>'+escape(title)+'</h2><small>'+escape(subtitle)+'</small></div>'+
             (title===regionName&&!picked&&!from&&!body?button("data","offline_pin","Map details","",false):button("close","close","Close","",false))+
@@ -134,7 +136,10 @@
     }
     function explore(){
         tab="explore";
-        if(destination){
+        if(outside){
+            panel("My location",outside.label+" · No street map here. Import a local map to walk.",
+                button("data","map","Offline maps","primary")+button("share","share","Share pin"));
+        }else if(destination){
             panel("Choose a starting point","To "+destination.name+" · Search or tap the map",
                 button("route-gps","my_location","My location","primary")+button("cancel-start","close","Cancel"));
         }else if(itinerary) {
@@ -176,6 +181,7 @@
         },()=>fallback("Could not get your location. Search or tap a start."),{enableHighAccuracy:true,timeout:10000});
     }
     function select(p){
+        leaveOverview();
         if(destination && inside(p.point))return routeFrom(p);
         if(!inside(p.point)){
             if(!p.usedAt)remember(p);
@@ -273,7 +279,7 @@
     }
     async function chooseArea(id,hit){
         if(id!==activeId && (tracking||from||itinerary||destination) && !confirm("Switch maps and end this route?"))return;
-        if(id===activeId){home();$("input").value="";return explore();}
+        if(id===activeId){leaveOverview();home();$("input").value="";return explore();}
         const query=$("input").value;
         try{
             if(!await openRegion(id))return;
@@ -281,34 +287,67 @@
         }
         catch(_){toast("Could not open this offline map.");}
     }
-    function locate(){
+    function leaveOverview(){
+        if(!outside)return;
+        outside=null;
+        field.classList.remove("overview");
+        $("canvas").setAttribute("aria-label","Street map of "+regionName);
+        $(".credit").textContent=data.region?"© OpenStreetMap contributors · Overture · Maps":"© OpenStreetMap contributors · Overture · ANNCSU";
+        render();
+    }
+    function locate(startup=false){
         if(tracking){if(gps){center=gps.slice();render();}return;}
-        if(!navigator.geolocation) return toast("Location unavailable. Tap the map to choose a point.");
-        toast("Finding your position…");
-        const current=data;
+        const request=++locationRequest;
+        const current=()=>request===locationRequest;
+        const failed=error=>{
+            if(!current())return;
+            $(".notice").textContent="";
+            panel(error?.code===1?"Location permission needed":"Location unavailable",
+                error?.code===1?"Allow Location while using MR Map in Android settings, or choose an offline map.":
+                    "Turn on device location and retry, or choose an offline map.",
+                button("gps","my_location","Retry","primary")+button("data","map","Offline maps"));
+        };
+        if(!navigator.geolocation)return failed();
+        if(startup)panel("Finding your location…","Using this device’s GPS. Your position stays on this device.",
+            button("data","map","Choose an offline map"));
+        else toast("Finding your position…");
         navigator.geolocation.getCurrentPosition(async pos=>{
-            if (current!==data) return;
+            if(!current())return;
             const {latitude,longitude,accuracy}=pos.coords;
-            const p=project(latitude,longitude);
-            if(!inside(p)) {
+            if(![latitude,longitude,accuracy].every(Number.isFinite)||Math.abs(latitude)>90||Math.abs(longitude)>180||accuracy<0)return failed();
+            const label=latitude.toFixed(5)+", "+longitude.toFixed(5)+" · ±"+metres(accuracy);
+            $(".notice").textContent="";
+            if(!inside(project(latitude,longitude))){
                 const covers=([w,s,e,n])=>longitude>=w&&longitude<=e&&latitude>=s&&latitude<=n;
                 let match=bundled.find(a=>covers(a.bounds))?.id;
                 if(match===undefined){
                     try{match=(await regionFiles.list()).find(id=>covers(JSON.parse(id)));}catch(_){}
                 }
-                if(current!==data)return;
-                if(match!==undefined){
-                    if((from||itinerary) && !confirm("Switch maps and end this route?"))return;
-                    try{
-                        if(!await openRegion(match))return;
-                        gps=project(latitude,longitude);select({name:"My location",kind:"GPS",point:gps});
-                    }catch(_){toast("Could not open the local map.");}
+                if(!current())return;
+                if((from||itinerary) && !confirm("Switch maps and end this route?"))return;
+                if(match===undefined){
+                    stopGuide();gps=picked=from=itinerary=null;
+                    outside={latitude,longitude,accuracy,label,scale:120};
+                    field.classList.add("overview");
+                    $("canvas").setAttribute("aria-label","Offline overview centered on my location");
+                    $(".credit").textContent="Natural Earth · Regional overview";
+                    explore();
+                    try{await locationOverview.load();render();}
+                    catch(_){if(current())toast("Overview unavailable. Your coordinates are below.");}
                     return;
                 }
-                return panel("Outside this map",coord(p)+" · Choose or import the area you need.",button("data","offline_pin","Maps","primary"));
+                try{if(!await openRegion(match,request))return;}
+                catch(_){return failed();}
             }
-            gps=p; toast("Location accuracy ±"+Math.round(accuracy)+" m");select({name:"My location",kind:"GPS",point:p});
-        },()=>toast("Location unavailable. Check permissions or choose a point."),{enableHighAccuracy:true,timeout:12000});
+            leaveOverview();
+            gps=project(latitude,longitude);center=gps.slice();zoom=Math.max(1.25,zoom);
+            if(startup){
+                picked={name:"My location",kind:"GPS ±"+metres(accuracy),point:gps};
+                explore();
+                panel("My location",regionName+" · "+label,
+                    button("start","flag","Start here","primary")+button("share","share","Share pin"));
+            }else select({name:"My location",kind:"GPS ±"+metres(accuracy),point:gps});
+        },failed,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
     }
     function stopVoice(){
         voiceSeq++;recorder?.stop();recorder=null;clearTimeout(speech);
@@ -412,6 +451,7 @@
     function action(key) {
         if(key!=="mic") stopVoice();
         if(key!=="route-gps")locationRequest++;
+        if(outside && ["start","saved","people","account"].includes(key))leaveOverview();
         if(key.startsWith("play-")){
             const cue=itinerary?.steps[Number(key.slice(5))];
             if(cue)return walkGuide.enable().then(()=>walkGuide.say("preview",cue)).catch(()=>toast("Audio unavailable."));
@@ -436,6 +476,7 @@
         case "route-gps":return routeGPS();
         case "cancel-start":locationRequest++;picked=destination;destination=null;$(".notice").textContent="";return explore();
         case "close":
+            if(outside && !field.classList.contains("searching") && $(".content h2").textContent==="My location")return regions();
             if(field.classList.contains("searching")){
                 $("input").blur();$("input").value="";return explore();
             }
@@ -466,7 +507,7 @@
             return;
         }
         case "share":{
-            const text=coord(picked.point);
+            const text=outside?outside.latitude.toFixed(5)+", "+outside.longitude.toFixed(5):coord(picked.point);
             if(navigator.share)return navigator.share({text}).catch(err=>{if(err.name!=="AbortError")toast(text);});
             if(navigator.clipboard)return navigator.clipboard.writeText(text).then(()=>toast("Coordinates copied"),()=>toast(text));
             return toast(text);
@@ -474,8 +515,10 @@
         case "account":return openAccount();
         case "mic":return listen().catch(()=>{stopVoice();toast("Voice input unavailable.");});
         case "gps":return destination?routeGPS():locate();
-        case "plus":case "minus":overview=false;zoom=Math.min(6,Math.max(.12,zoom*(key==="plus"?1.5:1/1.5)));return render();
-        case "home":home();return action("clear");
+        case "plus":case "minus":
+            if(outside){outside.scale=Math.min(450,Math.max(8,outside.scale*(key==="plus"?1.5:1/1.5)));return render();}
+            overview=false;zoom=Math.min(6,Math.max(.12,zoom*(key==="plus"?1.5:1/1.5)));return render();
+        case "home":if(outside){outside.scale=120;return render();}home();return action("clear");
         }
     }
     function openAccount(){
@@ -494,6 +537,8 @@
         const fingers=new Map();
         let tap, span;
         canvas.onpointerdown=e=>{
+            if(outside)return;
+            locationRequest++;
             canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY]);
             tap=fingers.size===1?[e.clientX,e.clientY]:null;
             if(fingers.size===2)span=distance(...fingers.values());
@@ -590,10 +635,11 @@
         }
         return next;
     }
-    async function openRegion(id){
+    async function openRegion(id,request){
         const ticket=++opening;
         const next=await loadRegion(id);
-        if(ticket!==opening)return false;
+        if(ticket!==opening || (request!==undefined && request!==locationRequest))return false;
+        leaveOverview();
         stopGuide();data=next;activeId=id;
         regionName=data.region?.name || "Central Florence";
         ({degrees,project,inside,size}=projection(data.region));
@@ -627,7 +673,7 @@
         }
         field.onclick=e=>{const b=e.target.closest("[data-act]");if(b)action(b.dataset.act);};
         $("form").onsubmit=e=>{e.preventDefault();stopVoice();$("input").blur();search($("input").value);};
-        $("input").oninput=e=>{stopVoice();if(e.target.value.trim().length>=2)search(e.target.value); else explore();};
+        $("input").oninput=e=>{locationRequest++;stopVoice();if(e.target.value.trim().length>=2)search(e.target.value); else explore();};
         gestures($("canvas"));explore();return true;
     }
     async function boot(){
@@ -637,12 +683,8 @@
         if(id) {
             try {await openRegion(id);}
             catch(_){await openRegion("");toast("Could not restore the selected map.");}
-        } else {
-            await openRegion("");
-            if(id===null)panel("Where are you going?","Choose an offline area or use your location.",
-                button("gps","my_location","My location","primary")+button("data","map","All maps"),
-                bundled.map(a=>button(a.id||"starter","map",a.name,"item")).join(""));
-        }
+        } else await openRegion("");
+        locate(true);
         document.addEventListener("visibilitychange",()=>{if(document.hidden){stopVoice();if(tracking){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}});
         window.addEventListener("resize",render);
     }

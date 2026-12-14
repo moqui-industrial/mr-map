@@ -10,6 +10,10 @@ The connected app adds shared maps and circles. Live updates require a network c
 Emergency delivery, background tracking and driving navigation are unverified.
 See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
 
+On launch, Android requests a fresh location while the app is in use. Allow precise location for walking.
+The app selects a matching installed street map. Outside coverage, an offline regional overview shows your position and accuracy.
+You can decline location and search manually. A location fix does not start sharing.
+
 ## Walk offline
 
 1. Search for a destination or tap it on the map. Select **Directions**.
@@ -46,7 +50,8 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.5` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.6` from the framework root.
+Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.
 The [Parquet reader source](android/vendor/reader.js) and [rebuild script](android/vendor/rebuild) accompany the bundled library.

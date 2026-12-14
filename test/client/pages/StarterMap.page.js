@@ -6,6 +6,11 @@ test("Start offline, find an address and walk to a café on the real Florence st
         observer.observe(field,{childList:true,subtree:true});
     });
     assert.ok(get("canvas"),field.textContent);
+    assert.ok(window.startupFix?.options.enableHighAccuracy);
+    assert.equal(window.startupFix.options.maximumAge,0);
+    await window.startupFix.success({coords:{latitude:43.77,longitude:11.25,accuracy:5}});
+    assert.equal(get("h2").textContent,"My location");
+    assert.ok(get(".content").textContent.includes("43.77000, 11.25000"));
     field.style.width="390px"; field.style.height="844px";
     window.dispatchEvent(new Event("resize"));
     await new Promise(requestAnimationFrame);
@@ -401,4 +406,32 @@ test("An imported map appears in search and opens from a GPS fix outside the sta
         localStorage.removeItem("map.active");
         await regionFiles.remove(id);
     }
+});
+
+test("Denied GPS, a late fix and out-of-coverage GPS leave search usable",async()=>{
+    const field=document.getElementById("field");
+    const get=s=>field.querySelector(s);
+    const locate=()=>get('.rail [data-act="gps"]').click();
+    locate();
+    window.startupFix.error({code:1});
+    assert.equal(get("h2").textContent,"Location permission needed");
+    assert.ok(get('.content [data-act="data"]'));
+    locate();
+    const late=window.startupFix;
+    get("input").value="Utah";get("input").dispatchEvent(new Event("input"));
+    await late.success({coords:{latitude:40.76,longitude:-111.89,accuracy:6}});
+    assert.equal(get("h2").textContent,"Search results");
+    locate();
+    await window.startupFix.success({coords:{latitude:40.76,longitude:-111.89,accuracy:6}});
+    await new Promise(requestAnimationFrame);
+    assert.ok(get("canvas").getAttribute("aria-label").includes("overview"));
+    assert.ok(get(".content").textContent.includes("40.76000, -111.89000"));
+    assert.ok(get(".content").textContent.includes("No street map"));
+    assert.ok(!get('[data-act="directions"]'));
+    locate();
+    await window.startupFix.success({coords:{latitude:40.27564,longitude:-111.66519,accuracy:6}});
+    assert.ok(get("canvas").getAttribute("aria-label").includes("Utah"));
+    assert.equal(get("h2").textContent,"My location");
+    assert.ok(!field.classList.contains("overview"));
+    assert.ok(window.requests.every(path=>path.startsWith("/shell/start/")));
 });

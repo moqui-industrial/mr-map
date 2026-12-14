@@ -41,3 +41,7 @@
 #field.searching .item span {overflow-wrap:anywhere}
 #field .area .icon {color:var(--ink);background:#dff3ec;padding:9px;border-radius:14px}
 #field .area small {color:#126457}
+#field.overview .chips button:not([data-act="data"]) {display:none}
+#field.overview canvas {background:#addbe7}
+#field.locating canvas,#field.locating .rail,#field.locating .chips,#field.locating .credit {visibility:hidden}
+#field.locating {background:radial-gradient(circle at 50% 42%,#1967dc 0 8px,#fff 9px 11px,#b7d9e9 12px 35px,#dbece8 36px 70px,#eef5f2 71px)}
