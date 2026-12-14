@@ -878,10 +878,10 @@ index b7a41ab3d..eed728cb3 100644
 +.m-shell-starting { margin: 0; height: 100dvh; }
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java
 new file mode 100644
-index 000000000..1a89934eb
+index 000000000..45ca6704c
 --- /dev/null
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,315 @@
 +// This software is in the public domain under CC0 1.0 Universal plus a Grant of Patent License.
 +package org.moqui.mobile;
 +
@@ -889,7 +889,10 @@ index 000000000..1a89934eb
 +import android.app.AlertDialog;
 +import android.content.ClipData;
 +import android.content.ClipboardManager;
++import android.content.ComponentName;
 +import android.content.Context;
++import android.content.Intent;
++import android.net.Uri;
 +import android.os.Build;
 +import android.os.PersistableBundle;
 +import android.text.InputFilter;
@@ -900,6 +903,7 @@ index 000000000..1a89934eb
 +import android.view.WindowManager;
 +import android.widget.*;
 +import java.io.*;
++import java.nio.charset.StandardCharsets;
 +import java.util.UUID;
 +import java.util.concurrent.ExecutorService;
 +import java.util.concurrent.Executors;
@@ -936,6 +940,7 @@ index 000000000..1a89934eb
 +    private final EditText title, body;
 +    private final TextView status;
 +    private final AlertDialog dialog;
++    private String destination;
 +
 +    public static void add(Activity host, PopupMenu menu) {
 +        menu.getMenu().add("Report an issue").setOnMenuItemClickListener(item -> { show(host); return true; });
@@ -1041,14 +1046,18 @@ index 000000000..1a89934eb
 +            attach.setEnabled(checked && !snapshot().isEmpty());
 +        });
 +
++        Button setup = action(form,"Set up review form",null);
++        setup.setBackgroundColor(paper);
++        setup.setTextColor(teal);
++        setup.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
 +        status = new TextView(context);
 +        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-+        status.setText("Copy to the clipboard. Nothing is sent.");
++        status.setText("Copy only.");
 +        status.setTextColor(muted);
 +        status.setTextSize(14);
 +        status.setPadding(0,0,0,pad/2);
 +        form.addView(status);
-+        Button copy = action(form,"Copy report", v -> copyReport());
++        Button copy = action(form,"Copy and open", v -> copyReport());
 +        copy.setBackground(surface(teal,teal,pad));
 +        copy.setTextColor(paper);
 +        LinearLayout panel = new LinearLayout(context);
@@ -1068,6 +1077,8 @@ index 000000000..1a89934eb
 +        if (Build.VERSION.SDK_INT >= 29) scroll.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
 +        dialog.show();
 +        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
++        configure(setup,copy,host.getSharedPreferences("report-form",0).getString("link",null));
++        setup.setOnClickListener(v -> editRoute(setup,copy));
 +    }
 +
 +    private static android.graphics.drawable.GradientDrawable surface(int color, int border, int pad) {
@@ -1118,7 +1129,7 @@ index 000000000..1a89934eb
 +        }
 +        String trail = attach.isChecked() ? snapshot() : "";
 +        try {
-+            JSONObject packet = new JSONObject().put("format","local.issue.v1")
++            JSONObject packet = new JSONObject().put("format",destination == null ? "local.issue.v1" : Uri.parse(destination).getFragment())
 +                .put("operationId",UUID.randomUUID().toString()).put("title",summary)
 +                .put("body",detail).put("confidential",true);
 +            if (!trail.isEmpty()) packet.put("trace", trail);
@@ -1129,12 +1140,62 @@ index 000000000..1a89934eb
 +            clip.getDescription().setExtras(extras);
 +            host.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
 +            dialog.dismiss();
-+            Toast.makeText(host,"Report copied",Toast.LENGTH_SHORT).show();
++            if (destination == null) {
++                Toast.makeText(host,"Report copied",Toast.LENGTH_SHORT).show();
++                return;
++            }
++            try {
++                Intent browser = new Intent(Intent.ACTION_VIEW, Uri.parse(destination).buildUpon().fragment(null).build()).addCategory(Intent.CATEGORY_BROWSABLE);
++                // Some branded apps also handle links to their own host. Exclude this app's launcher.
++                Intent chooser = Intent.createChooser(browser,"Open review form");
++                chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,new ComponentName[]{host.getComponentName()});
++                host.startActivity(chooser);
++            } catch (RuntimeException unavailable) {
++                Toast.makeText(host,"Report copied. Could not open the browser.",Toast.LENGTH_LONG).show();
++            }
 +        } catch (Exception failure) {
 +            status.setText("Could not copy. Try again.");
 +        }
 +    }
 +
++    static boolean validRoute(String value) {
++        return value != null && value.matches("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*){1,12}#[a-z][a-z0-9-]{0,31}\\.issue\\.v1");
++    }
++
++    private void configure(Button setup, Button copy, String value) {
++        destination = validRoute(value) ? value : null;
++        setup.setText(destination == null ? "Set up review form" : "Change review form");
++        copy.setText(destination == null ? "Copy report" : "Copy and open");
++        status.setText(destination == null ? "Copy only. Set up a form to review and send." :
++            "Review before sending at " + Uri.parse(destination).getHost() + Uri.parse(destination).getPath());
++    }
++
++    private void editRoute(Button setup, Button copy) {
++        EditText link = new EditText(host);
++        link.setHint("Paste your project setup link");
++        link.setSingleLine(true);
++        link.setSaveEnabled(false);
++        link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
++        if (Build.VERSION.SDK_INT >= 26) link.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
++        if (destination != null) link.setText(destination);
++        AlertDialog editor = new AlertDialog.Builder(host).setTitle("Review form")
++            .setMessage("Use a trusted HTTPS setup link for this app. Only the link is saved.")
++            .setView(link).setPositiveButton("Save",null).setNegativeButton("Cancel",null)
++            .setNeutralButton("Remove",(d,i) -> {
++                host.getSharedPreferences("report-form",0).edit().clear().apply();
++                configure(setup,copy,null);
++            }).show();
++        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
++            String value = link.getText().toString().trim();
++            if (!validRoute(value)) {
++                link.setError("Paste the complete setup link, including its format.");
++                return;
++            }
++            host.getSharedPreferences("report-form",0).edit().putString("link",value).apply();
++            configure(setup,copy,value);
++            editor.dismiss();
++        });
++    }
 +}
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt
 index ec01f2a7f..e47ada666 100644
