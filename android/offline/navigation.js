@@ -94,6 +94,37 @@ window.walkGuide = (() => {
         const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
         return ctx.decodeAudioData(bytes.buffer);
     }
+    // The pronunciation dictionary accepts words, including numbered streets and metric distances.
+    function numberWords(n){
+        const small="zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+        if(n<20)return small[n];
+        if(n>=1000000)return String(n).split("").map(v=>small[+v]).join(" ");
+        const unit=n>=1000?1000:n>=100?100:10;
+        const label=unit===10?["","","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"][Math.floor(n/10)]:
+            numberWords(Math.floor(n/unit))+(unit===100?" hundred":" thousand");
+        return label+(n%unit?" "+numberWords(n%unit):"");
+    }
+    let utterance=0;
+    const embedded={
+        speak(text){
+            const bridge=window.localDirections;
+            const id=String(++utterance);
+            const words=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+                .replace(/\d+/g,digits=>digits.length>6?digits.split("").map(d=>numberWords(+d)).join(" "):numberWords(+digits));
+            return new Promise(resolve=>{
+                function finish(audio){
+                    clearTimeout(timer);
+                    bridge.onmessage=null;
+                    resolve({audio});
+                }
+                const timer=setTimeout(()=>finish(""),20000);
+                bridge.onmessage=event=>{
+                    if(event.data.startsWith(id+":"))finish(event.data.slice(id.length+1));
+                };
+                try{bridge.postMessage(id+":"+words);}catch(_){finish("");}
+            });
+        }
+    };
     async function enable(){
         ctx ||= new AudioContext();
         await ctx.resume();
@@ -103,8 +134,8 @@ window.walkGuide = (() => {
         }
         // The general speech picker can choose a server. Keep navigation on the device bridge.
         const host=window.moquiDesktop?.speech;
-        let next=null;
-        try{
+        let next=window.localDirections?embedded:null;
+        if(!next)try{
             const list=await host?.models();
             if(list?.built && list.models.some(m=>m.mode==="tts" && m.state==="present") && host.speak)next=host;
         }catch(_){ /* The packaged voice remains available. */ }
@@ -184,8 +215,9 @@ window.walkGuide = (() => {
         if(!text){play([sounds[kind]]);return;}
         if(kind==="preview"){
             const audio=await request(text);
-            if(current===playback)play([audio || sounds[step.cue]]);
-            return;
+            if(current!==playback)return;
+            play([audio || sounds[step.cue]]);
+            return audio?"generated":"clip";
         }
         const turn=generated.get(instruction("turn",step));
         if(kind==="ahead"){

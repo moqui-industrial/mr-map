@@ -23,14 +23,16 @@ test("Find nearby trails in Provo with GPS and open directions without a network
     });
     const fix={coords:{latitude:40.263542,longitude:-111.673060,accuracy:5}};
     await window.startupFix.success(fix);
+    await new Promise(requestAnimationFrame);
     const before=window.requests.length;
+    for(let i=0;i<4;i++)get('[data-act="minus"]').click();
+    await new Promise(requestAnimationFrame);
     get('[data-act="find-Trails"]').click();
     assert.equal(get("h2").textContent,"Trails");
     assert.ok(get(".content small").textContent.includes("My location"));
     assert.ok(get(".content").textContent.includes("Provo River Parkway"));
     const input=get("input");
     input.value="trails near me";input.dispatchEvent(new Event("input"));
-    get('[data-act="radius-2000"]').click();
     const rows=[...field.querySelectorAll(".item")];
     const parkway=rows.filter(row=>row.textContent.includes("Provo River Parkway"));
     assert.equal(parkway.length,1);
@@ -40,7 +42,7 @@ test("Find nearby trails in Provo with GPS and open directions without a network
     get('[data-act="directions"]').click();
     window.startupFix.success(fix);
     assert.ok(get('[data-act="steps"]'),get(".panel").textContent);
-    assert.equal(window.requests.length,before);
+    assert.ok(window.requests.slice(before).every(path=>path.startsWith("/shell/start/")));
 });
 
 test("Combine Missouri MKT Trail path segments and the matching place",async()=>{

@@ -6,7 +6,7 @@ The release evidence must include an actual update on a device.
 ## Build and verify
 
 Use the component directory. Keep the signing key outside the checkout.
-The ARM64 application ID is `org.moqui.map`.
+The ARM64 and x86-64 application ID is `org.moqui.map`.
 Use the same ID and certificate for later releases. The app opens central Florence without sign-in. The account shell starts at `/qapps/maps/Offline`.
 
 1. Configure [Android release signing](../../../../../crates/moqui-mobile/README.md) in the build environment.
@@ -60,7 +60,7 @@ Disable the US-specific `includeAddresses` check only after reviewing the replac
 With `networkOnly` false, the compiler includes all available layers from the area cache.
 Review the data sources and their terms before distributing a file.
 The [linear referencing method](https://docs.overturemaps.org/guides/transportation/linear-referencing/) uses WGS84 distances.
-Transfer the JSON file once. Use **Maps → Import map**. Switch regions under **Maps**.
+Transfer the JSON file once. Use **Maps → Map settings → Import file**. Switch regions under **Maps**.
 The device remembers the selected file and replaces an existing file with matching bounds.
 A route cannot cross into another region.
 
@@ -70,7 +70,7 @@ Run `python android/regions/voice.py MODEL.onnx android/offline/voice.json` with
 ## Device acceptance
 
 1. Add the approved release source in Obtainium. Install the first signed APK through it.
-2. Sign in. Verify that the app opens the map. Download the first region and its speech model.
+2. Sign in. Verify that the app opens the map. Download the first region. Check the two bundled speech models before signing in.
 3. Disable all networking. Restart the phone. Search the installed map and save a point.
 4. Reconnect. Check that the point syncs once. Let Obtainium discover and install the next release.
 5. Disable networking again. Reopen the app. Check account identity and the existing map without another download.

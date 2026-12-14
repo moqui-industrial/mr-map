@@ -55,7 +55,8 @@ def inspect(path):
 code, version = inspect(args.candidate)
 voice = Path(__file__).resolve().parent / "voice"
 with zipfile.ZipFile(args.candidate) as archive:
-    for line in (voice / "SHA256SUMS").read_text().splitlines():
+    files = ["SHA256SUMS", "DIRECTIONS.sha256"]
+    for line in (line for manifest in files for line in (voice / manifest).read_text().splitlines()):
         digest, name = line.split()
         with archive.open("assets/" + name) as model:
             if hashlib.file_digest(model, "sha256").hexdigest() != digest:
@@ -63,7 +64,9 @@ with zipfile.ZipFile(args.candidate) as archive:
     for notice in (voice / "licenses").iterdir():
         if archive.read("assets/licenses/" + notice.name) != notice.read_bytes():
             parser.error(f"Wrong voice notice {notice.name}")
-    archive.getinfo("lib/arm64-v8a/libsherpa-onnx-jni.so")
+    for abi in ("arm64-v8a", "x86_64"):
+        for library in ("libsherpa-onnx-jni.so", "libmoqui_mobile.so"):
+            archive.getinfo(f"lib/{abi}/{library}")
 if args.previous:
     previous_code, previous_version = inspect(args.previous)
     if code <= previous_code or version <= previous_version:

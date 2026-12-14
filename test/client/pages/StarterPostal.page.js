@@ -89,3 +89,10 @@ test("Keep disconnected paths separate and never invent an entrance",()=>{
     assert.deepEqual(trip.line.at(-1),[425,100]);
     assert.equal(api.route([425,125],[100,100]).startGap,25);
 });
+test("A missing final connection cannot start walking guidance",()=>{
+    const graph=localMap.index({places:[],edges:[[0,1,3,"Street",[[10,10],[150,10]]]]});
+    const incomplete=graph.route([10,10],[140,56]);
+    assert.ok(incomplete.incomplete);
+    assert.equal(incomplete.endGap,46);
+    assert.deepEqual(incomplete.line.at(-1),[140,10]);
+});

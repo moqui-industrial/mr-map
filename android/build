@@ -23,4 +23,4 @@ export MOQUI_ANDROID_SHELL="$PWD/target/map-shell"
 export MOQUI_CLIENT_CONF="$directory/map.xml" CARGO_BUILD_JOBS=4
 export TMPDIR="$HOME/.cache/mr-map-android/temp"
 mkdir -p "$TMPDIR"
-exec ./moq android build --release --apk --target aarch64 --config "{\"version\":\"$version\"}"
+exec ./moq android build --release --apk --target aarch64 x86_64 --config "{\"version\":\"$version\"}"

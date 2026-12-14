@@ -31,12 +31,12 @@
         const [lat,lon]=degrees(center);
         center=project(Math.max(-85,Math.min(85,lat)),Math.max(-180,Math.min(180,lon)));
     }
-    function backdrop(){
+    function backdrop(coverage){
         const [lat,lon]=degrees(center);
         const [north,west]=degrees(world(0,0)),[south,east]=degrees(world(width,height));
         const bounds=[west,south,east,north];
         if(moved || outside)atlasLoad??=locationOverview.load().then(render).catch(()=>{atlasLoad=null;});
-        const drawTiles=()=>stream?.draw(ctx,bounds,width,(y,x)=>pixel(project(y,x)),streaming && moved);
+        const drawTiles=()=>stream?.draw(ctx,bounds,width,(y,x)=>pixel(project(y,x)),streaming && (moved || !!outside),coverage);
         if(!atlasLoad){ctx.fillStyle="#e9efdf";ctx.fillRect(0,0,width,height);drawTiles();}
         else locationOverview.draw(ctx,width,height,{latitude:lat,longitude:lon,scale:zoom*111110,dx:width/(east-west),background:true},drawTiles);
     }
@@ -55,8 +55,17 @@
         ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
         ctx.lineWidth=2.5;ctx.strokeStyle="#fff";ctx.stroke();
     }
+    let gesture=null,labelsInView=[];
     function draw() {
         frame=0;
+        if(gesture){
+            const [x,y]=pixel(gesture.center);
+            const canvas=$("canvas");
+            canvas.style.transformOrigin="50% 44%";
+            canvas.style.transform="translate3d("+(x-width/2)+"px,"+(y-height*.44)+"px,0) scale("+zoom/gesture.zoom+")";
+            return;
+        }
+        $("canvas").style.transform="";
         const dpr=Math.min(2,window.devicePixelRatio||1);
         width=field.clientWidth;height=field.clientHeight;
         bound();
@@ -67,11 +76,12 @@
         ctx=canvas.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);
         const [x,y]=pixel([0,0]);
         const beyond=outside || x>0 || y>0 || x+size[0]*zoom<width || y+size[1]*zoom<height;
-        if(beyond)backdrop();else stream?.stop();
+        const coverage=[];
+        if(beyond)backdrop(coverage);else stream?.stop();
         const state=$(".tile-state");
         state.textContent=beyond && stream && moved?stream.status():"";
         state.hidden=!state.textContent;
-        const detail=!outside && zoom>.035 && x<width && y<height && x+size[0]*zoom>0 && y+size[1]*zoom>0;
+        const detail=!outside && (!beyond || zoom>.17) && x<width && y<height && x+size[0]*zoom>0 && y+size[1]*zoom>0;
         if(detail){
             ctx.save();ctx.beginPath();ctx.rect(x,y,size[0]*zoom,size[1]*zoom);ctx.clip();
             ctx.fillStyle="#f4f1e9";ctx.fillRect(0,0,width,height);
@@ -112,30 +122,32 @@
                 if(Math.abs(angle)>Math.PI/2) angle+=Math.PI;
                 label(s,[(a[0]+b[0])/2,(a[1]+b[1])/2],"#67736e",11,angle);
             }
-            if(zoom>1.25) for (const p of api.points) {
-                if(p.kind==="Address" || p.name.length>34)continue;
+            if(zoom>1.25) for (const p of labelsInView) {
                 label(p.name,p.point,"#306658",11);
             }
             ctx.restore();
         }
         if(!detail && !outside && zoom>.001 && x<width && y<height && x+size[0]*zoom>0 && y+size[1]*zoom>0){
+            ctx.save();ctx.beginPath();ctx.rect(0,0,width,height);
+            for(const [l,t,r,b] of coverage)ctx.rect(l,t,r-l,b-t);
+            ctx.clip("evenodd");ctx.lineJoin=ctx.lineCap="round";
+            const z=Math.round(Math.log2(zoom*(data.region?.scale||80480)));
             for(const [kind,,path] of data.roads){
-                if(["motorway","primary","secondary","trunk","tertiary"].includes(kind))stroke(path,"#e3bc78",1.4);
+                if(["motorway","primary","secondary","trunk","tertiary"].includes(kind))stroke(path,"#e1be86",2.6);
+                else if(z>=11 && !["footway","path","steps","service"].includes(kind))stroke(path,z>=12?"#fff":"#d3bd96",z>=12?1.6:1.2);
             }
+            ctx.restore();
         }
-        if(itinerary) {stroke(itinerary.line,"white",9);stroke(itinerary.line,"#126bd5",5);}
+        if(itinerary) {
+            ctx.save();
+            if(itinerary.incomplete)ctx.setLineDash([8,6]);
+            stroke(itinerary.line,"white",9);stroke(itinerary.line,itinerary.incomplete?"#805119":"#126bd5",5);
+            ctx.restore();
+            if(itinerary.incomplete){marker(itinerary.line[0],"#805119");marker(itinerary.line.at(-1),"#805119");}
+        }
         for(const p of pins) marker(p.point,"#e1942c",5);
         if(near){
-            const [x,y]=pixel(near.origin);
-            ctx.beginPath();ctx.arc(x,y,near.radius*zoom,0,Math.PI*2);
-            ctx.strokeStyle="#167568";ctx.lineWidth=1.5;ctx.stroke();
-            ctx.fillStyle="#1675680d";ctx.fill();
-            if(!near.gps)marker(near.origin,"#405d64",5);
-            if(distance(near.origin,center)*zoom>10){
-                const [u,v]=pixel(center);
-                ctx.beginPath();ctx.moveTo(u-9,v);ctx.lineTo(u+9,v);ctx.moveTo(u,v-9);ctx.lineTo(u,v+9);
-                ctx.strokeStyle="#124e4a";ctx.lineWidth=2;ctx.stroke();
-            }
+            field.classList.toggle("changed",near.zoom!==zoom || distance(near.center,center)*zoom>1);
             ctx.font="bold 12px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
             for(let i=results.length-1;i>=0;i--){
                 const p=results[i].point;
@@ -173,6 +185,7 @@
         if(planning){planning=false;field.classList.remove("planning");render();}
         if(near && !keepNearby){near=null;render();}
         field.classList.toggle("nearby",keepNearby);
+        field.classList.toggle("downloads",title==="Offline maps"||title==="Download a map"||body.includes('id="region-list"'));
         field.classList.toggle("locating",title==="Finding your location…" && !itinerary);
         field.classList.toggle("searching",title==="Search results");
         $(".content").innerHTML='<div class="rowline"><div><h2>'+escape(title)+'</h2><small>'+escape(subtitle)+'</small></div>'+
@@ -189,6 +202,10 @@
         }else if(destination){
             panel("Choose a starting point","To "+destination.name+" · Search or tap the map",
                 button("route-gps","my_location","My location","primary")+button("cancel-start","close","Cancel"));
+        }else if(itinerary?.incomplete){
+            panel("Walking route incomplete","No verified connection · "+metres(itinerary.startGap)+" from start · "+metres(itinerary.endGap)+" from destination",
+                button("preview-route","directions_walk","Preview mapped part")+button("clear","close","End route")+button("data","map","Maps"),
+                "<p>Choose a mapped pedestrian entrance. The missing stretch may cross a barrier or private property.</p>");
         }else if(itinerary) {
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
@@ -228,12 +245,14 @@
         },()=>fallback("Could not get your location. Search or tap a start."),{enableHighAccuracy:true,timeout:10000});
     }
     function select(p){
+        if(p.original)return chooseArea(p.areaId,p.original);
         leaveOverview();
         if(destination && inside(p.point))return routeFrom(p);
         if(!inside(p.point)){
             if(!p.usedAt)remember(p);
+            center=p.point.slice();zoom=.18;moved=true;picked=p;render();
             return panel(p.name,"Outside this area · "+coord(p.point)+" · recorded in destination history",
-                button("data","download","Offline maps"));
+                button("plan-center","download","Download this area","primary")+button("share","share","Share pin"));
         }
         stopGuide();
         picked=p; center=p.point.slice(); zoom=Math.max(.94,zoom); itinerary=null; $("input").blur(); explore();
@@ -269,26 +288,110 @@
             '<span>'+escape(a.name)+'<small>'+(a.id===activeId?"Recenter":"Open offline map")+
             (a.id && !a.id.startsWith("[")?" · Limited area":"")+'</small></span></button>';
     }
-    function nearbyPlaces(text,origin=center,radius=1000,useGPS=false){
+    function viewBox(){
+        width=field.clientWidth;height=field.clientHeight;
+        const top=$("canvas").getBoundingClientRect().top;
+        return [...world(0,$("form").getBoundingClientRect().bottom-top),
+            ...world(width,$(".panel").getBoundingClientRect().top-top)];
+    }
+    function geographic(box){
+        const [north,west]=degrees(box.slice(0,2)),[south,east]=degrees(box.slice(2));
+        return [west,south,east,north];
+    }
+    function visibleHits(index,text,origin,box){
+        return /\d/.test(text)?index.search(text,origin,false,box).map(p=>({...p,gap:distance(origin,p.point)})):
+            index.nearby(text,origin,Number.MAX_VALUE,box);
+    }
+    async function nearbyPlaces(text,origin=center,useGPS=false){
         clearTimeout(searchTimer);
         tab="explore";
-        if(outside)return explore();
-        if(useGPS && (!gps || (!near?.gps && Date.now()-fixTime>60000)))return locate(false,{text,radius});
+        if(useGPS && outside){origin=center=project(outside.latitude,outside.longitude);useGPS=false;}
+        if(useGPS && (!gps || (!near?.gps && Date.now()-fixTime>60000)))return locate(false,{text});
         const title=localMap.category(text)?.title||text.trim();
-        near={text,origin:origin.slice(),radius,gps:useGPS};
-        results=api.nearby(text,near.origin,radius);
-        const clipped=origin.some((v,i)=>v<radius || size[i]-v<radius);
-        const scope=useGPS?"My location":"Map center";
-        const filters=[500,1000,2000].map(r=>'<button data-act="radius-'+r+'" aria-pressed="'+(radius===r)+'">'+
-            (r===500?"500 m":(r/1000)+" km")+'</button>').join("");
-        const rows=results.map((p,i)=>'<button class="item" data-act="pick'+i+'"><b>'+(i+1)+'</b><span>'+escape(p.name)+
-            '<small>'+escape(p.kind)+'</small></span><strong>'+metres(p.gap)+'</strong></button>').join("");
-        panel(title,scope+" · Straight line"+(clipped?" · Partial map coverage":""),"",
-            '<div class="radii">'+filters+'<button data-act="near-gps" aria-pressed="'+useGPS+'">Near me</button></div>'+
-            (title==="Trails" && rows?"<p>Paths show the closest mapped point. Search for trailheads to find marked entrances.</p>":"")+
-            (clipped?button("plan-center","download","Download this area"):"")+
-            (rows||'<p>No matching places here. Widen the radius or move the map.</p>'+button("data","map","Offline maps")),true);
-        render();
+        const request=near={text,origin:origin.slice(),gps:useGPS,zoom,center:center.slice()};
+        field.classList.add("nearby");field.classList.remove("searching","changed");
+        const box=viewBox(),bounds=geographic(box);
+        const current=()=>near===request && request.zoom===zoom && distance(request.center,center)*zoom<1;
+        const clipped=!inside(box.slice(0,2)) || !inside(box.slice(2));
+        results=visibleHits(api,text,origin,box);
+        function merge(more){
+            for(const p of more)if(!results.some(q=>localMap.fold(q.name)===localMap.fold(p.name) && distance(q.point,p.point)<25))results.push(p);
+            results.sort((a,b)=>a.gap-b.gap);results.length=Math.min(results.length,24);
+        }
+        function show(status){
+            if(!current())return;
+            const rows=results.map((p,i)=>'<button class="item" data-act="pick'+i+'"><b>'+(i+1)+'</b><span>'+escape(p.name)+
+                '<small>'+escape(p.kind)+'</small></span><strong>'+metres(p.gap)+'</strong></button>').join("");
+            panel(title,(useGPS?"My location":"Visible map")+" · "+(status||"Straight line"),"",
+                button("near-gps","my_location","Near me")+(clipped?button("plan-center","download","Download this area"):"")+
+                (rows||'<p>'+(status==="Searching…"?status:"No matches in this view. Move or zoom the map.")+'</p>'),true);
+            render();
+        }
+        show(clipped?"Searching…":"");
+        const [w,s,e,n]=bounds;
+        if(clipped){
+            let saved=[];
+            try{saved=await regionFiles.list();}catch(_){}
+            for(const area of [...bundled,...saved.map(id=>({id,bounds:JSON.parse(id)}))]){
+                if(!current())return;
+                const [l,b,r,t]=area.bounds;
+                if(area.id===activeId || l>e || r<w || b>n || t<s)continue;
+                try{
+                    const pack=await loadRegion(area.id);
+                    if(!current())return;
+                    const grid=projection(pack.region);
+                    const localBox=[...grid.project(n,w),...grid.project(s,e)];
+                    const local=visibleHits(localMap.index({...pack,edges:[]}),text,grid.project(...degrees(origin)),localBox);
+                    merge(local.map(hit=>{
+                        const point=project(...grid.degrees(hit.point));
+                        return {...hit,areaId:area.id,original:hit,point,gap:distance(origin,point)};
+                    }));
+                    if(local.length)show("");
+                }catch(_){continue;}
+            }
+        }
+        const trails=["Trails","Trailheads"].includes(title);
+        if(!current())return;
+        if(!stream || trails || (!clipped && results.length))return show(clipped?"Partial map coverage":"");
+        let status;
+        try{
+            status=await stream.search(bounds,/\d/.test(text)?"addresses":"places",project,box,streaming,current,places=>{
+                const hits=visibleHits(localMap.index({places,edges:[]}),text,origin,box);
+                if(hits.length){merge(hits);show("Searching…");}
+            });
+        }catch(_){status="Partial map coverage";}
+        show(status);
+    }
+    async function searchAddress(text,target){
+        const current=()=>target.isConnected && $("input").value.trim()===text.trim();
+        if(!stream || !current())return;
+        await locationOverview.load();
+        if(!current())return;
+        const city=locationOverview.addressCity(text);
+        const origin=city?project(city.lat,city.lon):center.slice();
+        const [x,y]=origin, box=[x-5000,y-5000,x+5000,y+5000];
+        const hits=[];
+        $(".content small").textContent="Checking address tiles…";
+        const accept=places=>{
+            const index=localMap.index({places,edges:[]},true);
+            for(const hit of index.search(text,origin)){
+                if(hit.kind!=="Address" || hits.some(p=>p.name===hit.name && distance(hit.point,p.point)<5))continue;
+                hits.push(hit);
+            }
+        };
+        let status="";
+        for(const allow of streaming?[false,true]:[false]){
+            for(const theme of ["places","addresses"]){
+                if(!current())return;
+                const live=()=>current() && !hits.length;
+                status=await stream.search(geographic(box),theme,project,box,allow,live,accept);
+                if(hits.length)break;
+            }
+            if(hits.length)break;
+        }
+        if(!current())return;
+        if(hits.length)return list("Address results",hits.sort((a,b)=>distance(a.point,origin)-distance(b.point,origin)).slice(0,24));
+        $(".content small").textContent=status||"No exact address in this area. Check the street and city.";
     }
     function search(text,submitted=true,spoken=false){
         clearTimeout(searchTimer);locationRequest++;$(".notice").textContent="";
@@ -296,7 +399,7 @@
         const q=window.localMap.fold(text);
         if(window.localMap.category(text) || (submitted && q.endsWith(" near me"))){
             const useGPS=q.endsWith(" near me") || (gps && distance(gps,center)<10 && Date.now()-fixTime<=60000);
-            return nearbyPlaces(text,useGPS&&gps?gps:center,1000,useGPS);
+            return nearbyPlaces(text,useGPS&&gps?gps:center,useGPS);
         }
         const matches=a=>q && (window.localMap.fold(a.name).includes(q)||a.aliases.includes(q));
         areas=bundled.filter(matches);others=[];
@@ -306,9 +409,9 @@
         const local=results.map((p,i)=>'<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+
             '<span>'+escape(p.name)+'<small>'+escape(p.postal?.locality||p.kind)+' · '+escape(regionName)+'</small></span></button>').join("");
         panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
-            (!outside && !areas.length && q && !/\d/.test(q)?button("near-name","travel_explore","Search this area","near-name"):"")+
+            (!areas.length && q?button("near-name","travel_explore","Search this area","near-name"):"")+
             '<div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>'+
-            '<div class="actions">'+button("data","map","Maps")+button("online","travel_explore","Search online")+'</div>');
+            '<div class="actions">'+button("data","map","Maps")+button("online","travel_explore","Search online")+button("server-search","dns","Search server")+'</div>');
         const target=$("#other");
         if(!q){
             if(!results.length)$(".content small").textContent="Enter a place or address";
@@ -318,6 +421,15 @@
         searchTimer=setTimeout(async()=>{
             if(!target.isConnected)return;
             // Imported map IDs encode their validated bounds. Read one file at a time.
+            if(stream && !/\d/.test(q) && q.length>=3){
+                try{
+                    const tree=await loadCatalog();
+                    if(!target.isConnected)return;
+                    for(const {node,path} of catalogMatches(q,tree).filter(r=>localMap.fold(r.node.name)===q)){
+                        target.append(sectionRow("Download "+node.name,path.slice(1).map(n=>n.name).join(" · ")||"Offline region",()=>sectionMenu(node,path)));
+                    }
+                }catch(_){}
+            }
             let incomplete=false,ids=[];
             try{ids=await regionFiles.list();}catch(_){incomplete=true;}
             for(const area of [...bundled,...ids.map(id=>({id,aliases:[]}))]){
@@ -360,7 +472,11 @@
                     if(target.childElementCount){$(".content small").textContent="Available to download";return;}
                 }catch(_){incomplete=true;}
             }
-            if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length?"Available offline":
+            if(target.isConnected && submitted && !target.childElementCount && !areas.length && !others.length && !results.length && stream){
+                if(/\d/.test(text))return searchAddress(text,target).catch(()=>{if(target.isConnected)toast("Address tiles unavailable.");});
+                if(q.length>=3)return nearbyPlaces(text);
+            }
+            if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length||target.childElementCount?"Available offline":
                 incomplete?"Some maps could not be searched":"No matches in offline maps. Check coverage in Maps.";
         },160);
     }
@@ -421,11 +537,12 @@
                 if((from||itinerary) && !confirm("Switch maps and end this route?"))return;
                 if(match===undefined){
                     stopGuide();gps=picked=from=itinerary=null;
-                    outside={latitude,longitude,accuracy,label};center=project(latitude,longitude);zoom=.003;moved=false;
+                    outside={latitude,longitude,accuracy,label};center=project(latitude,longitude);zoom=.10;moved=false;
                     field.classList.add("overview");
                     $("canvas").setAttribute("aria-label","Offline overview centered on my location");
                     $(".credit").textContent="Natural Earth · Regional overview";
                     explore();
+                    if(nearRequest)return nearbyPlaces(nearRequest.text,center);
                     try{await locationOverview.load();render();}
                     catch(_){if(current())toast("Overview unavailable. Your coordinates are below.");}
                     return;
@@ -437,7 +554,7 @@
             gps=project(latitude,longitude);fixTime=Date.now();center=gps.slice();zoom=Math.max(1.25,zoom);
             if(nearRequest){
                 $("input").value=nearRequest.text;
-                return nearbyPlaces(nearRequest.text,gps,nearRequest.radius,true);
+                return nearbyPlaces(nearRequest.text,gps,true);
             }
             if(startup){
                 picked={name:"My location",kind:"GPS ±"+metres(accuracy),point:gps};
@@ -456,11 +573,11 @@
         if(recorder) {stopVoice();toast("Voice search stopped");return;}
         const bridge=window.localVoice, id=++voiceSeq;
         if(!bridge) return toast("Voice search requires Android WebView. Type a place instead.");
-        recorder={stop(){bridge.onmessage=null;bridge.postMessage("cancel:"+id);}};
+        recorder={pending:true,stop(){bridge.onmessage=null;bridge.postMessage("cancel:"+id);}};
         bridge.onmessage=event=>{
             const {id:request,state,text}=JSON.parse(event.data);
             if(id!==voiceSeq || request!==id)return;
-            if(state==="listening")return toast("Listening offline… Pause to search.");
+            if(state==="listening"){recorder.pending=false;return toast("Listening offline… Pause to search.");}
             if(state==="partial")return toast(text);
             stopVoice();
             if(state==="cancelled")return;
@@ -483,7 +600,7 @@
         watch=null;tracking=false;cueText="";walkGuide.reset();
     }
     async function startGuide(){
-        if(!itinerary)return;
+        if(!itinerary || itinerary.incomplete)return;
         if(!navigator.geolocation?.watchPosition)return toast("GPS unavailable on this device.");
         stopGuide();
         const id=guideId;
@@ -504,7 +621,7 @@
                 if(result.status==="pause" && lastStatus!=="pause")say("pause");
             }else if(result.status==="lost"){
                 const updated=api.route(p,picked.point);
-                if(updated && updated.startGap<35){
+                if(updated && !updated.incomplete){
                     itinerary=updated;track=walkGuide.tracker(updated);walkGuide.prepare(updated.steps);say("reroute",updated.steps[0]);cueText="Route updated";
                 }else{
                     if(lastStatus!=="lost")say("lost");
@@ -556,20 +673,17 @@
 
     function action(key) {
         if(key!=="mic") stopVoice();
+        if(!tracking && key!=="voice-test" && !key.startsWith("play-"))walkGuide.silence();
         if(key!=="route-gps")locationRequest++;
         if(outside && ["start","saved","people","account"].includes(key))leaveOverview();
         if(key==="near-name" || key==="near-center"){
             $("input").blur();
-            if(!inside(center))return planCenter(center);
-            return nearbyPlaces(near?.text||$("input").value,center,near?.radius||1000);
-        }
-        if(near && key.startsWith("radius-")){
-            $("input").blur();return nearbyPlaces(near.text,near.origin,+key.slice(7),near.gps);
+            return nearbyPlaces(near?.text||$("input").value);
         }
         if(near && key==="near-gps"){
             $("input").blur();
             if(!gps || Date.now()-fixTime>60000)return locate(false,near);
-            center=gps.slice();return nearbyPlaces(near.text,gps,near.radius,true);
+            center=gps.slice();return nearbyPlaces(near.text,gps,true);
         }
         if(near && key==="close"){$("input").value="";$("input").blur();return explore();}
         if(key.startsWith("play-")){
@@ -589,7 +703,8 @@
         case "guide":return startGuide();
         case "preview-route":if(itinerary && !tracking)journey.preview(field,data,itinerary,picked.name);return;
         case "mute":muted=!muted;if(muted)walkGuide.silence();return explore();
-        case "online":return online();
+        case "online":return search($("input").value);
+        case "server-search":return online();
         case "history":return list("Destination history",history());
         case "erase":if(confirm("Clear destination history for this map on this device?"))localStorage.removeItem(personalKey+".destinations");return action("saved");
         case "directions":
@@ -606,9 +721,18 @@
         case "saved":tab=key;return list("Saved on this device",pins);
         case "people":tab=key;return panel("People","Sign in to manage live sharing. Sharing a pin sends only a fixed point.",button("account","person","Open account","primary"));
         case "voice-model":return voiceModel();
-        case "voice-install":return voiceModel(true);
+        case "voice-test":
+            toast("Preparing a sample direction…");
+            return walkGuide.enable().then(()=>walkGuide.say("preview",{cue:"left",name:"Main Street",metres:120}))
+                .then(result=>{if(result)toast(result==="generated"?"Playing a spoken turn with the street name":"Playing the short turn cue");})
+                .catch(()=>toast("Could not play the sample direction."));
+        case "voice-stop":walkGuide.silence();return toast("Playback stopped");
         case "nearby":return nearby();
         case "browse":return browse();
+        case "catalog":return loadCatalog().then(root=>sectionMenu(root)).catch(()=>toast("Catalog unavailable."));
+        case "catalog-info":return fetch("/shell/start/catalog-notices.txt").then(r=>r.text()).then(text=>panel("Catalog licenses","Organic Maps Project",button("catalog","map","Regions"),"<pre style='white-space:pre-wrap'>"+escape(text)+"</pre>"));
+        case "pause-section":return sectionJob?.control.abort();
+        case "show-section":return sectionProgress();
         case "resize-section":return confirmDownload(candidate);
         case "plan-center":return planCenter(center);
         case "clear-stream":
@@ -630,7 +754,7 @@
             .then(s=>panel("Map credits",regionName,"","<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>"+escape(s)+"</pre>"));
         case "start":from=picked;picked=null;$("input").value="";return explore();
         case "walk":itinerary=api.route(from.point,picked.point);if(!itinerary)return toast("No connected walk found. Try a nearby entrance.");remember(picked);fit(itinerary.line);return explore();
-        case "steps":return panel("Walking directions",metres(itinerary.metres)+" · Tap a step to hear it",button("explore","map","Map","primary"),
+        case "steps":if(itinerary?.incomplete)return explore();return panel("Walking directions",metres(itinerary.metres)+" · Tap a step to hear it",button("explore","map","Map","primary"),
             itinerary.steps.map((s,i)=>'<button class="item" data-act="play-'+i+'">'+icon("volume_up")+(i+1)+". "+escape(s.label+" · "+s.name)+" · "+metres(s.metres)+"</button>").join(""));
         case "save":{
             const next=pins.filter(p=>coord(p.point)!==coord(picked.point));
@@ -679,6 +803,7 @@
         };
         canvas.onpointermove=e=>{
             const old=fingers.get(e.pointerId);if(!old)return;
+            gesture??={center:center.slice(),zoom};
             const p=[e.clientX,e.clientY]; fingers.set(e.pointerId,p);
             if(tap&&distance(tap,p)>6)tap=null;
             if(fingers.size===1)center=center.map((v,i)=>v+(old[i]-p[i])/zoom);
@@ -690,37 +815,30 @@
             }
             moved=true;overview=false;bound();render();
         };
-        canvas.onpointercancel=e=>{fingers.delete(e.pointerId);tap=null;};
+        function release(e){
+            fingers.delete(e.pointerId);
+            if(!fingers.size && gesture){gesture=null;render();}
+        }
+        canvas.onpointercancel=e=>{release(e);tap=null;};
         canvas.onpointerup=e=>{
-            fingers.delete(e.pointerId);if(!tap){if(planning)updateSelection();return;}
+            release(e);if(!tap){if(planning)updateSelection();return;}
             const p=world(...tap);tap=null;
             if(planning){center=p;bound();return updateSelection();}
-            if(outside || !inside(p))return planCenter(p);
             if(near){
                 const hit=results.find(poi=>distance(poi.point,p)<=17/zoom);
                 if(hit)select(hit);
                 return;
             }
+            if(outside || !inside(p))return planCenter(p);
             let found=null,gap=16/zoom;
             for(const point of api.points){const d=distance(p,point.point); if(d<gap){found=point;gap=d;}}
             select(found||{point:p,name:"Dropped pin",kind:"Coordinates"});
         };
     }
-    async function voiceModel(download=false){
-        const speech=window.moquiDesktop?.speech;
-        try{
-            const catalog=await speech.models();
-            const model=catalog.models.find(m=>m.mode==="tts");
-            if(!model || !catalog.built)throw Error();
-            if(download && model.state!=="present"){
-                await speech.download(model.id,true);
-                return voiceModel();
-            }
-            const status=model.state==="present"?"Ready for offline street names":model.state;
-            panel("Offline voice",model.id+" · "+status,button("voice-model","refresh","Refresh"),
-                "<p>One download for all maps. Allow about 2.5 GB on Wi-Fi. Short spoken cues work without the model.</p>"+
-                (model.state==="present"?"":button("voice-install","download","Download on Wi-Fi","primary")));
-        }catch(_){toast("Model unavailable. The bundled direction clips still work.");}
+    function voiceModel(){
+        panel("Offline voice",window.localDirections?"English · Included on this device":"English · Direction clips",
+            button("voice-test","play_arrow","Test directions","primary")+button("voice-stop","stop","Stop"),
+            "<p>Tap the microphone to search. Tap a walking step to hear it. Keep the map open during guidance.</p>");
     }
     let candidate,job,transfer="";
     function nearby(){
@@ -736,13 +854,109 @@
         },()=>{if(request===locationRequest)toast("Location unavailable. Search for a city instead.");},
             {enableHighAccuracy:true,timeout:15000,maximumAge:0});
     }
+    let catalog,sectionJob;
+    const sectionLeaves=node=>node.children?node.children.flatMap(sectionLeaves):[node];
+    function sectionRow(label,detail,run){
+        const row=document.createElement("button");
+        row.className="item";
+        row.innerHTML=icon("map")+'<span>'+escape(label)+'<small>'+escape(detail)+'</small></span>';
+        row.onclick=run;
+        return row;
+    }
+    const attribution=()=>'<small>© OpenStreetMap contributors · Organic Maps Project</small>'+button("catalog-info","info","Catalog licenses");
+    function openSection(item){
+        const [w,s,e,n]=item.bounds;
+        center=project((s+n)/2,(w+e)/2);
+        zoom=Math.max(.000035,Math.min(.3,width*.8/((e-w)*111320),height*.4/((n-s)*111110)));
+        moved=true;overview=false;outside=null;field.classList.remove("overview");
+        picked=from=itinerary=destination=null;stopGuide();$("input").value="";
+        panel(item.name,"Stored on this device",button("data","map","Offline maps"));
+        render();
+    }
+    async function sectionMenu(node,path=[]){
+        const parts=sectionLeaves(node),parent=path.at(-1);
+        const up=()=>parent?sectionMenu(parent,path.slice(0,-1)):browse();
+        const names=[...path,node].map(n=>n.name).filter(n=>n!=="World");
+        const label=names.slice(-2).join(" · ");
+        const installed=await streetStream.sections();
+        const byId=new Map(installed.map(s=>[s.id,s]));
+        const done=p=>{const a=byId.get(p.id);return a && a.release===areaDownload.release && a.done===a.total;};
+        const all=parts.every(done);
+        const state=p=>done(p)?"Downloaded":byId.has(p.id)?"Paused · Resume":"Download";
+        panel(node.name,node===catalog?"Choose a country or region":names.slice(0,-1).join(" · ")||"Offline region","",
+            '<div id="region-list"></div>'+attribution());
+        const list=$("#region-list");
+        if(parent)list.append(sectionRow("Back",parent.name,up));
+        if(node!==catalog && (!node.children || node.children.every(n=>!n.children))){
+            const action=all?"Open "+node.name:node.children?"Download all of "+node.name:state(node)+" · "+node.name;
+            list.append(sectionRow(action,parts.length+" section"+(parts.length===1?"":"s")+" · Map, places and addresses",()=>{
+                if(all)return openSection({name:node.name,bounds:[Math.min(...parts.map(p=>p.bounds[0])),Math.min(...parts.map(p=>p.bounds[1])),Math.max(...parts.map(p=>p.bounds[2])),Math.max(...parts.map(p=>p.bounds[3]))]});
+                const pending=parts.filter(p=>!done(p)).map(p=>({...p,name:node.children?node.name+" · "+p.name:label}));
+                confirmSection(pending,()=>sectionMenu(node,path));
+            }));
+            if(!node.children && byId.has(node.id))list.append(sectionRow("Remove download",label,async()=>{
+                if(sectionJob || !confirm("Remove "+label+" from this device?"))return;
+                await streetStream.removeSection(node.id);sectionMenu(node,path);
+            }));
+        }
+        for(const child of node.children||[])list.append(sectionRow(child.name,child.children?child.children.length+" areas":state(child),
+            ()=>sectionMenu(child,[...path,node])));
+    }
+    function confirmSection(parts,back){
+        const total=parts.reduce((n,p)=>n+streetStream.ranges(p.bounds).reduce((s,b)=>s+b.count,0),0);
+        panel("Download offline",parts.map(p=>p.name).join(", "),"",
+            "<p>"+total.toLocaleString()+" tiles before reuse. Large regions can take several GB. Use Wi-Fi and keep this screen open.</p>"+
+            "<p>Includes roads, places and addresses. Download a walking section separately for turn-by-turn routes.</p>"+
+            '<div id="section-actions"></div>');
+        $("#section-actions").append(sectionRow("Download",parts.length+" sections",()=>installSections(parts,back)),sectionRow("Cancel","Return to list",back));
+    }
+    function sectionProgress(){
+        if(!sectionJob)return regions();
+        panel("Downloading offline",sectionJob.status,"","<p>Keep the map open. You can resume a paused download.</p>"+button("pause-section","pause","Pause"));
+    }
+    async function installSections(parts,back){
+        if(sectionJob)return sectionProgress();
+        const control=new AbortController();
+        const task=sectionJob={control,status:"Preparing…"};
+        sectionProgress();
+        try{
+            for(const part of parts){
+                if(control.signal.aborted)break;
+                task.status=part.name;
+                await streetStream.install(part,window.moquiDesktop?.packages?.overture,s=>{
+                    task.status=part.name+" · "+(100*s.done/s.total).toFixed(1)+"% · "+(s.bytes/1048576).toFixed(1)+" MB";
+                    if($('[data-act="pause-section"]'))$(".content small").textContent=task.status;
+                },control.signal);
+            }
+            if($('[data-act="pause-section"]'))back();
+            toast(control.signal.aborted?"Download paused":"Region available offline");
+        }catch(e){
+            if($('[data-act="pause-section"]'))back();
+            toast("Download paused. Check storage and connection, then resume.");
+        }finally{sectionJob=null;}
+    }
+    async function loadCatalog(){
+        catalog??=await (await fetch("/shell/start/catalog.json")).json();
+        return catalog;
+    }
+    function catalogMatches(q,root=catalog,path=[]){
+        if(!root)return [];
+        const matches=[];
+        for(const node of root.children||[]){
+            const next=[...path,root];
+            if(localMap.fold(node.name).startsWith(localMap.fold(q)))matches.push({node,path:next});
+            else if(node.children)matches.push(...catalogMatches(q,node,next));
+        }
+        return matches.slice(0,12);
+    }
     async function browse(){
         if(job)return downloadStatus();
-        panel("Download a map","Search offline for a city or enter latitude, longitude.","",
-            '<input id="city" type="search" placeholder="City or coordinates" aria-label="City or coordinates">'+
-            '<div id="towns"></div>'+button("nearby","my_location","Use my location"));
+        panel("Download a map","Choose a region, city or coordinates.","",
+            '<input id="city" type="search" placeholder="State, country, city or coordinates" aria-label="City or coordinates">'+
+            '<div id="towns"></div>'+button("catalog","public","All countries and regions")+button("nearby","my_location","Use my location"));
         const input=$("#city"),target=$("#towns");
         input.focus();
+        if(stream)loadCatalog().then(()=>{if(input.isConnected)input.oninput?.();}).catch(()=>{});
         try{await locationOverview.load();}catch(_){target.textContent="City list unavailable. Enter coordinates.";}
         if(!input.isConnected)return;
         input.oninput=()=>{
@@ -751,13 +965,15 @@
             if(q.length<2)return;
             const pair=/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/.exec(q);
             const choices=pair?[{name:q,lat:+pair[1],lon:+pair[2]}]:locationOverview.cities(q);
+            const named=catalogMatches(q);
+            for(const {node,path} of named)target.append(sectionRow(node.name,path.slice(1).map(n=>n.name).join(" · ")||"Region",()=>sectionMenu(node,path)));
             for(const choice of choices){
                 const row=document.createElement("button");
                 row.className="item";row.textContent=choice.name;
                 row.onclick=()=>offer(choice);
                 target.append(row);
             }
-            if(!choices.length)target.textContent="City not listed. Try coordinates or use your location.";
+            if(!choices.length && !named.length)target.textContent="City not listed. Try coordinates or use your location.";
         };
         input.oninput();
     }
@@ -820,8 +1036,12 @@
         try{
             const bounds=areaDownload.create(candidate.name,candidate.lat,candidate.lon,candidate.km).pack.region.bounds;
             const savedId=JSON.stringify(bounds);
-            if(await regionFiles.read(savedId)){
-                if(!controller.signal.aborted)await openRegion(savedId);
+            const covering=(await regionFiles.list()).find(key=>{
+                const [w,s,e,n]=JSON.parse(key);
+                return w<=bounds[0] && s<=bounds[1] && e>=bounds[2] && n>=bounds[3];
+            });
+            if(covering || await regionFiles.read(savedId)){
+                if(!controller.signal.aborted)await openRegion(covering||savedId);
                 return;
             }
             if(controller.signal.aborted)return;
@@ -853,25 +1073,67 @@
     }
     async function regions(){
         tab="explore";
-        panel("Offline maps",job?transfer:"Stored on this device · Overture "+data.release,
-            button("browse","download",job?"View download":"Download map","primary")+
-            button("nearby","my_location","Near me"),
-            button("plan-center","crop_free","Download map section")+
-            button("toggle-stream","cloud","Stream map · "+(streaming?"On":"Off"))+
-            '<small>Browsing saves recent tiles on this device. Streaming sends visible map areas to Overture on AWS.</small>'+
-            '<input id="map-file" type="file" accept=".json,application/json" hidden>'+
-            '<div class="eyebrow">On this device</div><div id="installed"></div>'+
+        panel("Offline maps",job?transfer:"Choose a country, region or city","",
+            '<input type="search" id="region-query" placeholder="Search countries, regions and cities" aria-label="Search countries, regions and cities">'+
+            '<div id="region-options"></div><div id="suggested"></div>'+
+            (sectionJob?button("show-section","download",sectionJob.status):button("catalog","public","Countries and regions","item"))+
+            button("browse","search",job?"View download":"City or coordinates")+button("nearby","my_location","Near me")+
+            button("plan-center","crop_free","Download walking section","item")+
+            '<div id="installed"></div>'+
             (activeId.startsWith("[")?button("remove-region","delete","Remove current map"):"")+
-            button("voice-model","volume_up","Offline voice")+button("credits","info","Data licenses")+
-            button("clear-stream","delete_sweep","Clear browsing cache")+button("import","file_open","Import file")+button("account","person","Account maps"));
+            '<details><summary>Included sample maps</summary><div id="samples"></div></details>'+
+            button("voice-model","volume_up","Offline voice","item")+
+            '<details><summary>Map settings</summary>'+
+            button("toggle-stream","cloud","Stream map · "+(streaming?"On":"Off"))+
+            '<small>Streaming saves recent tiles and sends visible map areas to Overture on AWS.</small>'+
+            '<input id="map-file" type="file" accept=".json,application/json" hidden>'+
+            button("credits","info","Data licenses")+
+            button("clear-stream","delete_sweep","Clear browsing cache")+button("import","file_open","Import file")+button("account","person","Account maps")+"</details>");
         const target=$("#installed");
+        const input=$("#region-query"),matches=$("#region-options");
+        input.oninput=async()=>{
+            matches.replaceChildren();
+            const text=input.value.trim();
+            if(text.length<2)return;
+            try{
+                const tree=await loadCatalog();
+                await locationOverview.load();
+                if(!input.isConnected || input.value.trim()!==text)return;
+                for(const {node,path} of catalogMatches(text,tree))matches.append(sectionRow(node.name,
+                    path.slice(1).map(n=>n.name).join(" · ")||"Country or region",()=>sectionMenu(node,path)));
+                for(const city of locationOverview.cities(text).slice(0,6))matches.append(sectionRow(city.name,"Choose a walking section",()=>offer(city)));
+                if(!matches.childElementCount)matches.textContent="No name found. Choose a section on the map.";
+            }catch(_){matches.textContent="Region list unavailable. Choose a section on the map.";}
+        };
+        if(stream)loadCatalog().then(root=>{
+            if(!target.isConnected)return;
+            const [lat,lon]=degrees(center);
+            const choices=[];
+            function visit(node,path){
+                if(node.children)for(const child of node.children)visit(child,[...path,node]);
+                else{
+                    const [w,s,e,n]=node.bounds;
+                    if(lon>=w && lon<=e && lat>=s && lat<=n)choices.push({node,path});
+                }
+            }
+            visit(root,[]);
+            for(const {node,path} of choices.slice(0,2)){
+                const group=path.length>1?path.at(-1):node;
+                $("#suggested").append(sectionRow(group.name,"On this map · "+(group===node?"Download":node.name),
+                    ()=>sectionMenu(group,group===node?path:path.slice(0,-1))));
+            }
+        }).catch(()=>{});
+        if(stream)streetStream.sections().then(items=>{
+            for(const item of items)target.prepend(sectionRow(item.name,item.done===item.total?"Offline map · "+(item.bytes/1048576).toFixed(1)+" MB":"Paused · Resume",
+                ()=>sectionMenu(item)));
+        }).catch(()=>{});
         $("#map-file").onchange=async e=>{
             const file=e.target.files[0];
             if(!file)return;
             try {await switchRegion(await regionFiles.install(file));}
             catch(_){toast("Map not installed. Check the file, size and available storage.");}
         };
-        target.innerHTML=bundled.map(a=>button(a.id||"starter",a.id===activeId&&!outside?"check_circle":"map",a.name,"item")).join("");
+        $("#samples").innerHTML=bundled.map(a=>button(a.id||"starter",a.id===activeId&&!outside?"check_circle":"map",a.name,"item")).join("");
         regionIds=await regionFiles.list();
         for(const [i,id] of regionIds.entries()){
             const record=await regionFiles.read(id);
@@ -924,7 +1186,8 @@
             pins=JSON.parse(localStorage.getItem(personalKey)||"[]");
         }catch(_){}
         locationRequest++;destination=picked=from=itinerary=gps=null;results=[];home();
-        api=window.localMap.index(data);
+        api=window.localMap.index(data);gesture=null;near=null;
+        labelsInView=api.points.filter(p=>p.kind!=="Address" && p.name.length<=34);
         for(const item of [...data.land,...data.roads]){
             const path=item[typeof item[1]==="string"?2:1];
             const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]);
@@ -955,7 +1218,7 @@
             catch(_){await openRegion("");toast("Could not restore the selected map.");}
         } else await openRegion("");
         locate(true);
-        document.addEventListener("visibilitychange",()=>{if(document.hidden){stopVoice();if(tracking){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}});
+        document.addEventListener("visibilitychange",()=>{if(document.hidden){if(!recorder?.pending)stopVoice();if(tracking){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}});
         window.addEventListener("resize",render);
     }
     boot().catch(err=>{console.error(err);field.innerHTML='<div class="loading">Starter map unavailable. '+button("account","person","Open account","primary")+'</div>';field.onclick=openAccount;});

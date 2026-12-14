@@ -136,7 +136,7 @@ test("A used destination stays in history until cleared. Online search requires 
         const input=get("input");
         input.value="Example address";input.dispatchEvent(new Event("input"));
         assert.equal(calls,0);
-        click("online");
+        click("server-search");
         await new Promise(requestAnimationFrame);
         assert.equal(calls,1);
         assert.ok(get(".item").textContent.includes("Example address result"));

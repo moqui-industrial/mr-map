@@ -27,14 +27,13 @@ test("Filter places before limiting, match category aliases and keep boundary re
     assert.equal(local.nearby("coffee",[0,0],2000).length,24);
 });
 
-test("Find nearby coffee offline, change radius, pan and open directions from an area result",async()=>{
+test("Find nearby coffee offline, zoom, pan and open directions from an area result",async()=>{
     const field=document.getElementById("field"),get=s=>field.querySelector(s);
     const click=key=>get('[data-act="'+key+'"]').click();
     const before=window.requests.length;
     click("find-Coffee");
     assert.ok(field.classList.contains("nearby"));
-    click("radius-500");
-    assert.equal(get('[data-act="radius-500"]').getAttribute("aria-pressed"),"true");
+    assert.ok(!get('[data-act^="radius-"]'));
     click("near-gps");
     assert.ok(get(".content small").textContent.includes("My location"));
     const canvas=get("canvas"),capture=canvas.setPointerCapture;
@@ -44,8 +43,13 @@ test("Find nearby coffee offline, change radius, pan and open directions from an
             canvas.dispatchEvent(new PointerEvent(type,{pointerId:1,clientX:x,clientY:y}));
     }finally{canvas.setPointerCapture=capture;}
     click("near-center");
-    assert.ok(get(".content small").textContent.includes("Map center"));
-    click("radius-2000");
+    assert.ok(get(".content small").textContent.includes("Visible map"));
+    for(let i=0;i<4;i++)click("minus");
+    await new Promise(requestAnimationFrame);
+    assert.ok(get(".area-refresh").getBoundingClientRect().width>0);
+    click("near-center");
+    await new Promise(requestAnimationFrame);
+    if(get(".content small").textContent.includes("Searching"))await new Promise(resolve=>{const observer=new MutationObserver(()=>{observer.disconnect();resolve();});observer.observe(get(".content"),{childList:true});});
     assert.ok(get(".content small").textContent.includes("Partial map coverage"));
     assert.ok(get(".item strong"),get(".content").textContent);
     assert.ok(get(".area-refresh").getBoundingClientRect().right<=390);
@@ -53,13 +57,22 @@ test("Find nearby coffee offline, change radius, pan and open directions from an
     click("pick0");
     assert.equal(get("h2").textContent,name);
     assert.ok(get('[data-act="directions"]'));
-    assert.equal(window.requests.length,before);
+    assert.ok(window.requests.slice(before).every(path=>path==="/shell/start/overview.json"));
     const input=get("input");
     input.value="restaurants";input.dispatchEvent(new Event("input"));
     assert.equal(get("h2").textContent,"Restaurants");
     assert.ok(get(".item strong"));
+    for(let i=0;i<3;i++)click("minus");
+    await new Promise(requestAnimationFrame);
     input.value="Gilli";input.dispatchEvent(new Event("input"));
     click("near-name");
     assert.ok(get(".item").textContent.includes("Gilli"));
-    assert.equal(window.requests.length,before);
+    assert.ok(window.requests.slice(before).every(path=>path==="/shell/start/overview.json"));
+});
+
+test("Search the corners of a rectangular view and exclude points below its sheet",()=>{
+    const map=localMap.index({edges:[],places:[["EōS Fitness","fitness_center",1500,900],
+        ["EōS Fitness","fitness_center",1500,901],["EōS Fitness","fitness_center",1510,0]]});
+    const found=map.nearby("eos gym",[0,0],Number.MAX_VALUE,[-1500,-900,1500,900]);
+    assert.deepEqual(found.map(p=>p.point),[[1500,900]]);
 });

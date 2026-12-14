@@ -17,6 +17,11 @@ test("First-run voice search uses the embedded recognizer and the offline place 
     mic();
     assert.ok(messages.at(-1).startsWith("start:"));
     const first=reply();
+    // The system permission prompt can temporarily hide the WebView.
+    Object.defineProperty(document,"hidden",{configurable:true,value:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+    assert.ok(messages.at(-1).startsWith("start:"));
     first("listening");
     first("partial","Find Orem");
     assert.equal(get("input").value,"");

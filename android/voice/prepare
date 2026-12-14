@@ -21,6 +21,15 @@ tar -xjf "$cache/$name/model.tar.bz2" -C "$cache/assets/voice" --strip-component
     sherpa-onnx-"$name"/{encoder.int8.onnx,decoder.int8.onnx,joiner.int8.onnx,tokens.txt}
 (cd "$cache/assets" && sha256sum -c -) < SHA256SUMS
 fi
+tts=vits-piper-en_US-ljspeech-medium-int8
+fetch_verified "$cache/$tts.tar.bz2" "$source_url/tts-models/$tts.tar.bz2" 24dc3bd77dd48c291e52c297878d3437c9492f245d823d7f6a06c4bbb67f4b6b
+fetch_verified "$cache/cmudict.dict" "https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict" 81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22
+if ! (cd "$cache/assets" && sha256sum -c --status -) < DIRECTIONS.sha256; then
+    mkdir -p "$cache/assets/directions"
+    tar -xjf "$cache/$tts.tar.bz2" -C "$cache/assets/directions" --strip-components=1 "$tts"/{en_US-ljspeech-medium.onnx,tokens.txt}
+    python3 pronunciations.py "$cache/cmudict.dict" "$cache/assets/directions/lexicon.txt"
+    (cd "$cache/assets" && sha256sum -c -) < DIRECTIONS.sha256
+fi
 mkdir -p "$cache/java"
 cp ShellExtension.kt "$cache/java/"
 cp rules.pro "$cache/"

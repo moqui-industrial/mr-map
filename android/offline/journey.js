@@ -24,24 +24,55 @@ window.journey=(()=>{
         }
         return {length,at,heading};
     }
+    // Use the same lens for ground scanlines, street labels, and route markers.
+    function camera(w,h,top,bottom,yaw,flat){
+        const cx=w/2,cy=top+(bottom-top)*(flat ? .5 : .71);
+        const pitch=flat?0:Math.PI*.29,cos=Math.cos(pitch),sin=Math.sin(pitch),f=h*.88;
+        const scale=Math.max(w/465,h/530,2.2),c=Math.cos(yaw),s=Math.sin(yaw);
+        const depth=y=>cos<=y*sin/f?Infinity:y/(scale*(cos-y*sin/f));
+        function project(dx,dy){
+            const x=dx*c+dy*s,y=dy*c-dx*s;
+            if(Math.abs(x)>254 || Math.abs(y)>254)return null;
+            const denominator=1-y*scale*sin/f;
+            if(denominator<=0)return null;
+            return [cx+x*scale/denominator,cy+y*scale*cos/denominator];
+        }
+        return {cx,cy,cos,sin,f,scale,depth,project};
+    }
     function preview(field,data,route,name){
         const track=path(route.line);
         if(!track.length)return;
         const view=document.createElement("dialog");
         view.className="journey";
-        view.innerHTML='<canvas aria-label="Animated walking route"></canvas><header><small>Walking route preview · Simulation</small><strong></strong></header>'+
-            '<footer><small></small><progress aria-label="Route progress"></progress><div><button class="primary">Pause</button><button>2D</button><button>Close</button></div></footer>';
+        view.innerHTML='<canvas aria-label="Animated walking route. Drag to rotate."></canvas><header><small>Walking route preview · Simulation</small><strong></strong><small class="road"></small></header>'+
+            '<footer><small></small><progress aria-label="Route progress"></progress><div><button class="primary">Pause</button><button>2D</button><button>Close</button></div></footer>'+
+            '<button class="compass" aria-label="Reset map rotation" style="position:absolute;right:5%;width:46px;height:46px;border:1px solid #52717a;box-shadow:0 3px 10px #06131f44">'+
+            '<span style="display:block;color:#ff967e;font-size:13px;line-height:13px">N<br>▲</span></button>';
         field.append(view);
         view.querySelector("strong").textContent=name;
         const canvas=view.querySelector("canvas"),ctx=canvas.getContext("2d");
-        const [pause,tilt,close]=view.querySelectorAll("button");
+        const [pause,tilt,close,compass]=view.querySelectorAll("button");
+        const header=view.querySelector("header"),footer=view.querySelector("footer"),road=view.querySelector(".road");
+        let orbit=0,drag=null;
+        canvas.onpointerdown=e=>{
+            if(drag)return;
+            canvas.setPointerCapture(e.pointerId);
+            drag={id:e.pointerId,x:e.clientX,start:orbit};
+        };
+        canvas.onpointermove=e=>{
+            if(drag?.id!==e.pointerId)return;
+            orbit=drag.start-(e.clientX-drag.x)*Math.PI/view.clientWidth;
+            redraw();
+        };
+        canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=()=>{drag=null;};
+        compass.onclick=()=>{orbit=0;drag=null;redraw();};
         const bar=view.querySelector("progress"),label=view.querySelector("footer small");
         bar.max=track.length;
         let d=0,angle=track.heading(0,14),flat=false,frame=0,last=0,paused=false;
         // Cache the local ground texture. A perspective camera projects it in horizontal strips.
         const ground=document.createElement("canvas"),g=ground.getContext("2d");
         ground.width=ground.height=2048;
-        let anchor;
+        let anchor,streets=[];
         function paint(pos){
             anchor=pos;
             const [x,y]=pos;
@@ -57,8 +88,17 @@ window.journey=(()=>{
                 line(item[1]);g.fillStyle=({water:"#12516c",land_use:"#1d4642",building:"#324451"})[item[0]]||"#263e47";g.fill();
             }
             g.lineJoin=g.lineCap="round";
+            streets=[];
             for(const item of data.roads){
                 if(!box(item))continue;
+                const [,title,points]=item;
+                if(title && title.length<=34){
+                    for(let i=1;i<points.length;i++){
+                        const a=points[i-1],b=points[i];
+                        if(localMap.distance(a,b)<12)continue;
+                        streets.push({title,x:(a[0]+b[0])/2,y:(a[1]+b[1])/2});
+                    }
+                }
                 const small=["footway","path","steps","cycleway"].includes(item[0]);
                 line(item[2]);g.lineWidth=small?1.5:6;g.strokeStyle=small?"#527079":"#3c5765";g.stroke();
             }
@@ -70,6 +110,27 @@ window.journey=(()=>{
         // Rotate the ground once per frame. The vehicle uses a separate 3D mesh.
         const tile=document.createElement("canvas"),t=tile.getContext("2d");
         tile.width=tile.height=1024;
+        function streetLabels(lens,pos,top,bottom,w){
+            const used=new Set(),boxes=[];
+            ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";
+            ctx.font="600 12px system-ui";ctx.lineJoin="round";ctx.lineWidth=4;
+            for(const street of streets){
+                if(used.has(street.title))continue;
+                const p=lens.project(street.x-pos[0],street.y-pos[1]);
+                if(!p)continue;
+                const [x,y]=p;
+                if(y<top+18||y>bottom-14||x<0||x>w)continue;
+                const r=ctx.measureText(street.title).width/2+8;
+                if(x<r||x+r>w-4||(x+r>w-80 && y<top+70))continue;
+                if(Math.abs(x-lens.cx)<r+28 && Math.abs(y-lens.cy)<48)continue;
+                if(boxes.some(b=>Math.abs(b.x-x)<r+b.r && Math.abs(b.y-y)<32))continue;
+                ctx.strokeStyle="#122833";ctx.strokeText(street.title,x,y);
+                ctx.fillStyle="#eef7f6";ctx.fillText(street.title,x,y);
+                boxes.push({x,y,r});used.add(street.title);
+                if(boxes.length>=10)break;
+            }
+            ctx.restore();
+        }
         function draw(now){
             frame=0;
             if(!view.open)return;
@@ -84,12 +145,21 @@ window.journey=(()=>{
             }
             ctx.setTransform(r,0,0,r,0,0);
             ctx.fillStyle="#172b36";ctx.fillRect(0,0,w,h);
-            const yaw=flat?0:angle,cx=w/2,cy=h*.54;
+            const current=route.steps.findLast(step=>step.offset<=d);
+            const street=current?.name || "";
+            const info=street && !/^(path|steps|residential|unclassified|footway)$/i.test(street)?street:"Walking path";
+            if(road.textContent!==info)road.textContent=info;
+            const top=header.offsetTop+header.offsetHeight,bottom=footer.offsetTop;
+            const yaw=(flat?0:angle)+orbit;
+            const lens=camera(w,h,top,bottom,yaw,flat);
+            const {cx,cy,cos,sin,f,scale,depth}=lens;
+            compass.style.top=(top+10)+"px";
+            compass.firstChild.style.transform="rotate("+(-yaw)+"rad)";
+            compass.style.background=orbit?"#195b58":"#132c3b";
+            compass.setAttribute("aria-label",orbit?"Reset map rotation":flat?"North up":"Following route heading");
+            t.setTransform(1,0,0,1,0,0);t.clearRect(0,0,1024,1024);
             t.setTransform(1,0,0,1,512,512);t.rotate(-yaw);
             t.drawImage(ground,2*(anchor[0]-pos[0])-1024,2*(anchor[1]-pos[1])-1024);
-            const scale=Math.max(w/485,h/560,2.4),pitch=flat?0:Math.PI*.31;
-            const cos=Math.cos(pitch),sin=Math.sin(pitch),f=h*.72;
-            const depth=y=>y/(scale*(cos+y*sin/f));
             if(flat)ctx.drawImage(tile,cx-256*scale,cy-256*scale,512*scale,512*scale);
             else{
                 for(let y=0;y<h;y+=2){
@@ -102,6 +172,7 @@ window.journey=(()=>{
                 fog.addColorStop(0,"#092133");fog.addColorStop(.35,"#173749ed");fog.addColorStop(1,"#17374900");
                 ctx.fillStyle=fog;ctx.fillRect(0,0,w,cy*.72);
             }
+            streetLabels(lens,pos,top,bottom,w);
             vehicle(ctx,cx,cy,track.heading(d,5)-yaw,cos,sin,now);
             bar.value=d;
             const text=Math.round(d)+" / "+Math.round(track.length)+" m · © OpenStreetMap · Overture";
@@ -114,7 +185,7 @@ window.journey=(()=>{
             if(d>=track.length){d=0;angle=track.heading(0,14);}
             paused=!paused;last=0;pause.textContent=paused?"Resume":"Pause";redraw();
         };
-        tilt.onclick=()=>{flat=!flat;tilt.textContent=flat?"3D":"2D";redraw();};
+        tilt.onclick=()=>{orbit=0;flat=!flat;tilt.textContent=flat?"3D":"2D";redraw();};
         close.onclick=()=>view.close();
         const hide=()=>{if(document.hidden && !paused)pause.click();};
         document.addEventListener("visibilitychange",hide);
@@ -151,5 +222,5 @@ window.journey=(()=>{
         ctx.shadowColor="#ff731d";ctx.shadowBlur=12;
         ctx.fillStyle="#ffba52";ctx.beginPath();ctx.arc(x,y,3+.6*Math.sin(time*.013),0,2*Math.PI);ctx.fill();ctx.restore();
     }
-    return {path,preview};
+    return {path,camera,preview};
 })();

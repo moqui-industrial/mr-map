@@ -4,16 +4,26 @@ window.areaDownload=(()=>{
     const themes=[
         ["transportation/segment","Streets",["class","names","subtype","connectors","access_restrictions","road_flags","prohibited_transitions"]],
         ["addresses/address","Addresses",["street","number","unit","postal_city","address_levels","postcode","country"]],
-        ["places/place","Places",["names","basic_category"]]
+        ["places/place","Places",["names","basic_category","addresses","operating_status"]]
     ];
     const rad=Math.PI/180;
     function length(a,b){
         const y=(a[1]+b[1])*rad/2,d=1-.00669438*Math.sin(y)**2;
         return Math.hypot((a[0]-b[0])*Math.cos(y)*6378137/Math.sqrt(d),(a[1]-b[1])*6335439.33/d**1.5)*rad;
     }
+    function venueAddresses(addresses){
+        if(typeof addresses==="string")try{addresses=JSON.parse(addresses);}catch(_){return [];}
+        const rows=[];
+        for(const a of Array.isArray(addresses)?addresses:[]){
+            const parts=/^(\d+[A-Za-z]?)\s+(.+)$/.exec(a?.freeform?.trim()||"");
+            if(!parts || !a.locality)continue;
+            rows.push([parts[2],parts[1],"",a.locality,(a.region||"").replace(/^[A-Z]{2}-/,""),a.postcode||"",a.country||""]);
+        }
+        return rows;
+    }
     function directions(row){
         const rules=row.access_restrictions||[];
-        const shared=row.class==="cycleway" && rules.some(r=>["allowed","designated"].includes(r.access_type) &&
+        const shared=["cycleway","service"].includes(row.class) && rules.some(r=>["allowed","designated"].includes(r.access_type) &&
             !r.between && r.when?.mode?.includes("foot") && !Object.entries(r.when).some(([k,v])=>k!=="mode" && v));
         if(!shared && !["residential","footway","steps","pedestrian","path","unclassified","tertiary"].includes(row.class))return 0;
         if(row.prohibited_transitions?.length || row.road_flags?.some(f=>f.values?.includes("is_indoor")))return 0;
@@ -63,7 +73,11 @@ window.areaDownload=(()=>{
                 return point(address.slice(0,3).filter(Boolean).join(" "),"Address",coords,address);
             }
             const title=row.names?.primary||"";
-            if(theme==="places/place")return point(title,(row.basic_category||"Place").replaceAll("_"," "),coords);
+            if(theme==="places/place"){
+                if(row.operating_status==="permanently_closed")return;
+                for(const fields of venueAddresses(row.addresses))point(title+" · "+fields[1]+" "+fields[0],"Address",coords,fields);
+                return point(title,(row.basic_category||"Place").replaceAll("_"," "),coords);
+            }
             if(row.subtype!=="road" || row.geometry.type!=="LineString" || coords.length<2)return;
             pack.roads.push([row.class||"road",title,coords.map(xy)]);
             point(title,["path","footway","cycleway"].includes(row.class)?"Path":"Road",coords[Math.floor(coords.length/2)]);
@@ -159,5 +173,5 @@ window.areaDownload=(()=>{
         check();
         return area.finish();
     }
-    return {download,create,release};
+    return {download,create,release,venueAddresses};
 })();

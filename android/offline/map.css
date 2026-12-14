@@ -41,7 +41,7 @@
 #field.searching .item span {overflow-wrap:anywhere}
 #field .area .icon {color:var(--ink);background:#dff3ec;padding:9px;border-radius:14px}
 #field .area small {color:#126457}
-#field.overview .chips button:not([data-act="data"]) {display:none}
+
 #field.overview canvas {background:#addbe7}
 #field.locating canvas,#field.locating .rail,#field.locating .chips,#field.locating .credit {visibility:hidden}
 #field.locating {background:radial-gradient(circle at 50% 42%,#1967dc 0 8px,#fff 9px 11px,#b7d9e9 12px 35px,#dbece8 36px 70px,#eef5f2 71px)}
@@ -50,9 +50,9 @@
 #field #installed .icon {color:var(--ink)}
 #field .eyebrow {margin-top:14px}
 #field .area-refresh {display:none}
-#field.nearby .area-refresh {display:flex;position:absolute;top:calc(env(safe-area-inset-top) + 80px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#124e4a;color:white;box-shadow:var(--shade);padding:0 16px;font-size:14px}
+#field.nearby.changed .area-refresh {display:flex;position:absolute;top:calc(env(safe-area-inset-top) + 80px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#124e4a;color:white;box-shadow:var(--shade);padding:0 16px;font-size:14px}
 #field.nearby .chips,#field.nearby nav {display:none}
-#field.nearby .content {max-height:40dvh}
+#field.nearby .content {height:32dvh;max-height:40dvh}
 #field .radii {display:flex;gap:6px;overflow-x:auto;padding:6px 0;scrollbar-width:none}
 #field .radii button {flex:1 0 auto;font-size:13px;min-height:39px;padding:0 11px;background:#edf4f1}
 #field .radii [aria-pressed="true"] {color:white;background:var(--ink)}
@@ -79,3 +79,10 @@
 #field.planning p {font-size:13px;margin:6px 0}
 #field .tile-state {position:absolute;right:12px;bottom:calc(100% + 32px);border-radius:12px;padding:3px 9px;color:#124e4a;background:#ffffffed;font-size:12px;pointer-events:none}
 #field.searching .tile-state,#field.locating .ruler {display:none}
+#field.downloads .content {max-height:73dvh;padding:18px}
+#field.downloads .chips,#field.downloads .rail {display:none}
+#field.downloads summary {padding:15px 4px;font-weight:600;cursor:pointer;border-top:1px solid #e1e9e7}
+#field #region-query {display:block;width:100%;border-radius:24px;background:#edf4f1;padding:0 16px;margin:12px 0}
+#field #region-options:not(:empty) {max-height:34dvh;overflow:auto;border-bottom:1px solid #bccbc7}
+#field #suggested .item {background:#e1f4ee;border-radius:16px;padding:12px;margin:8px 0}
+#field #installed:not(:empty)::before {content:"On this device";display:block;font-weight:600;color:var(--ink);margin-top:14px}

@@ -1,0 +1,45 @@
+# Local first, then stream
+
+[Choose a stop](../hemp/story/ChooseStop.xml) · [Checks](../hemp/scenario/ChooseStop.xml) · [Offline guidance](voice.md)
+
+Show usable local results immediately. Read installed data and the browsing cache before requesting missing data.
+Keep search text, microphone audio, history and saved pins on the phone. Tile requests disclose the general map area.
+Use the streaming switch for automatic map requests. Leave explicit server search and sharing under the traveler's control.
+
+| Task | Local source | Network fallback |
+| --- | --- | --- |
+| Browse | Installed map, overview and cached tiles | Load missing visible land and road tiles. Cache successful reads. |
+| Search this area | Visible places, addresses and paths in installed sections and cached tiles | Fetch missing visible Overture tiles. Filter on the phone. |
+| Find a destination | Search installed maps and saved locations first | Try visible tiles on submission. Keep wider server search explicit. |
+| Walk | Use the installed walking graph and local voice | Offer a route area download when coverage ends. Never infer connectivity from display tiles. |
+| Voice input | Embedded English recognizer | Keep typing available. Never upload sound. |
+| People | Show last available information with its age | Refresh authorized connections when online. Never claim delivery without confirmation. |
+| Offline trip | Reuse completed sections | Download the selected section explicitly. Keep installed sections separate from the browsing cache. |
+
+## Acceptance
+
+- Search the map rectangle between the search field and the results panel, including its corners.
+- Pan or zoom and repeat. Discard responses from superseded queries and views.
+- Search for a named gym, a cafe, an exact address and a trail crossing the rectangle.
+- Deduplicate results before ranking. Show coverage limits and keep partial results on network errors.
+- Reopen a cached view offline. Disable streaming and check that a search sends no network requests.
+- Limit work for very wide views. Ask the traveler to zoom in when the visible data exceeds the limit.
+
+## Regional downloads
+
+Use the [catalog](../android/offline/catalog-notices.txt) to select a country or subdivision.
+Saved sections retain base and road tiles through their highest available zoom, plus address and place tiles at zoom 14.
+The app saves progress after each batch and shares overlapping tiles between downloads.
+The bounding rectangles include some neighboring territory. Storage and transfer time depend on local density.
+The map browser can read saved sections with streaming off. A missing search tile returns partial coverage.
+Address searches check the city index and nearby venue records before checking the address layer.
+This is a bounded search around a recognized city or map center. It cannot resolve every locality or language.
+
+## Walking access
+
+[Google's navigation point documentation](https://developers.google.com/maps/documentation/geocoding/geocoding-v4-migrate) distinguishes entrances and mode-specific approach points.
+[OpenStreetMap parking aisles](https://wiki.openstreetmap.org/wiki/Tag%3Aservice%3Dparking_aisle) may have access restrictions.
+Display tiles do not prove a walking connection. Only use a service road with explicit foot access in new walking downloads.
+Check both endpoint gaps. Above 15 m, mark the route incomplete and disable turn guidance.
+This threshold is a conservative product choice. A shorter gap does not prove that a crossing or entrance is safe.
+Use the same check when rerouting. Never fabricate a connection across a parking area or a barrier.

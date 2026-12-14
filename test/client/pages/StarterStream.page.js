@@ -71,3 +71,57 @@ test("Keep generalized street segments, draw rivers as lines and preserve lake i
         assert.equal(shapes.find(s=>s.kind==="water").holes.length,1);
     }finally{vectorMaps.decode=original;}
 });
+
+test("Browse worldwide offline regions and choose one state or both halves",async()=>{
+    const field=document.getElementById("field"),get=s=>field.querySelector(s);
+    function waitFor(check){
+        if(check())return Promise.resolve();
+        return new Promise(resolve=>{
+            const watcher=new MutationObserver(()=>{if(check()){watcher.disconnect();resolve();}});
+            watcher.observe(field,{childList:true,subtree:true});
+        });
+    }
+    get('[data-act="data"]').click();
+    const query=get("#region-query");
+    query.value="Utah";await query.oninput();
+    const row=get("#region-options button");
+    assert.ok(row.textContent.includes("United States"));
+    row.click();
+    await waitFor(()=>get("#region-list"));
+    assert.ok(get("#region-list").textContent.includes("North"));
+    assert.ok(get("#region-list").textContent.includes("South"));
+    Array.from(get("#region-list").children).find(el=>el.textContent.includes("Download all of Utah")).click();
+    assert.ok(get("#section-actions"));
+    const catalog=await (await fetch("/shell/start/catalog.json")).json();
+    assert.ok(catalog.children.length>200);
+});
+test("Keep downloaded tiles after clearing browsing cache, resume and remove explicitly",async()=>{
+    const pm=vectorMaps.PMTiles, decode=vectorMaps.decode;
+    let count=0;
+    const section={id:"sample",name:"Sample",bounds:[11.2501,43.77,11.25011,43.77001]};
+    const control=new AbortController();
+    try{
+        vectorMaps.PMTiles=class {async getZxy(){count++;return {data:new Uint8Array([1,2,3]).buffer};}};
+        vectorMaps.decode=()=>({});
+        const read=()=>{throw Error("External request");};
+        await streetStream.install(section,read,()=>control.abort(),control.signal);
+        const paused=(await streetStream.sections()).find(s=>s.id===section.id);
+        assert.ok(paused.done>0 && paused.done<paused.total);
+        const saved=await streetStream.install(section,read,()=>{},new AbortController().signal);
+        assert.equal(saved.done,saved.total);
+        assert.equal(count,saved.total);
+        const map=streetStream.create(read,()=>{});
+        await map.clear();
+        const state=await map.search(section.bounds,"places",()=>[0,0],[0,0,1,1],false,()=>true,()=>{});
+        assert.equal(state,"");
+        await streetStream.removeSection(section.id);
+        assert.ok(!(await streetStream.sections()).some(s=>s.id===section.id));
+    }finally{vectorMaps.PMTiles=pm;vectorMaps.decode=decode;}
+});
+test("Find a complete venue address and do not substitute a different ZIP or street number",()=>{
+    const fields=areaDownload.venueAddresses([{freeform:"123 E 400 N",locality:"Lake City",region:"US-UT",country:"US",postcode:"84000"}]);
+    const index=localMap.index({places:[["Concert Hall","Address",1,1,fields[0]]]},true);
+    assert.equal(index.search("123 East 400 North, Lake City, UT 84000",[1,1]).length,1);
+    assert.equal(index.search("123 E 400 N Lake City UT 84001",[1,1]).length,0);
+    assert.equal(index.search("124 E 400 N Lake City UT 84000",[1,1]).length,0);
+});

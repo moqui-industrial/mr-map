@@ -7,6 +7,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.webkit.WebView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -17,6 +18,8 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.k2fsa.sherpa.onnx.*
 import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
@@ -40,9 +43,56 @@ internal class ShellExtension(private val activity: MainActivity) : DefaultLifec
         else worker.execute { recognize(request) }
     }
 
+    // Only the synthesis thread owns the model. Its replies use the same WAV format as the device speech API.
+    private val directions = Executors.newSingleThreadExecutor()
+    private var synthesizer: OfflineTts? = null
+    private var speaking = false
+
+    private fun synthesize(text: String): String {
+        val engine = synthesizer ?: OfflineTts(activity.assets, OfflineTtsConfig(
+            model = OfflineTtsModelConfig(vits = OfflineTtsVitsModelConfig(
+                model = "directions/en_US-ljspeech-medium.onnx",
+                tokens = "directions/tokens.txt",
+                lexicon = "directions/lexicon.txt"
+            ), numThreads = 2)
+        )).also { synthesizer = it }
+        val audio = engine.generate(text, 0, 1f)
+        val rate = audio.sampleRate
+        require(rate in 8000..48000 && audio.samples.size in 1..(rate * 25))
+        val size = audio.samples.size * 2
+        val wav = ByteBuffer.allocate(size + 44).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
+        wav.putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+        wav.put("data".toByteArray()).putInt(size)
+        for (sample in audio.samples) wav.putShort((sample.coerceIn(-1f, 1f) * 32767).toInt().toShort())
+        return Base64.encodeToString(wav.array(), Base64.NO_WRAP)
+    }
+
     fun attach(view: WebView) {
         activity.lifecycle.addObserver(this)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.addWebMessageListener(view, "localDirections", setOf("http://moqui-shell.localhost")) {
+            _, message, _, top, reply ->
+            if (!top) return@addWebMessageListener
+            val parts = message.data?.split(':', limit = 2) ?: return@addWebMessageListener
+            val id = parts.first().toIntOrNull() ?: return@addWebMessageListener
+            val text = parts.getOrNull(1) ?: return@addWebMessageListener
+            if (speaking || text.isBlank() || text.length > 320 ||
+                !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                reply.postMessage("$id:")
+                return@addWebMessageListener
+            }
+            speaking = true
+            directions.execute {
+                val wav = try { synthesize(text) }
+                    catch (_: Exception) { "" }
+                    catch (_: LinkageError) { "" }
+                main.post {
+                    speaking = false
+                    if (!activity.isDestroyed) reply.postMessage("$id:$wav")
+                }
+            }
+        }
         WebViewCompat.addWebMessageListener(view, "localVoice", setOf("http://moqui-shell.localhost")) {
             _, message, _, top, reply ->
             if (!top) return@addWebMessageListener
@@ -50,7 +100,6 @@ internal class ShellExtension(private val activity: MainActivity) : DefaultLifec
             val id = parts.getOrNull(1)?.toIntOrNull() ?: return@addWebMessageListener
             when (parts.first()) {
                 "cancel" -> if (current?.id == id) current = null
-                "finish" -> if (current?.id == id) current?.recording = false
                 "start" -> {
                     val request = Request(id, reply)
                     if (asking || current != null || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -68,7 +117,11 @@ internal class ShellExtension(private val activity: MainActivity) : DefaultLifec
     override fun onStop(owner: LifecycleOwner) {
         current?.let { complete(it, "cancelled") }
     }
-    override fun onDestroy(owner: LifecycleOwner) { worker.shutdown() }
+    override fun onDestroy(owner: LifecycleOwner) {
+        worker.shutdown()
+        directions.execute { synthesizer?.release() }
+        directions.shutdown()
+    }
 
     private fun complete(request: Request, state: String, text: String = "") {
         if (current !== request) return

@@ -18,9 +18,9 @@ window.streetStream=(()=>{
     }
     function save(key,bytes){
         return store("readwrite",table=>{
-            const count=table.get("size");
+            const previous=table.get(key),count=table.get("size");
             count.onsuccess=()=>{
-                let total=(count.result||0)+bytes.byteLength;
+                let total=(count.result||0)+bytes.byteLength-(previous.result?.bytes?.byteLength||0);
                 table.put({age:Date.now(),bytes},key);
                 if(total<=maxBytes){table.put(total,"size");return;}
                 const oldest=table.index("age").openCursor();
@@ -92,13 +92,144 @@ window.streetStream=(()=>{
         }
         return shapes;
     }
+    function searchTiles([west,south,east,north],theme){
+        const n=16384, left=Math.max(0,Math.floor((west+180)*n/360)),right=Math.min(n-1,Math.floor((east+180)*n/360));
+        const top=Math.max(0,Math.floor(tileY(north,n))),bottom=Math.min(n-1,Math.floor(tileY(south,n)));
+        if((right-left+1)*(bottom-top+1)>64)return null;
+        const tiles=[];
+        for(let x=left;x<=right;x++)for(let y=top;y<=bottom;y++)
+            tiles.push({x,y,n,key:[areaDownload.release,theme,14,x,y].join("/")});
+        return tiles.sort((a,b)=>Math.hypot(a.x-(left+right)/2,a.y-(top+bottom)/2)-Math.hypot(b.x-(left+right)/2,b.y-(top+bottom)/2));
+    }
+    function searchPoints(bytes,tile,theme,project,box){
+        const address=theme==="addresses",layer=vectorMaps.decode(bytes)[address?"address":"place"],places=[];
+        for(let i=0;i<(layer?.length||0);i++){
+            const f=layer.feature(i),p=f.properties,pt=f.loadGeometry()[0]?.[0];
+            if(!pt || f.type!==1 || p.operating_status==="permanently_closed")continue;
+            const [x,y]=project(lat(tile.y+pt.y/f.extent,tile.n),lon(tile.x+pt.x/f.extent,tile.n));
+            if(x<box[0]||y<box[1]||x>box[2]||y>box[3])continue;
+            if(address && p.street && p.number){
+                let levels=[];
+                try{levels=JSON.parse(p.address_levels||"[]")||[];}catch(_){}
+                const fields=[p.street,p.number,p.unit,p.postal_city||(levels.length>1?levels.at(-1)?.value:""),
+                    levels[0]?.value,p.postcode,p.country].map(v=>String(v||""));
+                places.push([fields.slice(0,3).filter(Boolean).join(" "),"Address",x,y,fields]);
+            }else if(!address && p["@name"]){
+                places.push([p["@name"],(p.basic_category||"Place").replaceAll("_"," "),x,y]);
+                for(const fields of areaDownload.venueAddresses(p.addresses))
+                    places.push([p["@name"]+" · "+fields[1]+" "+fields[0],"Address",x,y,fields]);
+            }
+        }
+        return places;
+    }
+    // Permanent regional tiles are independent of the bounded browsing cache.
+    let offlineDB;
+    function offline(table,mode,operation){
+        offlineDB??=new Promise((resolve,reject)=>{
+            const req=indexedDB.open("map.sections",1);
+            req.onupgradeneeded=()=>{
+                req.result.createObjectStore("sections");
+                req.result.createObjectStore("tiles");
+            };
+            req.onerror=()=>reject(req.error);
+            req.onsuccess=()=>resolve(req.result);
+        });
+        return offlineDB.then(db=>new Promise((resolve,reject)=>{
+            const tx=db.transaction(table,mode),request=operation(tx.objectStore(table));
+            tx.oncomplete=()=>resolve(request?.result);
+            tx.onabort=()=>reject(tx.error);
+        }));
+    }
+    const sections=()=>offline("sections","readonly",s=>s.getAll());
+    const permanent=key=>offline("tiles","readonly",s=>s.get(key));
+    async function stored(key){
+        const local=await permanent(key);
+        if(!local)return store("readonly",t=>t.get(key));
+        if(!local.compressed)return local;
+        const bytes=await new Response(new Blob([local.bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+        return {bytes};
+    }
+    function ranges([west,south,east,north]){
+        const out=[];
+        for(const theme of ["base","transportation","places","addresses"]){
+            const max=theme==="base"?13:14;
+            for(let z=theme==="base"?0:theme==="transportation"?4:14;z<=max;z++){
+                const n=2**z, x=v=>Math.max(0,Math.min(n-1,Math.floor((v+180)*n/360)));
+                const l=x(west),r=x(east),t=Math.max(0,Math.floor(tileY(north,n))),b=Math.min(n-1,Math.floor(tileY(south,n)));
+                out.push({theme,z,l,t,width:r-l+1,count:(r-l+1)*(b-t+1)});
+            }
+        }
+        return out;
+    }
+    function tileAt(ranges,offset){
+        for(const {theme,z,l,t,width,count} of ranges){
+            if(offset>=count){offset-=count;continue;}
+            const x=l+offset%width,y=t+Math.floor(offset/width);
+            return {theme,x,y,z,key:[areaDownload.release,theme,z,x,y].join("/")};
+        }
+    }
+    async function install(section,read,progress,signal){
+        const bins=ranges(section.bounds),id=section.id;
+        const previous=await offline("sections","readonly",s=>s.get(id));
+        const state=previous?.release===areaDownload.release?previous:
+            {...section,release:areaDownload.release,done:0,total:bins.reduce((sum,b)=>sum+b.count,0),bytes:0};
+        const sources={};
+        await offline("sections","readwrite",s=>s.put(state,id));
+        while(state.done<state.total){
+            if(signal.aborted)return;
+            const batch=Array.from({length:Math.min(8,state.total-state.done)},(_,i)=>tileAt(bins,state.done+i));
+            const writes=await Promise.allSettled(batch.map(async tile=>{
+                const {key,theme,z,x,y}=tile;
+                const kept=await permanent(key);
+                if(kept?.owners.includes(id))return kept.bytes.byteLength;
+                let item=kept;
+                if(!item){
+                    let bytes=(await store("readonly",s=>s.get(key)))?.bytes;
+                    if(!bytes){
+                        const pm=sources[theme]??=archive(theme,read);
+                        bytes=(await pm.getZxy(z,x,y))?.data||new ArrayBuffer(0);
+                    }
+                    if(bytes.byteLength>8388608)throw Error("Tile too large");
+                    const compressed=bytes.byteLength>2048 && !!window.CompressionStream && !!window.DecompressionStream;
+                    if(compressed)bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+                    item={bytes,compressed,owners:[]};
+                }
+                item.owners.push(id);
+                await offline("tiles","readwrite",s=>s.put(item,key));
+                return item.bytes.byteLength;
+            }));
+            const failure=writes.find(w=>w.status==="rejected");
+            if(failure)throw failure.reason;
+            for(const w of writes)state.bytes+=w.value;
+            state.done+=batch.length;
+            await offline("sections","readwrite",s=>s.put(state,id));
+            progress(state);
+        }
+        return state;
+    }
+    async function removeSection(id){
+        await offline("tiles","readwrite",table=>{
+            const request=table.openCursor();
+            request.onsuccess=()=>{
+                const cursor=request.result;
+                if(!cursor)return;
+                const item=cursor.value;
+                if(item.owners.includes(id)){
+                    item.owners=item.owners.filter(owner=>owner!==id);
+                    if(item.owners.length)cursor.update(item);else cursor.delete();
+                }
+                cursor.continue();
+            };
+        });
+        await offline("sections","readwrite",s=>s.delete(id));
+    }
     function create(read,redraw){
         const archives={},ready=new Map(),loading=new Set(),failed=new Map();
         let current=[],timer,active=0,network=false,generation=0,storageFull=false;
         async function load(tile){
             const {theme,key,x,y,z}=tile,token=generation;
             let bytes;
-            try{bytes=(await store("readonly",t=>t.get(key)))?.bytes;}catch(_){}
+            try{bytes=(await stored(key))?.bytes;}catch(_){}
             if(!bytes){
                 if(!network || !read || !current.some(t=>t.key===key))return;
                 const pm=archives[theme]??=archive(theme,read);
@@ -127,7 +258,7 @@ window.streetStream=(()=>{
                 }).finally(()=>{active--;loading.delete(key);pump();});
             }
         }
-        function draw(ctx,bounds,w,screen,enabled){
+        function draw(ctx,bounds,w,screen,enabled,roadCoverage){
             if(enabled!==network){failed.clear();network=enabled;}
             current=visible(bounds,w);
             clearTimeout(timer);timer=setTimeout(pump,180);
@@ -137,14 +268,19 @@ window.streetStream=(()=>{
                 if(!shapes || theme!==tile.theme)continue;
                 const [u,v]=screen(lat(tile.y,tile.n),lon(tile.x,tile.n));
                 const [r,b]=screen(lat(tile.y+1,tile.n),lon(tile.x+1,tile.n));
+                // A cached empty tile must not hide an installed street. Tile interiors do not overlap.
+                if(theme==="transportation" && roadCoverage && shapes.some(s=>s.kind==="road" || s.kind==="main"))
+                    roadCoverage.push([u,v,r,b]);
                 ctx.save();ctx.beginPath();ctx.rect(u,v,r-u,b-v);ctx.clip();
+                ctx.lineCap=ctx.lineJoin="round";
                 for(const {kind,points,label,holes} of shapes){
                     ctx.beginPath();
                     for(const p of points)ctx.lineTo(...screen(...p));
                     if(kind==="river"){
                         ctx.strokeStyle="#82cce4";ctx.lineWidth=1.4;ctx.stroke();
                     }else if(kind==="road"||kind==="main"){
-                        ctx.strokeStyle=kind==="main"?"#e1be86":tile.z<12?"#d3bd96":"#fff";ctx.lineWidth=kind==="main"?2.6:tile.z<12?1.2:1.6;ctx.stroke();
+                        ctx.strokeStyle=kind==="main"?"#e1be86":tile.z<12?"#d3bd96":"#fff";
+                        ctx.lineWidth=kind==="main"?2.6:tile.z<12?1.2:1.6;ctx.stroke();
                         if(label && kind==="main" && !seen.has(label) && labels.length<12){
                             const [x,y]=screen(...points[points.length>>1]);
                             if(x>30 && x<w-30 && y>130 && y<ctx.canvas.clientHeight-140 &&
@@ -170,6 +306,44 @@ window.streetStream=(()=>{
             ctx.restore();
             return labels.map(([x,y,name])=>[x-name.length*3.2,x+name.length*3.2,y]);
         }
+        // Search uses the same disk budget as browsing. Do not send the search string.
+        async function search(bounds,theme,project,box,online,valid,accept){
+            const token=generation,tiles=searchTiles(bounds,theme),missing=[];
+            if(!tiles)return "Zoom in to search this area";
+            const live=()=>token===generation && valid();
+            function decode(tile,bytes){
+                if(bytes.byteLength && live())accept(searchPoints(bytes,tile,theme,project,box));
+            }
+            for(const tile of tiles){
+                if(!live())return;
+                try{
+                    const cached=await stored(tile.key);
+                    if(cached){decode(tile,cached.bytes);continue;}
+                }catch(_){}
+                missing.push(tile);
+            }
+            if(!missing.length)return "";
+            if(!online || !read)return "Partial offline coverage";
+            const pm=archives[theme]??=archive(theme,read);
+            let incomplete=false;
+            async function worker(){
+                while(live() && missing.length){
+                    const tile=missing.shift();
+                    try{
+                        const result=await pm.getZxy(14,tile.x,tile.y);
+                        if(!live())return;
+                        const bytes=result?.data||new ArrayBuffer(0);
+                        if(bytes.byteLength>8388608)throw Error("Large search tile");
+                        decode(tile,bytes);
+                        try{await save(tile.key,bytes);}catch(_){storageFull=true;}
+                    }catch(_){incomplete=true;}
+                }
+            }
+            await Promise.all([worker(),worker(),worker()]);
+            if(incomplete){delete archives[theme];return "Partial coverage · Retry when online";}
+            return "";
+        }
+        window.addEventListener("online",()=>{failed.clear();redraw();});
         function status(){
             if(storageFull)return "Storage full · View only";
             const count=current.filter(t=>ready.has(t.key)).length;
@@ -182,7 +356,7 @@ window.streetStream=(()=>{
             stop();generation++;ready.clear();failed.clear();storageFull=false;
             await store("readwrite",table=>table.clear());
         }
-        return {draw,stop,ready,status,clear};
+        return {draw,stop,ready,status,clear,search};
     }
-    return {create,visible,archive,parse};
+    return {create,visible,archive,parse,searchTiles,searchPoints,sections,install,removeSection,ranges};
 })();

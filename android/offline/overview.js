@@ -68,5 +68,14 @@ window.locationOverview = (() => {
             .sort((a,b)=>Number(localMap.fold(b[2])===query)-Number(localMap.fold(a[2])===query)).slice(0,12)
             .map(([lon,lat,city,state,code])=>({name:[city,state===city?null:state,code].filter(Boolean).join(", "),lat,lon}));
     }
-    return {load,draw,cities};
+    function addressCity(text){
+        const q=" "+localMap.fold(text).replace(/ +[0-9]{5}( [0-9]{4})?$/,"");
+        const matches=(cityIndex||[]).filter(({city:[,,name,state,country]})=>
+            [name+" "+state,name+" "+state+" "+country].some(label=>q.endsWith(" "+localMap.fold(label))));
+        matches.sort((a,b)=>b.city[2].length-a.city[2].length);
+        if(!matches.length || matches[1]?.key===matches[0].key)return null;
+        const [lon,lat]=matches[0].city;
+        return {lat,lon};
+    }
+    return {load,draw,cities,addressCity};
 })();

@@ -12,12 +12,13 @@ Review the [model and runtime notices](../android/voice/licenses/Notice.txt).
 Check the transcript before selecting a destination. Voice search cannot share a location or start navigation.
 
 
-## Use the optional model for spoken directions
+## Spoken walking directions
 
-Open **Maps → Offline voice** in the Android app.
-Download **Qwen3 TTS 0.6B CustomVoice** once. Select Wi-Fi only if needed.
-Allow about 2.5 GB for the model files. Wait for the download to finish before disconnecting.
-The map download and voice model are separate. All areas share one installed model.
+Android includes [Bryce Beattie’s public-domain LJSpeech medium voice](https://brycebeattie.com/files/tts/).
+The APK uses the [sherpa-onnx quantized Piper model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models).
+The build converts [CMUdict](https://github.com/cmusphinx/cmudict/tree/74790861f652b15e4ac49015a90074ad62a27690) pronunciations to IPA and checks each asset.
+These files add about 24 MiB. No microphone access or account is required to hear a turn.
+Names outside the English dictionary may sound incomplete. Check the street label on the map.
 
 Select a route. Open **Steps** and tap an instruction to preview its street name and distance.
 Select **Start voice** and keep the map visible. Allow precise location while using the app.
@@ -30,7 +31,7 @@ defines the device model store and the Android speech bridge.
 The [model catalog](https://github.com/moqui/mr-moqui/blob/1159ef9cc7d89d488f2a2e78ef6521bf9cf04d36/runtime/components/base/framework/ml/catalog.json)
 pins [Qwen3 TTS 0.6B CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5)
 and lists Apache 2.0 for code and weights. The catalog selects Ryan by default.
-The phone uses the first fully installed TTS model in catalog order. Android runs the model on the CPU in the foreground.
+Clients without the bundled voice use the first fully installed TTS model in catalog order. Android runs the model on the CPU in the foreground.
 The framework checks model file hashes. Only the user starts the download.
 
 [Navigation](../android/offline/navigation.js) builds sentences from the maneuver, street name and distance.
@@ -46,8 +47,8 @@ Foreground guidance cannot guarantee announcements with the screen locked.
 
 ## Device checks
 
-1. Install the model once. Disconnect the phone. Preview two named turns and verify the spoken distances and names.
+1. Install the APK. Disconnect the phone before first launch. Preview two named turns and verify the spoken distances and names.
 2. Leave the phone offline. Change areas and verify the same model works without a new download.
 3. Mute during a preview, then reroute. Verify that no late recording from the old route plays.
-4. Remove the TTS model. Repeat the trip with the packaged cues.
+4. Simulate a failed synthesis request. Verify that packaged cues still play.
 5. Check GPS loss and a forced off-route change. Confirm that the next instruction belongs to the updated route.

@@ -77,20 +77,22 @@
         const places=points.filter(p=>!["address","road","street"].includes(p.category));
         // A long path can cross the search circle even when its stored label is outside.
         const paths=(data.roads||[]).filter(([kind,name])=>name && ["path","footway","cycleway"].includes(kind));
-        function nearby(text,origin,radius){
+        function nearby(text,origin,radius,box=null){
+            const visible=p=>!box || (p[0]>=box[0] && p[1]>=box[1] && p[0]<=box[2] && p[1]<=box[3]);
             const group=category(text);
             const words=fold(text).replace(/ near me$/,"").split(" ").filter(Boolean);
             if(!words.length || !Number.isFinite(radius) || radius<=0)return [];
             const hits=new Map(),trails=group?.title==="Trails";
             function include(p){
                 const gap=distance(origin,p.point);
-                if(gap>radius)return;
+                if(gap>radius || !visible(p.point))return;
                 // Keep one nearest point per named path. Separate entrances remain distinct.
                 const id=trails && !/^trail ?head$/.test(p.category)?p.key:p.key+"|"+p.point.join(",");
                 if(!hits.has(id)||gap<hits.get(id).gap)hits.set(id,{...p,gap});
             }
             for(const p of places){
-                if(group?!group.kind.test(p.category):p.category==="path" || !words.every(w=>p.key.includes(w)||p.category.includes(w)))continue;
+                if(group?!group.kind.test(p.category):p.category==="path" || !words.every(w=>p.key.includes(w)||p.category.includes(w)||
+                    (w==="gym" && /fitness|health club|gymnasium/.test(p.key+" "+p.category))))continue;
                 include(p);
             }
             if(trails)for(const [,name,line] of paths){
@@ -99,7 +101,16 @@
                     const a=line[i-1],b=line[i],dx=b[0]-a[0],dy=b[1]-a[1];
                     const squared=dx*dx+dy*dy;
                     if(!squared)continue;
-                    const t=Math.min(1,Math.max(0,((origin[0]-a[0])*dx+(origin[1]-a[1])*dy)/squared));
+                    // Clip the segment to the viewport before choosing the nearest point.
+                    let lo=0,hi=1;
+                    if(box)for(let axis=0;axis<2;axis++){
+                        const d=b[axis]-a[axis];
+                        if(!d){if(a[axis]<box[axis]||a[axis]>box[axis+2])hi=-1;continue;}
+                        const u=(box[axis]-a[axis])/d,v=(box[axis+2]-a[axis])/d;
+                        lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v));
+                    }
+                    if(hi<lo)continue;
+                    const t=Math.min(hi,Math.max(lo,((origin[0]-a[0])*dx+(origin[1]-a[1])*dy)/squared));
                     const point=[a[0]+t*dx,a[1]+t*dy];
                     if(inside(point))include({name,key,point,kind:"Path",category:"path"});
                 }
@@ -116,7 +127,7 @@
             if (direction & 1) add(a, b, name, shape);
             if (direction & 2) add(b, a, name, shape.slice().reverse());
         }
-        function search(query, center, spoken=false) {
+        function search(query, center, spoken=false, box=null) {
             const pair = /^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/.exec(query.trim());
             if (pair) {
                 const point = project(+pair[1], +pair[2]);
@@ -141,7 +152,7 @@
                 const rank=p.key===q?0:p.key.startsWith(q)?1:p.key.includes(q)?2:3;
                 return rank*40000+distance(center,p.point);
             }
-            let hits=points.filter(match);
+            let hits=points.filter(p=>(!box || (p.point[0]>=box[0] && p.point[1]>=box[1] && p.point[0]<=box[2] && p.point[1]<=box[3])) && match(p));
             // Accept one substituted letter in a spoken name only when another word matches.
             // Keep the transcript visible and require the traveler to select the result.
             if(spoken && !hits.length && !numbered && words.length>=2){
@@ -220,17 +231,40 @@
                     if(mask&2)link(y.id,x.id,name,part.slice().reverse());
                 }
             }
-            const best=new Float64Array(count).fill(Infinity),previous=[],queue=new Set([origin.id]);
-            best[origin.id]=0;
-            while(queue.size){
-                let a=-1;
-                for(const id of queue)if(a<0||best[id]<best[a])a=id;
+            // Dijkstra with a binary heap. Never join geometry across disconnected edges.
+            const best=new Float64Array(count).fill(Infinity),previous=[],queue=[];
+            function push(node,cost){
+                let i=queue.length;
+                while(i){
+                    const parent=(i-1)>>1;
+                    if(queue[parent].cost<=cost)break;
+                    queue[i]=queue[parent];i=parent;
+                }
+                queue[i]={node,cost};
+            }
+            function pop(){
+                const first=queue[0],last=queue.pop();
+                if(queue.length){
+                    let i=0;
+                    while(2*i+1<queue.length){
+                        let child=2*i+1;
+                        if(child+1<queue.length && queue[child+1].cost<queue[child].cost)child++;
+                        if(queue[child].cost>=last.cost)break;
+                        queue[i]=queue[child];i=child;
+                    }
+                    queue[i]=last;
+                }
+                return first;
+            }
+            best[origin.id]=0;push(origin.id,0);
+            while(queue.length){
+                const {node:a,cost}=pop();
+                if(best[a]!==cost)continue;
                 if(a===dest.id)break;
-                queue.delete(a);
                 for(const edge of graph[a]||[]){
                     const next=best[a]+edge.cost;
                     if(next>=best[edge.b])continue;
-                    previous[edge.b]={a,edge};best[edge.b]=next;queue.add(edge.b);
+                    previous[edge.b]={a,edge};best[edge.b]=next;push(edge.b,next);
                 }
             }
             let start=dest.id;
@@ -244,7 +278,7 @@
             path.reverse();
             const steps = window.walkGuide.maneuvers(path);
             return {line:path.flatMap(e=>e.shape), steps, metres:path.reduce((s,e)=>s+e.cost,0),
-                startGap:origin.gap, endGap:dest.gap};
+                startGap:origin.gap, endGap:dest.gap, incomplete:origin.gap>15 || dest.gap>15};
         }
         return {search, nearby, route, points};
     }

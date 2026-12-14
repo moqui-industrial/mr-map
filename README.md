@@ -1,21 +1,23 @@
 # MR Map
 
 MR Map combines place search, walking routes, saved pins and invite-only location sharing.
-The ARM64 preview bundles central Florence and small walking maps in Provo, Orem and Columbia.
-Search **Utah** or **Missouri** to open the included area. Search for a street address across offline maps.
-Use **Maps** to review the installed areas. Switching areas ends the current route.
+The ARM64 and x86-64 preview bundles central Florence and small walking maps in Provo, Orem and Columbia.
+Open **Maps** and search for a region. Select **United States → Utah → Download all of Utah**, or choose North or South.
+The [catalog](android/offline/catalog-notices.txt) contains 1,166 regions. These downloads include roads, places and addresses.
+Keep the app open during transfer. Pause and resume large downloads from Maps. Walking directions require a local walking section.
+Use **Maps** to review the installed areas. Large regions can use several GB. Switching areas ends the current route.
 All four samples include house numbers. Search **Orem Public Library** or **58 N State St, Orem, UT 84057**.
 New downloads keep postal fields when available. Older downloads need a new extract for full postal searches. Local search and routing use the selected section.
-Use **Maps → Download map** to search for a city or enter latitude and longitude.
+Use **Maps → City or coordinates** to search for a city or enter latitude and longitude.
 Select **Near me** to use the current position. Check the center and select **Download** on Wi-Fi.
-Use **Maps → Download map section** to select the map center. Choose a square with sides of 3, 6, 12 or 24 km.
+Use **Maps → Download walking section** to select the map center. Choose a square with sides of 3, 6, 12 or 24 km.
 Pan to position the square. Tap **Download** and keep the app open. Transfers can exceed 100 MB.
 Wait for **Available offline**. Dense sections above the 32 MB map limit require a smaller square.
 Pan or zoom outside a saved area to stream streets, water and parks. Recent tiles use a separate 64 MB cache.
-Use **Maps → Stream map** to disable network requests for browsing. **Clear browsing cache** keeps installed sections.
+Use **Maps → Map settings → Stream map** to disable network requests for browsing. **Clear browsing cache** keeps installed sections.
 The phone reads public Overture files directly. The file requests reveal the general area to the data hosts.
 Street names, addresses, places and walking routes depend on local coverage.
-Use **Maps → Import file** for additional [region files](plans/android-release.md).
+Use **Maps → Map settings → Import file** for additional [region files](plans/android-release.md).
 The connected app adds shared maps and circles. Live updates require a network connection.
 Emergency delivery, background tracking and driving navigation are unverified.
 See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
@@ -27,9 +29,9 @@ You can decline location and search manually. A location fix does not start shar
 ## Find nearby places
 
 Tap **Coffee**, **Restaurants** or **Trails**. Search **trailheads** for marked entrances. A path result shows its closest mapped point. For another business, type its name and tap **Search this area**.
-Choose **Near me** or pan the map and tap **Search this area**. Select 500 m, 1 km or 2 km.
+Choose **Near me** or pan and zoom. Tap **Search this area** to search the visible map.
 The [nearby search](plans/nearby.md) lists up to 24 places in the active offline map by straight-line distance.
-Tap a numbered pin or row for directions. Partial coverage means the circle extends past the map edge.
+Tap a numbered pin or row for directions. Missing tiles load when streaming is enabled. See [local-first search](plans/local-first.md).
 
 ## Walk offline
 
@@ -43,21 +45,21 @@ This simulation uses flat ground. It does not give driving directions or change 
 
 The app saves routed destinations on this device without automatic expiry. Other users of this installation can see them.
 Removing a map keeps its pins and history. Clearing app storage removes both.
-Typing searches locally. **Search online** sends the query to your signed-in server and its configured search provider.
-Offline guidance includes English clips. English voice search works offline with the bundled model. Tap the microphone, allow access and speak. Pause to search or tap again to cancel.
+Typing searches locally. **Search online** checks public map tiles. Only **Search server** sends the query to your signed-in server and its configured search provider.
+Use **Maps → Offline voice → Test directions** to hear a sample turn. English guidance includes a local voice and fallback clips. English voice search works offline with the bundled model. Tap the microphone, allow access and speak. Pause to search or tap again to cancel.
 Review the [source comparison and field checks](plans/reference-comparison.md) before relying on a trip.
 
 ## Build from source
 
 Use the framework revision from [the companion change](https://github.com/moqui/mr-moqui/pull/300).
-Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/cd9b3187e67d05612c98bad957d43b6036911715/crates/moqui-mobile/README.md).
+Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/71cc0bad3b36bf92fc0c9ae988eddaa40efa12b4/crates/moqui-mobile/README.md).
 Run these commands from a clean directory. When reviewing a pull request, check out its head in the component directory before building.
 
 ```bash
 git clone https://github.com/moqui/mr-moqui.git
 cd mr-moqui
 git fetch origin refs/pull/300/head
-git checkout cd9b3187e67d05612c98bad957d43b6036911715
+git checkout 71cc0bad3b36bf92fc0c9ae988eddaa40efa12b4
 git clone https://github.com/moqui/mr-mantle.git runtime/components/addon/mr-mantle
 git clone https://github.com/moqui/mr-map.git runtime/components/addon/mr-map
 ./moq build
@@ -78,7 +80,7 @@ For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_
 Run `runtime/components/addon/mr-map/android/build 0.1.14` from the framework root.
 Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview with US Census place centers.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
-See [offline voice](plans/voice.md) for the optional model and bundled fallback.
+See [offline voice](plans/voice.md) for embedded speech models and fallback cues.
 The [Parquet reader source](android/vendor/reader.js) and [rebuild script](android/vendor/rebuild) accompany the bundled library.
 Run `android/vendor/rebuild` with npm to regenerate it. The Android build uses the checked-in bundle.
 The phone [builds neighborhood maps](android/offline/download.js) locally. The [desktop compiler](android/regions/region.py) also supports custom regions.

@@ -88,7 +88,7 @@ along with this software (see the LICENSE.md file). If not, see
     </requirement>
     <requirement id="rnear">
         <text>I can find a restaurant, coffee shop, named business, trail or trailhead near my position or a selected area.
-            I can change the radius, compare distances and select a result for directions without a connection.</text>
+            I can search the visible map, compare distances and select a result offline. Stream missing map data when enabled.</text>
         <link type="requires" ref="story/ChooseStop#anear"/>
         <link type="requires" ref="story/ChooseStop#amove"/>
     </requirement>
