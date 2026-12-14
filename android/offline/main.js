@@ -28,6 +28,7 @@
     let overview=false,near=null,fixTime=0;
     let moved=false,atlasLoad,planning=false;
     let hike=null,hikeMode=false,dragging=null,waterPoints=[],contourIndex=null;
+    let recording=null,activeTrack=[],shownTrack=null,savedTracks=[],trackNotice=null;
     const waterPoint=kind=>/^(?:seasonal )?spring$|^hot spring$|^drinking water$|^waterfall$/i.test(kind||"");
     const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$/i.test(kind||"");
     let streaming=localStorage.getItem("map.stream")!=="off";
@@ -194,6 +195,13 @@
                 ctx.restore();
             }
         }
+        for(const [points,color] of [[shownTrack?.points,"#b3261e"],[recording?activeTrack:null,"#e8590c"]]){
+            if(!points || points.length<2)continue;
+            ctx.save();ctx.lineJoin=ctx.lineCap="round";
+            const line=points.map(p=>project(p[0],p[1]));
+            stroke(line,"white",7);stroke(line,color,3.5);
+            ctx.restore();
+        }
         if(hikeMode && hike){
             ctx.save();ctx.lineJoin=ctx.lineCap="round";
             if(hike.result?.line.length){stroke(hike.result.line,"white",9);stroke(hike.result.line,"#7b3fa0",5);}
@@ -303,6 +311,7 @@
         }else if(itinerary) {
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
                 itinerary.plan?"Planned hike · "+distanceLabel(from.point)+" to start":
+                itinerary.track?picked.name+" · Track · "+distanceLabel(from.point)+" to start":
                 itinerary.trail?picked.name+(itinerary.loop?" · Loop":" · Mapped section")+" · "+distanceLabel(from.point)+" to start":
                 itinerary.approach?"To mapped path · "+metres(itinerary.approach)+" from "+picked.name:
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
@@ -320,6 +329,123 @@
         else panel(regionName,"Available offline · "+metres(size[0])+" × "+metres(size[1]),
             button("gps","my_location","My location","primary")+button("data","map","Offline maps"));
         render();
+    }
+    // Private track recording. Points stay on this device until the track is deleted.
+    function trackUpdate(m){
+        if(m.type==="status")recording=m.recording?m:null;
+        if(m.type==="fix" && recording && !recording.paused){
+            activeTrack.push([m.lat,m.lon]);recording.points=(recording.points||0)+1;
+            if(tab==="track")trackPanel(false);else render();
+        }
+        if(m.type==="error")toast(m.message);
+    }
+    async function recoverTrack(){
+        try{
+            recording=await trackRecorder.status();
+            if(!recording.recording){recording=null;return;}
+            activeTrack=(await trackRecorder.active()).map(p=>[p[0],p[1]]);
+            if(recording.paused){
+                const text="A track recording is paused. Open Record to resume or finish it.";
+                if($(".notice"))toast(text);else trackNotice=text;
+            }
+            else if(!trackRecorder.native)trackRecorder.resume();
+            render();
+        }catch(_){recording=null;}
+    }
+    function trackLength(points){
+        return trackRecorder.metres(points.map(p=>[p[0],p[1],null,0,0,false]));
+    }
+    async function trackPanel(reload=true){
+        tab="track";
+        if(reload){
+            try{
+                const status=await trackRecorder.status();
+                recording=status.recording?status:null;
+                if(recording)activeTrack=(await trackRecorder.active()).map(p=>[p[0],p[1]]);
+                savedTracks=await trackRecorder.list();
+            }catch(_){toast("Device storage unavailable.");}
+        }
+        const on=recording && !recording.paused;
+        const subtitle=recording?(on?"Recording":"Paused")+" · "+activeTrack.length+" points · "+metres(trackLength(activeTrack)):
+            "Your track stays on this device";
+        const rows=savedTracks.map((t,i)=>'<button class="item" data-act="trk-'+i+'">'+icon("timeline")+'<span>'+
+            escape(t.name+" · "+new Date(Number(t.id)).toLocaleString())+'<small>'+metres(t.metres||0)+" · "+t.points+" points</small></span></button>").join("");
+        panel("Track recording",subtitle,
+            (recording?(on?button("trk-pause","pause","Pause"):button("trk-resume","play_arrow","Resume","primary"))+button("trk-finish","stop","Finish"):
+                button("trk-start","fiber_manual_record","Start recording","primary"))+
+            button("gpx-import","upload_file","Import GPX")+button("close","close","Close"),
+            "<p>"+(trackRecorder.native?"Recording goes on with the screen locked. ":"Keep the map open while recording. ")+
+            "Saved tracks never leave the device unless you export them.</p>"+(rows?'<div id="tracks">'+rows+"</div>":"")+
+            '<input id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>');
+        $("#gpx-file").onchange=e=>importGpx(e.target.files[0]);
+        render();
+    }
+    async function showTrack(i){
+        const t=savedTracks[i];
+        const track=t && await trackRecorder.read(t.id);
+        if(!track?.points?.length)return toast("Track unavailable.");
+        shownTrack={id:t.id,name:t.name,points:track.points};
+        const line=track.points.map(p=>project(p[0],p[1]));
+        fit(line);
+        const covered=line.filter(p=>inside(p)).length;
+        panel(t.name,metres(t.metres||0)+" · "+track.points.length+" points"+(covered<line.length?" · Partly outside this map":""),
+            button("trk-follow","navigation","Follow","primary")+button("gpx-export","download","Export GPX")+
+            button("trk-delete","delete","Delete")+button("trk-hide","close","Close"),
+            window.terrain?.ready()?routeClimb({line}):"");
+        if($("#profile"))terrain.drawProfile($("#profile"),hikePlan.metrics(line,p=>terrain.height(...degrees(p))).profile);
+    }
+    async function trackAction(key){
+        try{
+            if(key==="trk-start" || key==="trk-resume"){recording=await trackRecorder.record(true);return trackPanel();}
+            if(key==="trk-pause"){recording=await trackRecorder.record(false);return trackPanel();}
+            if(key==="trk-finish"){
+                if(!confirm("Finish this recording and save it on this device?"))return;
+                await trackRecorder.finish();recording=null;activeTrack=[];return trackPanel();
+            }
+            if(key.startsWith("trk-") && /^\d+$/.test(key.slice(4)))return showTrack(Number(key.slice(4)));
+            if(key==="trk-hide"){shownTrack=null;return trackPanel();}
+            if(key==="trk-delete"){
+                if(!shownTrack || !confirm("Delete this track from this device? It cannot be recovered."))return;
+                await trackRecorder.remove(shownTrack.id);shownTrack=null;toast("Track deleted.");return trackPanel();
+            }
+            if(key==="trk-follow" && shownTrack)return followTrack(shownTrack);
+        }catch(_){toast("Device storage unavailable.");}
+    }
+    async function exportGpx(track){
+        try{
+            const name=await trackRecorder.exportGpx(track.name,gpxFiles.serialize(track));
+            toast(name?"Saved "+name+(trackRecorder.native?" in Downloads":""):"Could not save the GPX file.");
+        }catch(_){toast("Could not save the GPX file.");}
+    }
+    async function importGpx(file){
+        try{
+            if(!file || file.size>40*1024*1024)throw Error("Choose a GPX file up to 40 MB.");
+            const {tracks,waypoints}=gpxFiles.parse(await file.text());
+            const ids=[];
+            for(const t of tracks)ids.push(await trackRecorder.save(t));
+            // Waypoints become device pins, as Saved does.
+            for(const w of waypoints.slice(0,500)){
+                const point=project(w.lat,w.lon);
+                if(!pins.some(p=>coord(p.point)===coord(point)))pins.unshift({name:w.name,kind:"Waypoint",point});
+            }
+            if(waypoints.length)localStorage.setItem(personalKey,JSON.stringify(pins));
+            toast("Imported "+tracks.length+" track"+(tracks.length===1?"":"s")+(waypoints.length?" and "+waypoints.length+" waypoints":""));
+            await trackPanel();
+            const index=savedTracks.findIndex(t=>t.id===ids[0]);
+            if(tracks.length===1 && index>=0)showTrack(index);
+        }catch(error){toast(String(error.message||"Could not read this GPX file.").slice(0,120));}
+    }
+    // Follow a recorded or imported track like a trail: warn when off it, never reroute away from it.
+    function followTrack(track){
+        const line=track.points.map(p=>project(p[0],p[1]));
+        if(line.length<2)return toast("This track has too few points.");
+        let total=0;
+        for(let i=1;i<line.length;i++)total+=distance(line[i-1],line[i]);
+        itinerary={line,metres:total,trail:true,track:true,startGap:0,endGap:0,
+            steps:[{point:line[0],name:track.name,metres:total,offset:0,cue:"start",label:"Start walking"}]};
+        from={name:"Track start",point:line[0]};
+        picked={name:track.name,kind:"Track",point:line.at(-1)};
+        fit(line);explore();
     }
     // Climb, descent, hiking time and profile of a route, when the open sections have elevation.
     function routeClimb(route){
@@ -463,7 +589,7 @@
         const subtitle=n<2?"Tap the map to add "+(n?"the next point":"the start"):
             gaps.length?"No walking connection to point "+(gaps[0]+1)+". Move it onto a mapped path.":hikeSummary(hike.stats);
         panel("Plan a hike",subtitle,
-            (n>1 && !gaps.length?button("hike-start","navigation","Use route","primary"):"")+
+            (n>1 && !gaps.length?button("hike-start","navigation","Use route","primary")+button("hike-export","download","Export GPX"):"")+
             (n?button("hike-undo","undo","Undo"):"")+(n>1?button("hike-reverse","swap_horiz","Reverse"):"")+
             (n?button("hike-clear","delete","Clear"):"")+button("hike-close","close","Close"),
             "<p>Tap the map to add a point. Drag a numbered point to move it. The plan stays on this device after a restart.</p>"+
@@ -477,6 +603,11 @@
         if(key==="hike-clear"){if(!confirm("Clear this planned hike?"))return;hike.points=[];}
         if(key==="hike-reverse")hike.points.reverse();
         if(key==="hike-close"){hikeMode=false;return explore();}
+        if(key==="hike-export"){
+            if(!hike.result?.line.length)return;
+            return exportGpx({name:"Planned hike",route:true,points:hike.result.line.map(p=>{
+                const [lat,lon]=degrees(p),h=window.terrain?.height(lat,lon);return [lat,lon,Number.isFinite(h)?h:null,null,0,false];})});
+        }
         if(key==="hike-start"){
             if(!hike.result?.line.length || hike.result.gaps.length)return;
             const line=hike.result.line;
@@ -1023,10 +1154,15 @@
         bridge.postMessage("start:"+id);
     }
     let watch=null,guideId=0,tracking=false,cueText="",muted=false;
+    // The same route for the background guidance service, in degrees.
+    function guideService(route){
+        trackRecorder.guide({line:route.line.map(p=>degrees(p)),metres:route.metres,
+            steps:route.steps.map(s=>({offset:s.offset,label:s.label,name:String(s.name||""),cue:s.cue}))});
+    }
     function stopGuide(){
         guideId++;
         if(watch!==null)navigator.geolocation.clearWatch(watch);
-        watch=null;tracking=false;cueText="";walkGuide.reset();
+        watch=null;if(tracking)trackRecorder.stopGuide();tracking=false;cueText="";walkGuide.reset();
     }
     async function startGuide(){
         if(!itinerary || itinerary.incomplete || (itinerary.approach && !itinerary.accepted))return;
@@ -1035,7 +1171,7 @@
         const id=guideId;
         try{await walkGuide.enable();}catch(_){return toast("Could not start offline voice. Use Steps.");}
         if(id!==guideId)return;
-        muted=false;tracking=true;
+        muted=false;tracking=true;guideService(itinerary);
         let track=walkGuide.tracker(itinerary),lastStatus="",waitingForStart=!!itinerary.trail;
         cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps);if(!waitingForStart)walkGuide.say("start",itinerary.steps[0]);
         watch=navigator.geolocation.watchPosition(pos=>{
@@ -1059,7 +1195,7 @@
                 const updated=!itinerary.trail && api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
                 if(updated && !updated.incomplete){
                     if(itinerary.approach)Object.assign(updated,{approach:itinerary.approach,accepted:true});
-                    itinerary=updated;track=walkGuide.tracker(updated);walkGuide.prepare(updated.steps);say("reroute",updated.steps[0]);cueText="Route updated";
+                    itinerary=updated;track=walkGuide.tracker(updated);guideService(updated);walkGuide.prepare(updated.steps);say("reroute",updated.steps[0]);cueText="Route updated";
                 }else{
                     if(lastStatus!=="lost")say("lost");
                     cueText=itinerary.trail?"Off trail · Check your position":"Off route · no connected path nearby";
@@ -1119,6 +1255,10 @@
         if(key.startsWith("pick"))return select(results[+key.slice(4)]);
         if(key.startsWith("find-"))return search(key.slice(5));
         if(key.startsWith("hike-"))return hikeAction(key);
+        if(key.startsWith("trk-"))return trackAction(key);
+        if(key==="gpx-import")return $("#gpx-file").click();
+        if(key==="gpx-export")return shownTrack?exportGpx(shownTrack):undefined;
+        if(key==="track")return trackPanel();
         if(key==="hike")return openHike();
         switch(key){
         case "stop-guide":stopGuide();return explore();
@@ -1748,7 +1888,7 @@
         field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div id="people-pins"></div><div class="top"><form>'+icon("search")+
             '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+
             issueMenu()+'</form>'+
-            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Water","water_drop","Water")+button("hike","route","Plan hike")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
+            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Water","water_drop","Water")+button("hike","route","Plan hike")+button("track","fiber_manual_record","Record")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
             '<section class="panel"><div class="ruler"></div><span class="tile-state" hidden></span><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><button type="button" class="sheet-grip" aria-label="Show list" aria-expanded="false"><span></span></button><div class="content"></div><nav>'+
@@ -1758,6 +1898,7 @@
         $("input").setAttribute("aria-label","Search places, addresses or maps");
         if(data.region)$(".credit").textContent="© OpenStreetMap contributors · Overture · Maps";
         field.onclick=e=>{const b=e.target.closest("[data-act]");if(b)action(b.dataset.act);};
+        if(trackNotice){const text=trackNotice;trackNotice=null;setTimeout(()=>toast(text));}
         $("form").onsubmit=e=>{e.preventDefault();stopVoice();$("input").blur();search($("input").value);};
         $("input").oninput=e=>{locationRequest++;stopVoice();if(e.target.value.trim().length>=2)search(e.target.value,false); else explore();};
         resultsSheet();gestures($("canvas"));explore();return true;
@@ -1781,7 +1922,13 @@
         else locate(true);
         people?.boot();
         connectTransfers();
-        document.addEventListener("visibilitychange",()=>{if(document.hidden){if(!recorder?.pending)stopVoice();if(tracking){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}});
+        // With the Android guidance service, guidance and recording go on with the map hidden or the screen locked.
+        document.addEventListener("visibilitychange",()=>{
+            trackRecorder.visible(!document.hidden);
+            if(document.hidden){if(!recorder?.pending)stopVoice();if(tracking && !trackRecorder.native){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}
+            else if(tracking)toast("Guidance continued in the background.");
+        });
+        trackRecorder.onUpdate(trackUpdate);recoverTrack();
         window.addEventListener("resize",render);
     }
     boot().catch(err=>{

@@ -42,7 +42,7 @@ Choose **Share my location**, select a person or circle, then choose duration an
 Review who can see you and when sharing ends. Confirm in the app and in Android.
 Use **Stop** in People to end a share. Live updates require a network connection.
 Selecting a shared position keeps directions on the same map. Shared positions stay out of destination history.
-Emergency delivery, background tracking and driving navigation are unverified.
+Emergency delivery and driving navigation are unverified.
 See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
 
 On launch, Android requests a fresh location while the app is in use. Allow precise location for walking.
@@ -61,8 +61,10 @@ Tap a numbered pin or row for directions. Missing tiles load when streaming is e
 1. Search for a destination or tap it on the map. Select **Directions**.
 2. Allow location access or search for a starting point. Check the distances between the pins and the mapped path.
 3. If the route stops short, check the marked path. Select **Use path endpoint** only to navigate to that point.
-4. Tap **Steps** to hear a preview. Choose **Start** with GPS permission and keep the map visible.
+4. Tap **Steps** to hear a preview. Choose **Start** with GPS permission. On Android, guidance goes on with the screen locked: off-route warnings use voice and vibration.
 5. Use **Saved → Destinations** to review or clear this map’s local history.
+6. Tap **Record** to record a private track. Pause, resume and finish it there. A recording survives an app restart; after a phone restart, resume it in **Record**.
+7. In **Record**, open a track to show it, **Follow** it with off-track warnings, **Export GPX** to Downloads, or **Delete** it. **Import GPX** adds tracks, routes and waypoints.
 
 Choose **3D preview** to watch an animated car follow the walking route. Pause, replay or switch to 2D.
 This simulation uses flat ground. It does not give driving directions or change GPS.

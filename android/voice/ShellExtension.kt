@@ -81,6 +81,7 @@ internal class ShellExtension(private val activity: MainActivity) : DefaultLifec
         activity.lifecycle.addObserver(this)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
         TransferControl.attach(view,activity)
+        GuideControl.attach(view,activity)
         WebViewCompat.addWebMessageListener(view, "localDirections", setOf("http://moqui-shell.localhost")) {
             _, message, _, top, reply ->
             if (!top) return@addWebMessageListener
@@ -129,6 +130,7 @@ internal class ShellExtension(private val activity: MainActivity) : DefaultLifec
     }
     override fun onDestroy(owner: LifecycleOwner) {
         TransferControl.listener=null
+        GuideControl.listener=null
         worker.shutdown()
         directions.execute { synthesizer?.release() }
         directions.shutdown()

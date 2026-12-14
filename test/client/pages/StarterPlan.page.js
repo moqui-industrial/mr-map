@@ -250,3 +250,101 @@ test("A planned hike over a section with elevation shows climb, descent and a pr
         await regionFiles.remove(id);
     }
 });
+
+test("GPX keeps track segments, routes, waypoints and escaped names through a round trip",()=>{
+    const points=[[0.001,0.001,1001.5,5,Date.UTC(2026,0,1,8),true],[0.002,0.001,1003,5,Date.UTC(2026,0,1,8,1),false],
+        [0.003,0.002,null,5,Date.UTC(2026,0,1,8,5),true],[0.004,0.002,1010,5,0,false]];
+    const text=gpxFiles.serialize({name:"Ridge & <loop>",points});
+    assert.ok(text.includes("Ridge &amp; &lt;loop&gt;"));
+    assert.equal((text.match(/<trkseg>/g)||[]).length,2);
+    const {tracks}=gpxFiles.parse(text);
+    assert.equal(tracks.length,1);
+    assert.equal(tracks[0].name,"Ridge & <loop>");
+    assert.deepEqual(tracks[0].points.map(p=>p[5]),[false,false,true,false]);
+    assert.equal(tracks[0].points[0][2],1001.5);
+    assert.equal(tracks[0].points[1][4],Date.UTC(2026,0,1,8,1));
+    const route=gpxFiles.parse(gpxFiles.serialize({name:"Plan",points:points.slice(0,2),route:true}));
+    assert.ok(route.tracks[0].route && route.tracks[0].points.length===2);
+    const other=gpxFiles.parse('<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/0"><wpt lat="0.002" lon="0.003"><name>Camp</name></wpt>'+
+        '<trk><trkseg><trkpt lat="0.001" lon="0.001"/><trkpt lat="91" lon="0"/><trkpt lat="0.002" lon="0.002"/></trkseg></trk></gpx>');
+    assert.deepEqual(other.waypoints,[{name:"Camp",lat:.002,lon:.003}]);
+    assert.equal(other.tracks[0].points.length,2);
+    for(const bad of ["<kml/>","not xml","<gpx></gpx>"])assert.throws(()=>gpxFiles.parse(bad));
+});
+
+test("Record a private track with pause and resume, follow it with off-track warnings, export and delete it",async()=>{
+    const fixes=[];let deliver=null;
+    const geo=navigator.geolocation;
+    Object.defineProperty(navigator,"geolocation",{configurable:true,value:{...geo,getCurrentPosition:geo.getCurrentPosition,
+        watchPosition(success){deliver=success;return 1;},clearWatch(){deliver=null;}}});
+    const fix=(x,y)=>{const [lat,lon]=degrees([x,y]);deliver?.({coords:{latitude:lat,longitude:lon,accuracy:5,altitude:1000},timestamp:Date.now()});fixes.push([x,y]);};
+    const id=await openSynthetic();
+    const ask=window.confirm;window.confirm=()=>true;
+    try{
+        click("track");
+        await new Promise(resolve=>{const look=()=>get('[data-act="trk-start"]')?resolve():setTimeout(look,20);look();});
+        click("trk-start");
+        await new Promise(resolve=>{const look=()=>get('[data-act="trk-pause"]')?resolve():setTimeout(look,20);look();});
+        for(const x of [100,150,200])fix(x,100);
+        click("trk-pause");
+        await new Promise(resolve=>{const look=()=>get('[data-act="trk-resume"]')?resolve():setTimeout(look,20);look();});
+        fix(250,100);
+        assert.equal(deliver,null,"Paused recording still listens to GPS");
+        click("trk-resume");
+        await new Promise(resolve=>{const look=()=>get('[data-act="trk-pause"]')?resolve():setTimeout(look,20);look();});
+        fix(300,100);fix(300,200);
+        const active=await trackRecorder.active();
+        assert.equal(active.length,5);
+        assert.deepEqual(active.map(p=>p[5]),[true,false,false,true,false]);
+        // A restart finds the unfinished recording.
+        assert.equal((await trackRecorder.status()).points,5);
+        click("trk-finish");
+        await new Promise(resolve=>{const look=()=>get('[data-act="trk-0"]')?resolve():setTimeout(look,20);look();});
+        const list=await trackRecorder.list();
+        assert.equal(list.length,1);
+        assert.ok(list[0].metres>190 && list[0].metres<210,String(list[0].metres));
+        click("trk-0");
+        await new Promise(resolve=>{const look=()=>get('[data-act="trk-follow"]')?resolve():setTimeout(look,20);look();});
+        const gpx=gpxFiles.serialize({name:"Track",points:(await trackRecorder.read(list[0].id)).points});
+        assert.equal((gpx.match(/<trkpt /g)||[]).length,5);
+        click("trk-follow");
+        assert.ok(get('[data-act="guide"]'),get(".panel").textContent);
+        assert.ok(get(".content").textContent.includes("Track"));
+        // The followed track is a trail: an off-track position warns and never reroutes.
+        const tracker=walkGuide.tracker({line:fixes.slice(0,3).concat(fixes.slice(4)).map(([x,y])=>[x,y]),metres:300,trail:true,steps:[]});
+        tracker([100,100],5);
+        for(let i=0;i<3;i++)var result=tracker([200,300],5);
+        assert.equal(result.status,"lost");
+        click("clear");
+        click("track");
+        await new Promise(resolve=>{const look=()=>get('[data-act="trk-0"]')?resolve():setTimeout(look,20);look();});
+        click("trk-0");
+        await new Promise(resolve=>{const look=()=>get('[data-act="trk-delete"]')?resolve():setTimeout(look,20);look();});
+        click("trk-delete");
+        await new Promise(resolve=>{const look=()=>!get('[data-act="trk-delete"]')?resolve():setTimeout(look,20);look();});
+        assert.equal((await trackRecorder.list()).length,0);
+        assert.equal(localStorage.getItem("map.track."+list[0].id),null);
+    }finally{
+        window.confirm=ask;
+        Object.defineProperty(navigator,"geolocation",{configurable:true,value:geo});
+        await regionFiles.remove(id);
+    }
+});
+
+test("Import a GPX track from a file and open it on the map",async()=>{
+    const id=await openSynthetic();
+    try{
+        click("track");
+        await new Promise(resolve=>{const look=()=>get("#gpx-file")?resolve():setTimeout(look,20);look();});
+        const [a,b]=[degrees([100,100]),degrees([300,100])];
+        const text='<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Shared loop</name><trkseg>'+
+            '<trkpt lat="'+a[0]+'" lon="'+a[1]+'"/><trkpt lat="'+b[0]+'" lon="'+b[1]+'"/></trkseg></trk></gpx>';
+        const input=get("#gpx-file"),files=new DataTransfer();
+        files.items.add(new File([text],"loop.gpx",{type:"application/gpx+xml"}));
+        input.files=files.files;input.dispatchEvent(new Event("change"));
+        await new Promise(resolve=>{const look=()=>get("h2")?.textContent==="Shared loop"?resolve():setTimeout(look,20);look();});
+        assert.ok(get(".content small").textContent.startsWith("200 m"),get(".content small").textContent);
+        for(const t of await trackRecorder.list())await trackRecorder.remove(t.id);
+        click("trk-hide");
+    }finally{await regionFiles.remove(id);}
+});
