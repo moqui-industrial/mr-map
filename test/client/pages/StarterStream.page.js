@@ -208,3 +208,22 @@ test("Keep city metadata on downloaded businesses and match imported venue addre
         assert.equal(index.search("corner books other city",[0,0]).length,0);
     }finally{vectorMaps.decode=decode;}
 });
+test("Offer a separate path endpoint without extending the route to the pin",()=>{
+    const graph=localMap.index({places:[],edges:[[0,1,3,"Footway",[[10,10],[450,10]]]]});
+    const trip=graph.pathApproach([20,10],[360,90]);
+    assert.equal(trip.approach,80);
+    assert.deepEqual(trip.line.at(-1),[360,10]);
+    assert.equal(graph.pathApproach([20,10],[360,300]),null);
+});
+test("Find places by partial names, alternate names, ordinals and spelling errors",()=>{
+    const site=[0,0,"Third Creek Hot Springs","XX","XX",["Willow Pools"]];
+    for(const text of ["third creek hot springs","3rd creek","creek third","thrd creek hot sprngs","willow pools","third cre"]){
+        assert.ok(Number.isFinite(localMap.springMatcher(text)(site)),text);
+    }
+    const map=localMap.index({edges:[],places:[["Harbor Books","Store",1,1],["Creek Trail","Path",5,5],["First Avenue 14","Address",1,5]]});
+    for(const [text,name] of [["boosk harbor","Harbor Books"],["harbr books","Harbor Books"],["creeek tral","Creek Trail"]]){
+        assert.equal(map.search(text,[0,0])[0]?.name,name);
+        assert.equal(map.nearby(text,[0,0],100)[0]?.name,name);
+    }
+    assert.equal(map.search("14 Frst Avenue",[0,0]).length,0);
+});

@@ -143,6 +143,7 @@
             if(itinerary.incomplete)ctx.setLineDash([8,6]);
             stroke(itinerary.line,"white",9);stroke(itinerary.line,itinerary.incomplete?"#805119":"#126bd5",5);
             ctx.restore();
+            if(itinerary.approach)marker(itinerary.line.at(-1),"#115848",9);
             if(itinerary.incomplete){marker(itinerary.line[0],"#805119");marker(itinerary.line.at(-1),"#805119");}
         }
         for(const p of pins) marker(p.point,"#e1942c",5);
@@ -178,7 +179,7 @@
     function fit(path){
         overview=true;
         const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]),lo=Math.min(...xs),hi=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
-        zoom=Math.max(.12,Math.min(3,(width-80)/Math.max(10,hi-lo),height*.34/Math.max(10,bottom-top)));
+        zoom=Math.max(.001,Math.min(3,(width-80)/Math.max(10,hi-lo),height*.34/Math.max(10,bottom-top)));
         center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
     }
     function panel(title,subtitle,actions="",body="",keepNearby=false){
@@ -203,12 +204,18 @@
         }else if(destination){
             panel("Choose a starting point","To "+destination.name+" · Search or tap the map",
                 button("route-gps","my_location","My location","primary")+button("cancel-start","close","Cancel"));
+        }else if(itinerary?.approach && !itinerary.accepted){
+            panel("Path ends "+metres(itinerary.approach)+" from "+picked.name,
+                "No mapped walk from the path to the pin.",
+                button("use-path","directions_walk","Use path endpoint","primary")+button("clear","close","Cancel"),
+                "<p>Guidance ends at the marked path. Check access before continuing.</p>");
         }else if(itinerary?.incomplete){
             panel("Walking route incomplete","No verified connection · "+metres(itinerary.startGap)+" from start · "+metres(itinerary.endGap)+" from destination",
                 button("preview-route","directions_walk","Preview mapped part")+button("clear","close","End route")+button("data","map","Maps"),
                 "<p>Choose a mapped pedestrian entrance. The missing stretch may cross a barrier or private property.</p>");
         }else if(itinerary) {
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
+                itinerary.approach?"To mapped path · "+metres(itinerary.approach)+" from "+picked.name:
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
                 (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute"):button("guide","navigation","Start","primary"))+
                 (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
@@ -221,14 +228,67 @@
             button("gps","my_location","My location","primary")+button("data","map","Offline maps"));
         render();
     }
-    function routeFrom(p){
-        locationRequest++;$(".notice").textContent="";
-        const route=api.route(p.point,destination.point);
-        if(!route){explore();return toast("No connected walk here. Choose another starting point.");}
+    let routeRequest;
+    async function routeFrom(p){
+        const request=++locationRequest;
+        const goal=destination;
+        const valid=()=>request===locationRequest && destination===goal;
+        $(".notice").textContent="";
+        if(inside(p.point) && inside(goal.point))return showWalk(p);
+        const start=degrees(p.point),end=degrees(goal.point);
+        const covers=([w,s,e,n])=>[start,end].every(([lat,lon])=>lat>=s && lat<=n && lon>=w && lon<=e);
+        panel("Finding a walking route",p.name+" → "+goal.name,button("cancel-start","close","Cancel"));
+        let ids=[];
+        try{ids=await regionFiles.list();}catch(_){}
+        async function use(id){
+            if(!valid() || !await openRegion(id,request))return false;
+            destination={...goal,point:project(...end)};
+            const origin={...p,point:project(...start)};
+            if(p.kind==="GPS"){gps=origin.point;fixTime=Date.now();}
+            showWalk(origin);
+            return true;
+        }
+        for(const area of [...ids.map(id=>({id,bounds:JSON.parse(id)})),...bundled]){
+            if(!valid())return;
+            if(covers(area.bounds))try{if(await use(area.id))return;}catch(_){}
+        }
+        if(!valid())return;
+        const lat=(start[0]+end[0])/2,lon=(start[1]+end[1])/2;
+        const extent=Math.max(Math.abs(start[0]-end[0])*111110,Math.abs(start[1]-end[1])*111320*Math.cos(lat*Math.PI/180));
+        const km=[3,6,12,24].find(k=>k*1000>=extent+1000);
+        const cancel=button("cancel-start","close","Cancel");
+        if(!km || !streaming || !window.moquiDesktop?.packages?.overture){
+            return panel("Walking route unavailable",!km?"This walk exceeds the 24 km map limit.":
+                "No saved walking map covers both points. Check streaming in Maps.",button("data","map","Maps")+cancel);
+        }
+        routeRequest=async()=>{
+            const controller=new AbortController();
+            routeRequest=()=>controller.abort();
+            panel("Getting walking directions","Reading streets…",button("abort-walk","close","Cancel"));
+            try{
+                const pack=await areaDownload.download({name:"Walking map · "+km+" km",lat,lon,km,streetsOnly:true,
+                    signal:controller.signal,progress:(label,count)=>{
+                        if(!valid())controller.abort();
+                        else $(".content small").textContent=label+" · "+(count/1048576).toFixed(1)+" MB";
+                    }});
+                if(!valid())return;
+                const id=await regionFiles.install(new File([JSON.stringify(pack)],"walk.json"));
+                if(valid())await use(id);
+            }catch(error){
+                if(valid())panel("Could not load this walk",String(error.message).slice(0,160),button("route-gps","refresh","Retry")+cancel);
+            }
+        };
+        panel("Walking directions",p.name+" → "+goal.name,button("get-walk","directions_walk","Get walking route","primary")+cancel,
+            "<p>Save streets for this trip offline. Requests to Overture on AWS reveal the area and can exceed 100 MB.</p>");
+    }
+    function showWalk(p){
+        const direct=api.route(p.point,destination.point);
+        const route=(!direct || direct.incomplete)?api.pathApproach(p.point,destination.point)||direct:direct;
+        if(!route){explore();return toast("No connected walk here. Choose a mapped entrance.");}
         from=p;picked=destination;destination=null;itinerary=route;
         $("input").blur();$("input").value="";
         if(picked.kind!=="Last shared position")remember(picked);
-        fit(route.line);explore();
+        fit([...route.line,picked.point]);explore();
     }
     function routeGPS(){
         const request=++locationRequest;
@@ -240,22 +300,21 @@
             if(!valid())return;
             const {latitude,longitude,accuracy}=pos.coords;
             const point=project(latitude,longitude);
-            if(!inside(point))return fallback("Your location is outside this map. Choose a start inside it.");
+
             if(!(accuracy<=50))return fallback("GPS is imprecise. Choose a start or retry.");
             $(".notice").textContent="";
             gps=point;fixTime=Date.now();routeFrom({point,name:"My location",kind:"GPS"});
         },()=>fallback("Could not get your location. Search or tap a start."),{enableHighAccuracy:true,timeout:10000});
     }
     function select(p){
+        if(destination)return routeFrom(p);
         if(p.original)return chooseArea(p.areaId,p.original);
         leaveOverview();
-        if(destination && inside(p.point))return routeFrom(p);
         if(!inside(p.point)){
             stopGuide();itinerary=destination=from=null;
             if(!p.usedAt && p.kind!=="Coordinates")remember(p);
             center=p.point.slice();zoom=.18;moved=true;picked=p;$("canvas").setAttribute("aria-label","Map of "+p.name);render();
-            return panel(p.name,p.kind+" · "+coord(p.point),
-                button("save","bookmark","Save")+button("share","share","Share pin"));
+            $("input").blur();return explore();
         }
         stopGuide();
         picked=p; center=p.point.slice(); zoom=Math.max(.94,zoom); itinerary=null; $("input").blur(); explore();
@@ -363,19 +422,21 @@
                 }catch(_){continue;}
             }
         }
-        const thermal=title==="Hot springs";
-        if(thermal){
+        const thermal=title==="Hot springs",matchSpring=localMap.springMatcher(text);
+        if(thermal || text.trim().length>=3 && !localMap.category(text) && (!results.length || /spring|thermal|onsen/i.test(text))){
             try{
                 const sites=await springs();
                 if(!current())return;
                 const hits=[];
-                for(const [lon,lat,name] of sites){
+                for(const site of sites){
+                    const [lon,lat,name]=site;
+                    if(!thermal && !Number.isFinite(matchSpring(site)))continue;
                     if(lon<w || lon>e || lat<s || lat>n)continue;
                     const point=project(lat,lon);
                     hits.push({name,point,kind:"Thermal spring · Access unknown",gap:distance(origin,point)});
                 }
                 merge(hits);
-                show("Mapped springs · Access unknown");
+                if(hits.length || thermal)show("Mapped springs · Access unknown");
             }catch(_){if(current())show("Spring index unavailable");}
         }
         const trails=["Trails","Trailheads"].includes(title);
@@ -429,18 +490,19 @@
         const fold=localMap.fold,city=locationOverview.businessCity(text,...degrees(center));
         const existing=results.length || others.length;
         if(existing && !city)return false;
-        const query=city?.query||fold(text),words=query.split(" ");
+        const query=city?.query||fold(text),match=localMap.placeMatcher(query);
         const origin=city?project(city.lat,city.lon):center.slice();
         const hits=[],group=localMap.category(query);
         function accept(name,kind,point,town,state,address){
             const key=fold(name);
-            if(group?!group.kind.test(fold(kind)):!words.every(w=>key.includes(w)))return;
+            const rank=match(key,fold(kind));
+            if(group?!group.kind.test(fold(kind)):!Number.isFinite(rank))return;
             if(city && ((town && fold(town)!==city.city)||(state && city.region && fold(state)!==city.region && fold(state)!==localMap.states[city.region])))return;
             const gap=distance(origin,point);
             if(!city && gap>30000)return;
             if(hits.some(h=>h.key===key && distance(h.point,point)<25))return;
             const detail=town && fold(address).includes(fold(town)+" "+fold(state))?address:[address,town,state].filter(Boolean).join(", ")||kind;
-            hits.push({name,kind:detail,point,key,gap,rank:key===query?0:key.startsWith(query+" ")?1:2});
+            hits.push({name,kind:detail,point,key,gap,rank:rank===0 || key.startsWith(query+" ")?rank:rank+1});
         }
         if(!venues){
             const response=await fetch("/shell/start/venues.json");
@@ -500,24 +562,19 @@
         // A new panel detaches the old target. Do not replace newer results after an asynchronous read.
         searchTimer=setTimeout(async()=>{
             if(!target.isConnected)return;
-            if(/\b(?:hot|thermal|geothermal) springs?\b|\bonsen\b/.test(q)){
+            if(q.length>=3 && !/^\d+ /.test(q) && !areas.length){
                 try{
                     const sites=await springs();
                     if(!target.isConnected)return;
                     const matches=[];
-                    for(const [lon,lat,name,area,country] of sites){
-                        const key=localMap.fold(name);
-                        if(localMap.category(key))continue;
-                        if(!key.includes(q)){
-                            if(!q.startsWith(key+" "))continue;
-                            const suffix=q.slice(key.length+1).replace(/ (?:us|usa|united states)$/,"");
-                            const state=localMap.fold(area);
-                            if(suffix!==state && !(country==="US" && localMap.states[state]===suffix))continue;
-                        }
+                    const match=localMap.springMatcher(q);
+                    for(const site of sites){
+                        const [lon,lat,name,area]=site,rank=match(site);
+                        if(!Number.isFinite(rank) || localMap.category(name))continue;
                         const point=project(lat,lon);
-                        matches.push({name,point,area,kind:"Thermal spring · Access unknown",gap:distance(center,point)});
+                        matches.push({name,point,area,rank,kind:"Thermal spring · Access unknown",gap:distance(center,point)});
                     }
-                    for(const site of matches.sort((a,b)=>a.gap-b.gap).slice(0,8)){
+                    for(const site of matches.sort((a,b)=>a.rank-b.rank||a.gap-b.gap).slice(0,8)){
                         target.append(sectionRow(site.name,site.area+" · Thermal spring · "+coord(site.point),()=>{$("input").blur();select(site);}));
                     }
                 }catch(_){ /* Continue with installed places. */ }
@@ -590,6 +647,12 @@
         },160);
     }
     async function chooseArea(id,hit){
+        if(hit && destination){
+            const pack=await loadRegion(id);
+            const origin=projection(pack.region).degrees(hit.point);
+            if(destination)return routeFrom({...hit,point:project(...origin)});
+            return;
+        }
         if(id!==activeId && (tracking||from||itinerary||destination) && !confirm("Switch maps and end this route?"))return;
         if(id===activeId){leaveOverview();home();$("input").value="";return explore();}
         const query=$("input").value;
@@ -709,7 +772,7 @@
         watch=null;tracking=false;cueText="";walkGuide.reset();
     }
     async function startGuide(){
-        if(!itinerary || itinerary.incomplete)return;
+        if(!itinerary || itinerary.incomplete || (itinerary.approach && !itinerary.accepted))return;
         if(!navigator.geolocation?.watchPosition)return toast("GPS unavailable on this device.");
         stopGuide();
         const id=guideId;
@@ -729,8 +792,9 @@
                 cueText="Waiting for a reliable position";
                 if(result.status==="pause" && lastStatus!=="pause")say("pause");
             }else if(result.status==="lost"){
-                const updated=api.route(p,picked.point);
+                const updated=api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
                 if(updated && !updated.incomplete){
+                    if(itinerary.approach)Object.assign(updated,{approach:itinerary.approach,accepted:true});
                     itinerary=updated;track=walkGuide.tracker(updated);walkGuide.prepare(updated.steps);say("reroute",updated.steps[0]);cueText="Route updated";
                 }else{
                     if(lastStatus!=="lost")say("lost");
@@ -763,7 +827,7 @@
     function action(key) {
         if(key!=="mic") stopVoice();
         if(!tracking && key!=="voice-test" && !key.startsWith("play-"))walkGuide.silence();
-        if(key!=="route-gps")locationRequest++;
+        if(!["route-gps","get-walk"].includes(key))locationRequest++;
         if(outside && ["saved","account"].includes(key))leaveOverview();
         if(key==="near-name" || key==="near-center"){
             $("input").blur();
@@ -794,6 +858,9 @@
         case "mute":muted=!muted;if(muted)walkGuide.silence();return explore();
         case "history":return list("Destination history",history());
         case "erase":if(confirm("Clear destination history for this map on this device?"))localStorage.removeItem(personalKey+".destinations");return action("saved");
+        case "get-walk":return routeRequest?.();
+        case "abort-walk":routeRequest?.();return action("cancel-start");
+        case "use-path":if(itinerary?.approach){itinerary.accepted=true;return explore();}return;
         case "directions":
             destination=picked;picked=null;$("input").value="";explore();return routeGPS();
         case "route-gps":return routeGPS();

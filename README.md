@@ -37,8 +37,9 @@ Tap a numbered pin or row for directions. Missing tiles load when streaming is e
 
 1. Search for a destination or tap it on the map. Select **Directions**.
 2. Allow location access or search for a starting point. Check the distances between the pins and the mapped path.
-3. Tap **Steps** to hear a preview. Choose **Start voice** with GPS permission and keep the map visible.
-4. Use **Saved → Destinations** to review or clear this map’s local history.
+3. If the route stops short, check the marked path. Select **Use path endpoint** only to navigate to that point.
+4. Tap **Steps** to hear a preview. Choose **Start** with GPS permission and keep the map visible.
+5. Use **Saved → Destinations** to review or clear this map’s local history.
 
 Choose **3D preview** to watch an animated car follow the walking route. Pause, replay or switch to 2D.
 This simulation uses flat ground. It does not give driving directions or change GPS.

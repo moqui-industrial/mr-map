@@ -12,6 +12,48 @@
     const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     const length = line => line.slice(1).reduce((sum, point, i) => sum + distance(point, line[i]), 0);
     const fold = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    // A single deletion, insertion, substitution or adjacent transposition.
+    function nearWord(a,b){
+        if(a===b)return true;
+        if(a.length<4 || b.length<4 || Math.abs(a.length-b.length)>1 || /\d/.test(a+b))return false;
+        let i=0;
+        while(i<a.length && a[i]===b[i])i++;
+        if(a.length!==b.length)return a.slice(i+Number(a.length>b.length))===b.slice(i+Number(b.length>a.length));
+        return a.slice(i+1)===b.slice(i+1) ||
+            (a[i]===b[i+1] && a[i+1]===b[i] && a.slice(i+2)===b.slice(i+2));
+    }
+    const synonyms=new Map(Object.entries({
+        gym:"fitness",gymnasium:"fitness",cafe:"coffee",caffe:"coffee",cafes:"coffee",
+        trails:"trail",restaurants:"restaurant",springs:"spring",thermal:"hot",geothermal:"hot",
+        "1st":"first","2nd":"second","3rd":"third","4th":"fourth","5th":"fifth","6th":"sixth",
+        "7th":"seventh","8th":"eighth","9th":"ninth","10th":"tenth"
+    }));
+    const terms=s=>s.split(" ").filter(w=>w && !["the","of","in","at"].includes(w)).map(w=>synonyms.get(w)||w);
+    function placeMatcher(query){
+        const words=terms(fold(query));
+        return (key,kind="")=>{
+            if(!words.length)return Infinity;
+            if(key===query)return 0;
+            const tokens=terms(key+" "+kind);
+            let score=1;
+            for(const word of words){
+                if(tokens.includes(word))continue;
+                if(word.length>=2 && !/\d/.test(word) && tokens.some(t=>t.startsWith(word))){score++;continue;}
+                if(!tokens.some(t=>nearWord(word,t) || (word.endsWith("s") && nearWord(word.slice(0,-1),t))))return Infinity;
+                score+=3;
+            }
+            return score;
+        };
+    }
+    function springMatcher(text){
+        const q=fold(text),match=placeMatcher(q),words=terms(q);
+        return ([,,name,area,country,aliases=[]])=>{
+            const state=fold(area||"");
+            const where=[state,country==="US"?states[state]:"",country].filter(Boolean).join(" ");
+            if(!words.some(w=>w==="spring" || !terms(fold(where)).includes(w)))return Infinity;
+            return Math.min(...[name,...aliases].map(label=>match(fold(label),fold(where)+" hot spring")));
+        };
+    }
     const categories=[
         {title:"Hot springs",query:/^(?:(?:natural )?(?:hot|thermal|geothermal|mineral hot) springs?|onsens?)$/,
             kind:/^(?:(?:natural )?(?:hot|thermal|geothermal|mineral hot) springs?|onsens?)$/,
@@ -82,7 +124,7 @@
         const paths=(data.roads||[]).filter(([kind,name])=>name && ["path","footway","cycleway"].includes(kind));
         function nearby(text,origin,radius,box=null){
             const visible=p=>!box || (p[0]>=box[0] && p[1]>=box[1] && p[0]<=box[2] && p[1]<=box[3]);
-            const group=category(text);
+            const group=category(text),approx=placeMatcher(fold(text).replace(/ near me$/,""));
             const words=fold(text).replace(/ near me$/,"").split(" ").filter(Boolean);
             if(!words.length || !Number.isFinite(radius) || radius<=0)return [];
             const hits=new Map(),trails=group?.title==="Trails";
@@ -94,9 +136,12 @@
                 if(!hits.has(id)||gap<hits.get(id).gap)hits.set(id,{...p,gap});
             }
             for(const p of places){
-                if(group?!group.kind.test(p.category) && !(group.named?.test(p.key) && /^(place|spring|natural feature|spa|nature preserve|park|attraction|tourist attraction)$/.test(p.category)):p.category==="path" || !words.every(w=>p.key.includes(w)||p.category.includes(w)||
+                if(group?!group.kind.test(p.category) && !(group.named?.test(p.key) && /^(place|spring|natural feature|spa|nature preserve|park|attraction|tourist attraction)$/.test(p.category)):!words.every(w=>p.key.includes(w)||p.category.includes(w)||
                     (w==="gym" && /fitness|health club|gymnasium/.test(p.key+" "+p.category))))continue;
                 include(p);
+            }
+            if(!group && !hits.size)for(const p of places){
+                if(visible(p.point) && Number.isFinite(approx(p.key,p.category)))include(p);
             }
             if(trails)for(const [,name,line] of paths){
                 const key=fold(name);
@@ -166,17 +211,12 @@
                 return rank*40000+distance(center,p.point);
             }
             let hits=points.filter(p=>(!box || (p.point[0]>=box[0] && p.point[1]>=box[1] && p.point[0]<=box[2] && p.point[1]<=box[3])) && match(p));
-            // Accept one substituted letter in a spoken name only when another word matches.
-            // Keep the transcript visible and require the traveler to select the result.
-            if(spoken && !hits.length && !numbered && words.length>=2){
-                hits=points.filter(p=>{
-                    if(p.kind==="Address")return false;
-                    const tokens=p.key.split(" ");
-                    const missing=words.filter(w=>!tokens.includes(w));
-                    if(missing.length!==1 || missing[0].length<4)return false;
-                    const w=missing[0];
-                    return tokens.some(t=>t.length===w.length && [...w].filter((ch,i)=>ch!==t[i]).length===1);
-                });
+            // Typed and spoken place names share a fallback. Never relax an address.
+            if(!hits.length && !numbered && q.length>=3){
+                const approximate=placeMatcher(q);
+                hits=points.filter(p=>p.kind!=="Address" && (!box || (p.point[0]>=box[0] && p.point[1]>=box[1] &&
+                    p.point[0]<=box[2] && p.point[1]<=box[3])) && Number.isFinite(approximate(p.key,p.category)));
+                return hits.sort((a,b)=>approximate(a.key,a.category)-approximate(b.key,b.category)||score(a)-score(b)).slice(0,24);
             }
             return hits.sort((a,b)=>score(a)-score(b)).slice(0,24);
         }
@@ -192,7 +232,7 @@
             return i;
         }
         for(const [a,b] of data.edges)parent[component(a)]=component(b);
-        function closest(pin,required) {
+        function closest(pin,required,limit=65) {
             let best=null;
             for(const edge of data.edges){
                 if(required!==undefined && component(edge[0])!==required)continue;
@@ -203,7 +243,7 @@
                     if(!squared)continue;
                     const t=Math.min(1,Math.max(0,((pin[0]-a[0])*dx+(pin[1]-a[1])*dy)/squared));
                     const point=[a[0]+t*dx,a[1]+t*dy],gap=distance(pin,point);
-                    if(gap>=65 || best && gap>=best.gap)continue;
+                    if(gap>=limit || best && gap>=best.gap)continue;
                     best={edge,pos:i-1+t,point,gap};
                 }
             }
@@ -293,7 +333,16 @@
             return {line:path.flatMap(e=>e.shape), steps, metres:path.reduce((s,e)=>s+e.cost,0),
                 startGap:origin.gap, endGap:dest.gap, incomplete:origin.gap>15 || dest.gap>15};
         }
-        return {search, nearby, route, points};
+        // Offer a separate mapped endpoint. Never extend the route to an unconnected pin.
+        function pathApproach(from,to){
+            if(!inside(from)||!inside(to))return null;
+            const end=closest(to,undefined,175);
+            if(!end || end.gap<=15)return null;
+            const trip=route(from,end.point);
+            if(!trip || trip.incomplete)return null;
+            return {...trip,approach:end.gap};
+        }
+        return {search, nearby, route, points, pathApproach};
     }
-    window.localMap = {projection,distance,index,fold,category,states};
+    window.localMap = {projection,distance,index,fold,category,states,placeMatcher,springMatcher};
 })();

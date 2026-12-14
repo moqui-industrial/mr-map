@@ -110,7 +110,7 @@ window.areaDownload=(()=>{
         for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
         return out;
     }
-    async function download({name,lat,lon,km=3,signal,progress,read=window.moquiDesktop?.packages?.overture}){
+    async function download({name,lat,lon,km=3,signal,progress,streetsOnly=false,read=window.moquiDesktop?.packages?.overture}){
         if(!read)throw Error("This Android version cannot download street data.");
         const area=create(name,lat,lon,km);
         const {parquetMetadataAsync,parquetReadObjects,compressors}=window.regionReader;
@@ -142,6 +142,7 @@ window.areaDownload=(()=>{
             }};
         }
         for(const [theme,label,columns] of themes){
+            if(streetsOnly && theme!=="transportation/segment")continue;
             status=label;progress(status,count);
             const catalog=await json("https://stac.overturemaps.org/"+release+"/"+theme+"/collection.json");
             const urls=catalog.links.filter(l=>l.rel==="item").map(l=>l.href);

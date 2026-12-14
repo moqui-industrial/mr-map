@@ -25,6 +25,20 @@ The [starter index](../android/regions/venues.py) covers a five-by-five tile gri
 For other recognized cities, check place tiles within a 10 km square around the city center.
 Read missing tiles only when streaming is on. Filter the records locally. City boundaries and source data can be incomplete.
 
+## Flexible search and walking directions
+
+Match a partial name, reordered words, common synonyms and single-letter errors in place names.
+Keep the typed or spoken text visible. Require a tap to choose the result. Preserve numeric address checks.
+Use the same thermal index for global name search and viewport results. Include alternate names and ordinal numbers.
+
+Keep Directions on every destination card. Look for one walking network that contains both endpoints.
+When streaming is enabled, offer a street download for trips that fit inside a 24 km section.
+Request confirmation before a large transfer. Keep the result on the device.
+
+When the pin has no mapped connection, show the remaining distance and mark the path endpoint.
+Require a separate choice to navigate to that point. Keep rerouting on that endpoint.
+Never infer a walk across an unmapped gap. Do not offer driving from the walking graph.
+
 ## Acceptance
 
 - Search the map rectangle between the search field and the results panel, including its corners.
