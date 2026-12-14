@@ -6,6 +6,6 @@ dest=$1
 mkdir -p "$dest/start"
 cp "$dir"/offline/* "$dest/start/"
 sed -e 's@<title>MR Moqui</title>@<title>MR Map</title><link rel="stylesheet" href="/shell/start/map.css">@' \
-    -e 's@<script src="/shell/js/shell.js"></script>@<script src="/shell/start/engine.js"></script><script src="/shell/start/main.js"></script>@' \
+    -e 's@<script src="/shell/js/shell.js"></script>@<script src="/shell/start/regions.js"></script><script src="/shell/start/engine.js"></script><script src="/shell/start/navigation.js"></script><script src="/shell/start/main.js"></script>@' \
     -e 's@>MR Moqui</div>@>MR Map</div>@' "$root/crates/moqui-desktop/shell/index.html" > "$dest/index.html"
 grep -q '/shell/start/main.js' "$dest/index.html"

@@ -1,0 +1,41 @@
+# Offline spoken walking directions
+
+## Use the on-device model
+
+Open **Maps → Offline voice** in the Android app.
+Download **Qwen3 TTS 0.6B CustomVoice** once. Select Wi-Fi only if needed.
+Allow about 2.5 GB for the model files. Wait for the download to finish before disconnecting.
+The map download and voice model are separate. All areas share one installed model.
+
+Select a route. Open **Steps** and tap an instruction to preview its street name and distance.
+Select **Start voice** and keep the map visible. Allow precise location while using the app.
+Use **Mute** to silence the current cue. Stop guidance before leaving the route.
+
+## Model source and behavior
+
+The [framework speech plan](https://github.com/moqui/mr-moqui/blob/1159ef9cc7d89d488f2a2e78ef6521bf9cf04d36/plans/archive/Machine-Learning.md#210-desktop-and-mobile)
+defines the device model store and the Android speech bridge.
+The [model catalog](https://github.com/moqui/mr-moqui/blob/1159ef9cc7d89d488f2a2e78ef6521bf9cf04d36/runtime/components/base/framework/ml/catalog.json)
+pins [Qwen3 TTS 0.6B CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/tree/85e237c12c027371202489a0ec509ded67b5e4b5)
+and lists Apache 2.0 for code and weights. The catalog selects Ryan by default.
+The phone uses the first fully installed TTS model in catalog order. Android runs the model on the CPU in the foreground.
+The framework checks model file hashes. Only the user starts the download.
+
+[Navigation](../android/offline/navigation.js) builds sentences from the maneuver, street name and distance.
+It calls the device speech bridge directly. Route text never goes to the server or a browser speech service.
+The phone prepares up to two upcoming turns and keeps up to eight generated recordings in memory.
+Each turn can use a separate advance warning. The app clips long street names and omits generic road classes.
+It discards route recordings when guidance stops or the route changes.
+
+Android delivers one complete WAV per request. The first request can take several seconds.
+Live turns use a packaged English cue if synthesis is late, unavailable or fails.
+Packaged cues omit street names. A step preview can wait for synthesis.
+Foreground guidance cannot guarantee announcements with the screen locked.
+
+## Device checks
+
+1. Install the model once. Disconnect the phone. Preview two named turns and verify the spoken distances and names.
+2. Leave the phone offline. Change areas and verify the same model works without a new download.
+3. Mute during a preview, then reroute. Verify that no late recording from the old route plays.
+4. Remove the TTS model. Repeat the trip with the packaged cues.
+5. Check GPS loss and a forced off-route change. Confirm that the next instruction belongs to the updated route.

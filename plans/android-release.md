@@ -28,7 +28,7 @@ Keep all credentials and personal location data out of the release.
 ## Bundled region
 
 Start in an empty cache directory outside the checkout. Set `app` to the component directory.
-Use Python with requests, pyarrow and shapely. Keep each release in its own cache.
+Use Python with requests, pyarrow, pyproj and shapely. Keep each release in its own cache.
 
 ```sh
 python "$app/android/regions/extract.py" base/water base/land_use transportation/segment addresses/address places/place buildings/building
@@ -37,7 +37,35 @@ cmp florence.json "$app/android/offline/florence.json"
 ```
 
 Check the matching data notices in `android/offline/credits.txt` before changing the extract.
-The bundled data covers central Florence only. Keep Boston data out of the APK pending redistribution review.
+The starter includes Florence and two small US transport extracts. Keep Boston data out of the APK pending redistribution review.
+
+## Prepare another area
+
+Use a new empty cache directory for each region and release.
+Copy an example from `android/regions/examples` to `region.json`.
+Choose a name, data credits and a box in west, south, east, north order.
+Use decimal degrees. Split regions at the antimeridian and keep each side below 25 km.
+The client accepts a file up to 32 MiB. Dense cities may require much smaller areas.
+
+```sh
+cp "$app/android/regions/examples/utah.json" region.json
+python "$app/android/regions/extract.py" transportation/segment addresses/address places/place base/water base/land_use
+python "$app/android/regions/pack.py" utah-walk.json
+```
+
+The US examples include public-domain US DOT National Address Database records through Overture.
+Set `networkOnly` to true and `includeAddresses` to false for a street-only file.
+For other countries, review each source and supply the relevant credits.
+Disable the US-specific `includeAddresses` check only after reviewing the replacement dataset.
+With `networkOnly` false, the compiler includes all available layers from the area cache.
+Review the data sources and their terms before distributing a file.
+The [linear referencing method](https://docs.overturemaps.org/guides/transportation/linear-referencing/) uses WGS84 distances.
+Transfer the JSON file once. Use **Maps → Import map**. Switch regions under **Maps**.
+The device remembers the selected file and replaces an existing file with matching bounds.
+A route cannot cross into another region.
+
+The bundled English cues were generated using Piper with en_US-lessac-medium.
+Run `python android/regions/voice.py MODEL.onnx android/offline/voice.json` with piper-tts to regenerate the audio.
 
 ## Device acceptance
 

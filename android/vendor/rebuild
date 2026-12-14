@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Recreate the browser bundle without adding build dependencies to the APK.
+set -euo pipefail
+dir=$(cd "$(dirname "$0")" && pwd)
+cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/mr-map-reader
+mkdir -p "$cache"
+work=$(mktemp -d "$cache/build.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+cp "$dir/reader.js" "$work/"
+cd "$work"
+npm install --no-save --ignore-scripts --no-audit --no-fund esbuild@0.28.2 hyparquet@1.35.1 fzstd@0.1.1
+node_modules/.bin/esbuild reader.js --bundle --minify --platform=browser --outfile=reader.bundle.js
+cp reader.bundle.js "$dir/../offline/reader.js"
