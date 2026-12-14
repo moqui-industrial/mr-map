@@ -17,7 +17,7 @@
             const query=new URLSearchParams({url});
             if(start!==undefined){query.set("start",start);query.set("end",end);}
             const r=await fetch("/range?"+query,{cache:"no-store",credentials:"omit"});
-            if(!r.ok)throw Error("Map source unavailable");
+            if(!r.ok)return {status:r.status,bytes:new Uint8Array(0)};
             return {status:start===undefined?200:206,bytes:new Uint8Array(await r.arrayBuffer())};
         };
         const signal=new AbortController().signal;
@@ -25,7 +25,7 @@
         report("Connecting…");
         await script("download");
         if(job.area){
-            for(const file of ["engine","regions","reader"])await script(file);
+            for(const file of ["engine","regions","reader","dem"])await script(file);
             const pack=await areaDownload.download({...job.area,signal,read,progress:(stage,count)=>
                 report(stage+" · "+(count/1048576).toFixed(1)+" MB")});
             await regionFiles.install(new File([JSON.stringify(pack)],"area.json"));

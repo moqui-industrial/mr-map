@@ -16,6 +16,9 @@ import javax.net.ssl.HttpsURLConnection
 private const val ORIGIN = "http://moqui-shell.localhost"
 private const val CHANNEL = "offline-regions"
 private const val NOTICE = 8243
+// Copernicus GLO-30 elevation, one public Cloud Optimized GeoTIFF per degree square.
+private const val DEM_HOST = "copernicus-dem-30m.s3.amazonaws.com"
+private val DEM_PATH = Regex("/Copernicus_DSM_COG_10_[NS][0-9]{2}_00_[EW][0-9]{3}_00_DEM/Copernicus_DSM_COG_10_[NS][0-9]{2}_00_[EW][0-9]{3}_00_DEM\\.tif")
 
 // The screen controls the service, but never owns the active download or its WebView.
 internal object TransferControl {
@@ -111,7 +114,7 @@ class MapTransfer : Service() {
                         // A data document with an http base URL fails to load. Serve the page like the map's own.
                         if (file=="transfer.html") return WebResourceResponse("text/html","utf-8",
                             ByteArrayInputStream("<!doctype html><script src='/transfer.js'></script>".toByteArray()))
-                        require(file in listOf("tiles.js","regions.js","stream.js","reader.js","engine.js","download.js","transfer.js"))
+                        require(file in listOf("tiles.js","regions.js","stream.js","reader.js","engine.js","download.js","dem.js","transfer.js"))
                         return WebResourceResponse("application/javascript","utf-8",assets.open("transfer/$file"))
                     } catch (e:Exception) {
                         android.util.Log.w("MapTransfer","Request refused: ${r.url.path} ${e.javaClass.simpleName}")
@@ -154,7 +157,8 @@ class MapTransfer : Service() {
             require((url.host=="overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com" &&
                 url.path.matches(Regex("/tiles/[0-9.-]+/(base|places|addresses|transportation)\\.pmtiles"))) ||
                 (url.host=="overturemaps-us-west-2.s3.us-west-2.amazonaws.com" &&
-                    url.path.startsWith("/release/") && url.path.endsWith(".parquet")))
+                    url.path.startsWith("/release/") && url.path.endsWith(".parquet")) ||
+                (url.host==DEM_HOST && url.path.matches(DEM_PATH)))
             val a=requireNotNull(uri.getQueryParameter("start")).toLong()
             val b=requireNotNull(uri.getQueryParameter("end")).toLong()
             require(a>=0 && b>a && b-a<=2097152)
@@ -167,6 +171,9 @@ class MapTransfer : Service() {
             conn.readTimeout=30000
             conn.setRequestProperty("User-Agent","MRMoqui/1.0 (offline maps)")
             conn.setRequestProperty("Accept-Encoding","identity")
+            // An elevation tile is missing over open sea. Say so, so the section is saved without that part.
+            if(url.host==DEM_HOST && conn.responseCode in listOf(403,404))
+                return WebResourceResponse("application/octet-stream",null,404,"Not Found",emptyMap(),ByteArrayInputStream(byteArrayOf()))
             require(conn.responseCode==(if(json) 200 else 206))
             val data=java.io.ByteArrayOutputStream()
             conn.inputStream.use { input ->

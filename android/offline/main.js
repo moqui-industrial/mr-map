@@ -27,7 +27,7 @@
     const world = (x,y) => [(x-width/2)/zoom+center[0],(y-height*.44)/zoom+center[1]];
     let overview=false,near=null,fixTime=0;
     let moved=false,atlasLoad,planning=false;
-    let hike=null,hikeMode=false,dragging=null,waterPoints=[];
+    let hike=null,hikeMode=false,dragging=null,waterPoints=[],contourIndex=null;
     const waterPoint=kind=>/^(?:seasonal )?spring$|^hot spring$|^drinking water$|^waterfall$/i.test(kind||"");
     const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$/i.test(kind||"");
     let streaming=localStorage.getItem("map.stream")!=="off";
@@ -99,6 +99,28 @@
                 if(!visible(area.box)) continue;
                 ctx.beginPath(); for(let i=1;i<area.length;i++) line(area[i]);
                 ctx.fillStyle=colors[area[0]];ctx.fill("evenodd");
+            }
+            // Contours: 10 m when close, 20 m, then 50 m. Every fifth line is an index contour.
+            if(window.terrain?.ready() && zoom>.12){
+                const interval=zoom>1.2?10:zoom>.4?20:50;
+                if(contourIndex?.interval!==interval){
+                    const cells=new Map();
+                    for(const c of terrain.contours(interval,project)){
+                        const key=Math.floor(c.line[0][0]/500)+"|"+Math.floor(c.line[0][1]/500);
+                        if(!cells.has(key))cells.set(key,[]);
+                        cells.get(key).push(c);
+                    }
+                    contourIndex={interval,cells};
+                }
+                const [l,t]=world(0,0),[r,b]=world(width,height);
+                ctx.lineWidth=1;
+                for(let i=Math.floor(l/500)-1;i<=Math.floor(r/500);i++)for(let j=Math.floor(t/500)-1;j<=Math.floor(b/500);j++){
+                    for(const {level,line:seg} of contourIndex.cells.get(i+"|"+j)||[]){
+                        const index=level%(interval*5)===0;
+                        ctx.strokeStyle=index?"rgba(140,98,57,.75)":"rgba(140,98,57,.38)";ctx.lineWidth=index?1.3:.8;
+                        ctx.beginPath();ctx.moveTo(...pixel(seg[0]));ctx.lineTo(...pixel(seg[1]));ctx.stroke();
+                    }
+                }
             }
             for(const [kind,,path] of (data.waterways||[]).filter(r=>visible(r.box))){
                 if(kind.startsWith("seasonal"))ctx.setLineDash([5,3]);
@@ -286,7 +308,9 @@
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
                 (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute"):button("guide","navigation","Start","primary"))+
                 (!tracking && itinerary.reverse?button("reverse-trail","swap_horiz","Reverse"):"")+
-                (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
+                (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"),
+                routeClimb(itinerary));
+            if(itinerary.climb?.profile)terrain.drawProfile($("#profile"),itinerary.climb.profile);
         } else if(picked) {
             panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+distanceLabel(picked.point),
                 (from?button("walk","directions_walk","Walk here","primary"):button("directions","directions_walk","Directions","primary"))+
@@ -296,6 +320,13 @@
         else panel(regionName,"Available offline · "+metres(size[0])+" × "+metres(size[1]),
             button("gps","my_location","My location","primary")+button("data","map","Offline maps"));
         render();
+    }
+    // Climb, descent, hiking time and profile of a route, when the open sections have elevation.
+    function routeClimb(route){
+        if(!window.terrain?.ready() || route.incomplete || !route.line?.length)return "";
+        route.climb??=hikePlan.metrics(route.line,p=>terrain.height(...degrees(p)));
+        if(route.climb.ascent===null)return "<p>Elevation is missing for part of this route.</p>";
+        return "<p>"+escape(hikeSummary(route.climb))+"</p><div id=\"profile\"></div>";
     }
     // What the map data can and cannot say about a water source.
     function waterNote(kind){
@@ -417,7 +448,7 @@
     }
     function openHike(){
         stopGuide();itinerary=destination=from=picked=null;$(".notice").textContent="";
-        hike??={points:hikePlan.load()?.points||[]};
+        hike={points:hikePlan.load()?.points||[]};
         hikeMode=true;hikeUpdate();
         if(hike.result?.line.length)fit(hike.result.line);
         showHike();
@@ -1708,6 +1739,7 @@
         api=window.localMap.index(data);gesture=null;near=null;
         labelsInView=api.points.filter(p=>p.kind!=="Address" && p.name.length<=34);
         waterPoints=api.points.filter(p=>waterPoint(p.kind));
+        window.terrain?.set(data);contourIndex=null;if(hike)hike.result=null;
         for(const item of [...data.land,...data.roads,...(data.waterways||[])]){
             const path=item[typeof item[1]==="string"?2:1];
             const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]);

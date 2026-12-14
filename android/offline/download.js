@@ -273,6 +273,24 @@ window.areaDownload=(()=>{
             }
         }
         check();
+        // Elevation is optional: a section without it still routes. A reader that refuses the host is skipped too.
+        if(!streetsOnly && window.demReader){
+            status="Elevation";progress(status,count);
+            try{
+                const dem=await demReader.grid(area.pack.region.bounds,async(url,a,b)=>{
+                    check();
+                    const answer=await read(url,a,b);
+                    if(answer.status===206)count+=b-a;
+                    progress(status,count);
+                    return answer;
+                });
+                if(dem){area.pack.dem=dem;area.pack.region.credits+="\n"+dem.credits;delete dem.credits;}
+            }catch(error){
+                if(signal.aborted)throw error;
+                console.warn("Elevation not saved: "+String(error?.message||error).slice(0,120));
+            }
+        }
+        check();
         return area.finish();
     }
     return {download,create,release,venueAddresses,walkSpeeds,waterKind};

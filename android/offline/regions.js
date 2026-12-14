@@ -27,6 +27,10 @@ window.regionFiles = (() => {
         // A walking edge may cross the boundary by up to 3 km, so that a neighbouring file can join it.
         const {size}=localMap.projection(r), margin=3000;
         const near=([x,y])=>x>=-margin && y>=-margin && x<=size[0]+margin && y<=size[1]+margin;
+        const dem=pack.dem;
+        if(dem!==undefined && !(dem && Array.isArray(dem.bounds) && dem.bounds.length===4 && dem.bounds.every(Number.isFinite) &&
+            Number.isInteger(dem.width) && Number.isInteger(dem.height) && dem.width>1 && dem.height>1 && dem.width*dem.height<=1500000 &&
+            typeof dem.data==="string" && dem.data.length===Math.ceil(dem.width*dem.height*2/3)*4)) bad();
         if(pack.waterways!==undefined && !(Array.isArray(pack.waterways) &&
             pack.waterways.every(a => Array.isArray(a) && a.length===3 && text(a[0]) && text(a[1]) && line(a[2])))) bad();
         if(pack.connectors!==undefined && !(Array.isArray(pack.connectors) &&
@@ -61,7 +65,8 @@ window.regionFiles = (() => {
         const credits = [...new Set(parts.flatMap(p => p.region.credits.split("\n")))].join("\n");
         const out = {release: main.release, region: {name: main.region.name, bounds, scale, credits},
             coverage: parts.map(p => p.region.bounds), joined: parts.map(p => p.region.name),
-            land: [], roads: [], edges: [], places: [], waterways: []};
+            land: [], roads: [], edges: [], places: [], waterways: [],
+            dems: parts.flatMap(p => p.dems || (p.dem ? [p.dem] : []))};
         const byId = new Map(), spots = new Map(), edgeKeys = new Set(), roadKeys = new Set(), placeKeys = new Set();
         const round = v => Math.round(v*10)/10;
         let count = 0;

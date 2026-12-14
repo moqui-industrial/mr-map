@@ -23,6 +23,14 @@ async function openSynthetic(){
     });
     window.startupFix?.error?.({code:1});
     const id=await regionFiles.install(new File([JSON.stringify(synthetic)],"hills.json"));
+    // Reopen a changed file: leave it for the starter map first.
+    if(get("canvas").getAttribute("aria-label").includes("Synthetic hills")){
+        click("data");
+        await new Promise(resolve=>{const look=()=>get('[data-act="starter"]')?resolve():setTimeout(look,20);look();});
+        const ask=window.confirm;window.confirm=()=>true;
+        try{click("starter");}finally{window.confirm=ask;}
+        await new Promise(resolve=>{const look=()=>!get("canvas")?.getAttribute("aria-label")?.includes("Synthetic hills")?resolve():setTimeout(look,20);look();});
+    }
     click("data");
     await new Promise(resolve=>{
         const look=()=>{const row=[...field.querySelectorAll('[data-act^="region-"]')].find(b=>b.textContent.includes("Synthetic hills"));
@@ -146,4 +154,99 @@ test("A downloaded section keeps springs, drinking water, streams and clipped la
     assert.ok(lake[1].every(([x])=>x<=size[0]+.1),"Lake not clipped");
     assert.equal(pack.land.filter(l=>l[0]==="water").length,1);
     regionFiles.validate(pack);
+});
+
+// A tiled, deflated Float32 GeoTIFF with the floating point predictor, as GLO-30 publishes. Synthetic heights.
+async function syntheticTiff(size,tileSize,west,north,step,height){
+    const across=size/tileSize,tiles=[];
+    for(let ty=0;ty<across;ty++)for(let tx=0;tx<across;tx++){
+        const raw=new Uint8Array(tileSize*tileSize*4),row=tileSize*4;
+        for(let y=0;y<tileSize;y++){
+            const r=new Uint8Array(row);
+            for(let x=0;x<tileSize;x++){
+                const b=new Uint8Array(new Float32Array([height(tx*tileSize+x,ty*tileSize+y)]).buffer);
+                for(let k=0;k<4;k++)r[k*tileSize+x]=b[3-k];
+            }
+            for(let i=row-1;i>0;i--)r[i]=(r[i]-r[i-1])&255;
+            raw.set(r,y*row);
+        }
+        tiles.push(new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer()));
+    }
+    const tags=[[256,3,1,[size]],[257,3,1,[size]],[258,3,1,[32]],[259,3,1,[8]],[317,3,1,[3]],[322,3,1,[tileSize]],[323,3,1,[tileSize]],
+        [324,4,tiles.length,null],[325,4,tiles.length,tiles.map(t=>t.length)],[339,3,1,[3]],[33550,12,3,[step,step,0]],[33922,12,6,[0,0,0,west,north,0]]];
+    const ifd=8,extra=ifd+2+tags.length*12+4;
+    let cursor=extra;const blocks=[];
+    const place=(bytes)=>{const at=cursor;blocks.push([at,bytes]);cursor+=bytes.length;return at;};
+    const encode=(type,values)=>{const b=new DataView(new ArrayBuffer(values.length*(type===12?8:type===4?4:2)));
+        values.forEach((v,i)=>type===12?b.setFloat64(i*8,v,true):type===4?b.setUint32(i*4,v,true):b.setUint16(i*2,v,true));return new Uint8Array(b.buffer);};
+    const offsetsAt=place(new Uint8Array(tiles.length*4));
+    const entries=tags.map(([tag,type,n,values])=>{
+        const bytes=values?encode(type,values):null;
+        return {tag,type,n,inline:bytes&&bytes.length<=4?bytes:null,at:bytes&&bytes.length>4?place(bytes):tag===324?offsetsAt:0};
+    });
+    const tileOffsets=tiles.map(t=>place(t));
+    blocks[0][1]=encode(4,tileOffsets);
+    const file=new Uint8Array(Math.max(cursor,65536)),view=new DataView(file.buffer);
+    file.set([0x49,0x49,42,0]);view.setUint32(4,ifd,true);view.setUint16(ifd,tags.length,true);
+    entries.forEach((e,i)=>{
+        const at=ifd+2+i*12;view.setUint16(at,e.tag,true);view.setUint16(at+2,e.type,true);view.setUint32(at+4,e.n,true);
+        if(e.inline)file.set(e.inline,at+8);else view.setUint32(at+8,e.at,true);
+    });
+    for(const [at,bytes] of blocks)file.set(bytes,at);
+    return file;
+}
+
+test("Read heights from a tiled Cloud Optimized GeoTIFF and draw contours and a profile",async()=>{
+    // 16 × 16 pixels of 1/16°, from 10°E 2°N: height rises 10 m per pixel to the east.
+    const file=await syntheticTiff(16,8,10,2,1/16,(x,y)=>100+x*10);
+    const url=demReader.name(1,10),requests=[];
+    const read=async(u,a,b)=>{requests.push([a,b]);return u===url?{status:206,bytes:file.slice(a,b)}:{status:404,bytes:new Uint8Array(0)};};
+    const dem=await demReader.grid([10.2,1.2,10.6,1.6],read);
+    try{
+    assert.ok(dem && dem.width>=6 && dem.height>=6,JSON.stringify(dem&&[dem.width,dem.height]));
+    assert.ok(requests.every(([a,b])=>b-a<=2097152));
+    terrain.set({dem});
+    assert.ok(terrain.ready());
+    // Pixel centres: column 4 (10.28125°E) holds 140 m.
+    assert.ok(Math.abs(terrain.height(1.4,10.28125)-140)<.01,String(terrain.height(1.4,10.28125)));
+    assert.ok(Math.abs(terrain.height(1.4,10.3125)-145)<.01);
+    assert.equal(terrain.height(5,10.3),null);
+    const lines=terrain.contours(20,(lat,lon)=>[lon*1000,lat*1000]);
+    assert.ok(lines.length>0 && lines.every(c=>c.level%20===0));
+    const box=document.createElement("div");
+    terrain.drawProfile(box,[[0,100],[500,150],[1000,120]]);
+    assert.ok(box.querySelector("svg") && box.textContent.includes("150 m") && box.textContent.includes("100 m"));
+    }finally{terrain.set(null);}
+});
+
+test("A planned hike over a section with elevation shows climb, descent and a profile",async()=>{
+    // Height rises 1 m per metre east for the first 200 m of Low Trail, then stays flat.
+    const {bounds:[w,s,e,n]}=synthetic.region,cols=40,rows=40,values=new Int16Array(cols*rows);
+    for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+        const metresEast=(x+.5)/cols*(e-w)*synthetic.region.scale;
+        values[y*cols+x]=Math.round(1000+Math.min(200,Math.max(0,metresEast-100)));
+    }
+    const raw=new Uint8Array(values.buffer);
+    const dem={bounds:[w,s,e,n],width:cols,height:rows,data:btoa(String.fromCharCode(...raw))};
+    const original=synthetic.dem;
+    synthetic.dem=dem;
+    regionFiles.validate(synthetic);
+    const id=await openSynthetic();
+    try{
+        assert.ok(terrain.ready());
+        localStorage.setItem("map.plan.v1",JSON.stringify({points:[degrees([100,100]),degrees([300,100])]}));
+        hikePlan.save({points:[degrees([100,100]),degrees([300,100])]});
+        click("hike");
+        const summary=get(".content small").textContent;
+        assert.ok(/↑ 1[89]\d m ↓ 0 m/.test(summary),summary);
+        assert.ok(get("#profile svg"),"No profile");
+        click("hike-start");
+        assert.ok(get(".content").textContent.includes("↑ 1"),get(".content").textContent);
+        assert.ok(get("#profile svg"));
+        click("clear");
+    }finally{
+        synthetic.dem=original;
+        localStorage.removeItem("map.plan.v1");
+        await regionFiles.remove(id);
+    }
 });
