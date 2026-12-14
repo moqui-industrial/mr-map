@@ -2,7 +2,8 @@
 
 MR Map combines place search, walking routes, saved pins and invite-only location sharing.
 The ARM64 preview bundles central Florence and two small US walking maps.
-Use **Maps** to select Provo River Parkway in Utah or Columbia’s MKT Trail in Missouri.
+Search **Utah** or **Missouri** to open the included area. Search for a street address across offline maps.
+Use **Maps** to review the installed areas. Switching areas ends the current route.
 All three samples include house numbers. Coverage stops at each sample boundary.
 Use **Maps → Import map** for additional [region files](plans/android-release.md).
 The connected app adds shared maps and circles. Live updates require a network connection.

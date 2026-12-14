@@ -15,14 +15,27 @@
     let personalKey;
     let pins=[];
 
-    let data, api, center=[894,780], zoom=.82, picked=null, from=null, itinerary=null, gps=null, tab="explore";
+    let data, api, center=size.map(v=>v/2), zoom=.82, picked=null, from=null, itinerary=null, gps=null, tab="explore";
     let width, height, ctx, frame=0, toastId, results=[], speech, recorder, voiceSeq=0;
-    const home = () => { center=data.region ? size.map(v=>v/2) : [894,780]; zoom=.82; };
+    const home = () => { center=size.map(v=>v/2); zoom=.82; };
     const toast = msg => { const area=$(".notice"); if(!area) return; clearTimeout(toastId); area.textContent=msg; toastId=setTimeout(()=>area.textContent="",5500); };
     const render = () => { if(!frame) frame=requestAnimationFrame(draw); };
     const pixel = p => [(p[0]-center[0])*zoom+width/2,(p[1]-center[1])*zoom+height*.44];
     const world = (x,y) => [(x-width/2)/zoom+center[0],(y-height*.44)/zoom+center[1]];
-    const bound = () => {center = center.map((v,i)=>Math.max(0, Math.min(size[i],v)));};
+    let overview=false;
+    function bound(){
+        // The camera anchor sits above the screen midpoint. Keep all four edges inside coverage.
+        // Leave room for the route overview or a selected point near a boundary.
+        if(overview && itinerary && !tracking)return;
+        zoom=Math.max(zoom,width/size[0],height/size[1]);
+        const left=width/(2*zoom), top=height*.44/zoom, bottom=height*.56/zoom;
+        // A boundary marker needs clearance from the search field and bottom sheet.
+        const pin=tracking?gps:picked?.point;
+        const margin=(gap,limit)=>pin?Math.max(0,limit/zoom-gap):0;
+        const x=pin?.[0],y=pin?.[1];
+        center=[Math.max(left-margin(x,24),Math.min(size[0]-left+margin(size[0]-x,24),center[0])),
+                Math.max(top-margin(y,136),Math.min(size[1]-bottom+margin(size[1]-y,228),center[1]))];
+    }
     function line(points) {
         for(let i=0;i<points.length;i++) {
             const [x,y]=pixel(points[i]);
@@ -42,6 +55,7 @@
         frame=0;
         const dpr=Math.min(2,window.devicePixelRatio||1);
         width=field.clientWidth;height=field.clientHeight;
+        bound();
         const canvas=$("canvas");
         if(canvas.width!==Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){
             canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
@@ -104,13 +118,14 @@
         ["San Lorenzo",project(43.7755,11.2539)],["Santa Croce",project(43.7687,11.2625)]
     ];
     function fit(path){
+        overview=true;
         const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]),lo=Math.min(...xs),hi=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
         zoom=Math.max(.12,Math.min(3,(width-80)/Math.max(10,hi-lo),height*.34/Math.max(10,bottom-top)));
         center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
     }
     function panel(title,subtitle,actions="",body=""){
         $(".content").innerHTML='<div class="rowline"><div><h2>'+escape(title)+'</h2><small>'+escape(subtitle)+'</small></div>'+
-            (tab==="explore"&&!picked&&!from&&!body?button("data","offline_pin","Map details","",false):button("close","close","Close","",false))+
+            (title===regionName&&!picked&&!from&&!body?button("data","offline_pin","Map details","",false):button("close","close","Close","",false))+
             '</div>'+(actions?'<div class="actions">'+actions+'</div>':"")+body;
         $(".content").scrollTop=0;
         field.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.act===tab));
@@ -141,32 +156,124 @@
     }
     function list(title,items){
         results=items;
-        const controls=title==="Search results"?button("online","travel_explore","Search online"):
-            title==="Saved on this device"?button("history","history","Destinations"):
+        const controls=title==="Saved on this device"?button("history","history","Destinations"):
             title==="Destination history"?button("erase","delete","Clear history"):"";
         panel(title,title==="Destination history"?"On this device · "+regionName:items.length?"Choose a point to see it on the map":"No matches in "+regionName,controls,items.map((p,i)=>
             '<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+'<span>'+escape(p.name)+
             '<small>'+escape(p.kind)+" · "+coord(p.point)+(p.usedAt?" · "+new Date(p.usedAt).toLocaleString():"")+'</small></span></button>').join(""));
     }
+    const bundled=[
+        {id:"",name:"Central Florence",bounds:[11.245,43.765,11.265,43.78],aliases:["florence","firenze","central florence","italy","italia"]},
+        {id:"utah",name:"Provo River Parkway, Utah",bounds:[-111.685,40.253,-111.651,40.282],aliases:["utah","ut","provo","orem"]},
+        {id:"missouri",name:"Columbia MKT Trail, Missouri",bounds:[-92.36,38.929,-92.327,38.952],aliases:["missouri","mo","columbia"]}
+    ];
+    let areas=[],others=[],searchTimer,opening=0;
+    const searchIndexes=new Map();
+    function localQuery(text,area){
+        if(!area || /^[-+]?\d+(?:[.]\d+)?\s*,/.test(text.trim()))return text;
+        let q=window.localMap.fold(text);
+        for(let i=0;i<3;i++){
+            const suffix=area.aliases.find(a=>q.endsWith(" "+a));
+            if(!suffix)break;
+            q=q.slice(0,-suffix.length-1);
+        }
+        return q;
+    }
+    function areaRow(a,i){
+        return '<button class="item area" data-act="area-'+i+'">'+icon("map")+
+            '<span>'+escape(a.name)+'<small>'+(a.id===activeId?"Recenter":"Open offline map")+
+            (a.id==="utah"||a.id==="missouri"?" · Limited area":"")+'</small></span></button>';
+    }
     function search(text){
-        tab="explore"; $("input").value=text; list("Search results",api.search(text,center));
+        clearTimeout(searchTimer);
+        tab="explore"; if($("input").value!==text)$("input").value=text;
+        const q=window.localMap.fold(text);
+        const matches=a=>q && (window.localMap.fold(a.name).includes(q)||a.aliases.includes(q));
+        areas=bundled.filter(matches);others=[];
+        const active=bundled.find(a=>a.id===activeId);
+        const query=localQuery(text,active);
+        results=api.search(query,center);
+        const local=results.map((p,i)=>'<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+
+            '<span>'+escape(p.name)+'<small>'+escape(p.kind)+' · '+escape(regionName)+'</small></span></button>').join("");
+        panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
+            '<div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>'+
+            '<div class="actions">'+button("data","map","Maps")+button("online","travel_explore","Search online")+'</div>');
+        const target=$("#other");
+        if(!q){
+            if(!results.length)$(".content small").textContent="Enter a place or address";
+            return;
+        }
+        // A new panel detaches the old target. Do not replace newer results after an asynchronous read.
+        searchTimer=setTimeout(async()=>{
+            if(!target.isConnected)return;
+            // Imported map IDs encode their validated bounds. Read one file at a time.
+            let incomplete=false,ids=[];
+            try{ids=await regionFiles.list();}catch(_){incomplete=true;}
+            for(const area of [...bundled,...ids.map(id=>({id,aliases:[]}))]){
+                if(!target.isConnected)return;
+                try{
+                    let entry;
+                    if(!area.name){
+                        entry=await regionFiles.read(area.id);
+                        if(!target.isConnected)return;
+                        if(!entry)continue;
+                        area.name=entry.name;
+                        if(matches(area))$("#areas").insertAdjacentHTML("beforeend",areaRow(area,areas.push(area)-1));
+                    }
+                    if(area.id===activeId)continue;
+                    let index=searchIndexes.get(area.id);
+                    if(!index){
+                        const pack=entry?JSON.parse(entry.raw):await loadRegion(area.id);
+                        if(!target.isConnected)return;
+                        index=window.localMap.index(pack,true);
+                        if(!area.id.startsWith("["))searchIndexes.set(area.id,index);
+                    }
+                    const hits=index.search(localQuery(text,area),[0,0]);
+                    for(const hit of hits.slice(0,5)){
+                        const i=others.push({area,hit})-1;
+                        target.insertAdjacentHTML("beforeend",'<button class="item" data-act="other-'+i+'">'+icon("location_on")+
+                            '<span>'+escape(hit.name)+'<small>'+escape(hit.kind)+' · '+escape(area.name)+'</small></span></button>');
+                    }
+                }catch(_){incomplete=true;}
+            }
+            if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length?"Available offline":
+                incomplete?"Some maps could not be searched":"No matches in offline maps. Check coverage in Maps.";
+        },160);
+    }
+    async function chooseArea(id,hit){
+        if(id!==activeId && (tracking||from||itinerary) && !confirm("Switch maps and end this route?"))return;
+        if(id===activeId){home();$("input").value="";return explore();}
+        const query=$("input").value;
+        try{
+            if(!await openRegion(id))return;
+            if(hit){$("input").value=query;select(hit);}
+        }
+        catch(_){toast("Could not open this offline map.");}
     }
     function locate(){
         if(tracking){if(gps){center=gps.slice();render();}return;}
         if(!navigator.geolocation) return toast("Location unavailable. Tap the map to choose a point.");
         toast("Finding your position…");
         const current=data;
-        navigator.geolocation.getCurrentPosition(pos=>{
+        navigator.geolocation.getCurrentPosition(async pos=>{
             if (current!==data) return;
             const {latitude,longitude,accuracy}=pos.coords;
             const p=project(latitude,longitude);
             if(!inside(p)) {
-                const ids=["","utah","missouri"];
-                const boxes=[[11.245,43.765,11.265,43.78],[-111.685,40.253,-111.651,40.282],[-92.36,38.929,-92.327,38.952]];
-                let match=boxes.findIndex(([w,s,e,n])=>longitude>=w&&longitude<=e&&latitude>=s&&latitude<=n);
-                if(match>=0)return openRegion(ids[match]).then(()=>{
-                    gps=project(latitude,longitude);select({name:"My location",kind:"GPS",point:gps});
-                }).catch(()=>toast("Could not open the local map."));
+                const covers=([w,s,e,n])=>longitude>=w&&longitude<=e&&latitude>=s&&latitude<=n;
+                let match=bundled.find(a=>covers(a.bounds))?.id;
+                if(match===undefined){
+                    try{match=(await regionFiles.list()).find(id=>covers(JSON.parse(id)));}catch(_){}
+                }
+                if(current!==data)return;
+                if(match!==undefined){
+                    if((from||itinerary) && !confirm("Switch maps and end this route?"))return;
+                    try{
+                        if(!await openRegion(match))return;
+                        gps=project(latitude,longitude);select({name:"My location",kind:"GPS",point:gps});
+                    }catch(_){toast("Could not open the local map.");}
+                    return;
+                }
                 return panel("Outside this map",coord(p)+" · Choose or import the area you need.",button("data","offline_pin","Maps","primary"));
             }
             gps=p; toast("Location accuracy ±"+Math.round(accuracy)+" m");select({name:"My location",kind:"GPS",point:p});
@@ -257,6 +364,7 @@
         const area=data;
         try{
             const state=await window.moquiDesktop?.state?.();
+            if(data!==area || $("input").value.trim()!==q)return;
             if(!state?.signedIn)return panel("Online address search","Sign in to use your server’s geocoder.",button("account","person","Sign in"));
             const result=await window.moqui.request("/apps/maps/Browse/search",{method:"GET",params:{q}});
             if(data!==area || $("input").value.trim()!==q)return;
@@ -275,6 +383,11 @@
         if(key.startsWith("play-")){
             const cue=itinerary?.steps[Number(key.slice(5))];
             if(cue)return walkGuide.enable().then(()=>walkGuide.say("preview",cue)).catch(()=>toast("Audio unavailable."));
+        }
+        if(key.startsWith("area-"))return chooseArea(areas[Number(key.slice(5))].id);
+        if(key.startsWith("other-")){
+            const {area,hit}=others[Number(key.slice(6))];
+            return chooseArea(area.id,hit);
         }
         if(key.startsWith("region-"))return switchRegion(regionIds[Number(key.slice(7))]);
         if(key.startsWith("pick"))return select(results[+key.slice(4)]);
@@ -321,7 +434,7 @@
         case "account":return openAccount();
         case "mic":return listen().catch(()=>{stopVoice();toast("Voice input unavailable.");});
         case "gps":return locate();
-        case "plus":case "minus":zoom=Math.min(6,Math.max(.12,zoom*(key==="plus"?1.5:1/1.5)));return render();
+        case "plus":case "minus":overview=false;zoom=Math.min(6,Math.max(.12,zoom*(key==="plus"?1.5:1/1.5)));return render();
         case "home":home();return action("clear");
         }
     }
@@ -356,7 +469,7 @@
                 zoom=Math.max(.12,Math.min(6,zoom*next/Math.max(span,1)));span=next;
                 const after=world(...mid);center=center.map((v,i)=>v+before[i]-after[i]);
             }
-            bound();render();
+            overview=false;bound();render();
         };
         canvas.onpointercancel=e=>{fingers.delete(e.pointerId);tap=null;};
         canvas.onpointerup=e=>{
@@ -421,7 +534,7 @@
         try { await openRegion(id); }
         catch(_){toast("Could not open the selected map.");}
     }
-    async function openRegion(id){
+    async function loadRegion(id){
         let next;
         if(id==="utah" || id==="missouri"){
             next=await (await fetch("/shell/start/"+id+"-walk.json")).json();
@@ -435,6 +548,12 @@
             if(!response.ok)throw Error("No starter data");
             next=await response.json();
         }
+        return next;
+    }
+    async function openRegion(id){
+        const ticket=++opening;
+        const next=await loadRegion(id);
+        if(ticket!==opening)return false;
         stopGuide();data=next;activeId=id;
         regionName=data.region?.name || "Central Florence";
         ({degrees,project,inside,size}=projection(data.region));
@@ -468,8 +587,8 @@
         }
         field.onclick=e=>{const b=e.target.closest("[data-act]");if(b)action(b.dataset.act);};
         $("form").onsubmit=e=>{e.preventDefault();stopVoice();$("input").blur();search($("input").value);};
-        $("input").oninput=e=>{stopVoice();if(e.target.value.trim().length>=2)list("Search results",api.search(e.target.value,center)); else explore();};
-        gestures($("canvas"));explore();
+        $("input").oninput=e=>{stopVoice();if(e.target.value.trim().length>=2)search(e.target.value); else explore();};
+        gestures($("canvas"));explore();return true;
     }
     async function boot(){
         field.innerHTML='<div class="loading">Opening offline map…</div>';

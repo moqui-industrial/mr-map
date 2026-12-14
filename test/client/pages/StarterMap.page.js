@@ -281,3 +281,90 @@ test("A local speech model reads street names, drops cancelled previews and neve
         Object.assign(AudioBufferSourceNode.prototype, {start, stop})
     }
 })
+
+test("At phone width, zooming out and dragging cannot strand the map in a corner",async()=>{
+    const canvas=document.querySelector("#field canvas");
+    document.querySelector('[data-act="home"]').click();
+    for(let i=0;i<9;i++) document.querySelector('[data-act="minus"]').click();
+    await new Promise(requestAnimationFrame);
+    const capture=canvas.setPointerCapture;
+    try{
+        canvas.setPointerCapture=()=>{};
+        for(const [type,x,y] of [["pointerdown",10,20],["pointermove",1800,2000],["pointerup",1800,2000]])
+            canvas.dispatchEvent(new PointerEvent(type,{pointerId:1,clientX:x,clientY:y}));
+    }finally{canvas.setPointerCapture=capture;}
+    await new Promise(requestAnimationFrame);
+    const pixels=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
+    for(const x of [10,canvas.width-10]) for(const y of [10,canvas.height-10]){
+        const offset=(y*canvas.width+x)*4;
+        const rgb=pixels.slice(offset,offset+3).join(",");
+        assert.ok(rgb!=="220,229,224","Blank map edge at "+x+","+y);
+    }
+});
+test("From Florence, search utah offline, open Provo and find a Missouri address",async()=>{
+    const get=s=>document.querySelector("#field "+s);
+    const find=q=>{get("input").value=q;get("input").dispatchEvent(new Event("input"));};
+    const until=selector=>new Promise(resolve=>{
+        if(get(selector))return resolve(get(selector));
+        const watch=new MutationObserver(()=>{if(get(selector)){watch.disconnect();resolve(get(selector));}});
+        watch.observe(document.getElementById("field"),{childList:true,subtree:true});
+    });
+    find("unmapped999xyz");
+    assert.ok(get('.content [data-act="close"]'));
+    assert.ok(get('.content [data-act="data"]'));
+    find("utah");
+    const result=get('[data-act="area-0"]');
+    assert.ok(result && result.textContent.includes("Provo River Parkway"),get(".content").textContent);
+    assert.ok(!get(".content").textContent.includes("No matches"));
+    result.click();
+    await until('canvas[aria-label*="Utah"]');
+    assert.equal(localStorage.getItem("map.active"),"utah");
+    find("3199 North Cottonwood Lane, Provo UT");
+    assert.ok(get(".item").textContent.includes("3199"));
+    find("715 West Stewart Rd, Columbia MO");
+    const address=await until('[data-act="other-0"]');
+    assert.ok(address.textContent.includes("West Stewart Road 715"),address.textContent);
+    address.click();
+    await until('canvas[aria-label*="Missouri"]');
+    assert.ok(get("h2").textContent.includes("West Stewart Road 715"));
+    find("Firenze");
+    get('[data-act="area-0"]').click();
+    await until('canvas[aria-label*="Florence"]');
+    assert.equal(localStorage.getItem("map.active"),"");
+    assert.ok(window.requests.every(url=>url.startsWith("/shell/start/")));
+});
+
+test("An imported map appears in search and opens from a GPS fix outside the starter maps",async()=>{
+    const region={name:"東京",bounds:[139.7,35.6,139.71,35.61],scale:111320*Math.cos(35.605*Math.PI/180),credits:"Test map"};
+    const pack={release:"test",region,places:[["東京駅","Station",100,100]],land:[],roads:[],
+        edges:[[0,1,3,"通り",[[100,100],[300,100]]]]};
+    const id=await regionFiles.install(new File([JSON.stringify(pack)],"area.json"));
+    const field=document.getElementById("field");
+    const get=s=>field.querySelector(s);
+    const previous=Object.getOwnPropertyDescriptor(navigator,"geolocation");
+    try{
+        const input=get("input");
+        input.value="東京";input.dispatchEvent(new Event("input"));
+        await new Promise(resolve=>{
+            const observer=new MutationObserver(()=>{
+                if(get('[data-act="other-0"]')){observer.disconnect();resolve();}
+            });
+            observer.observe(field,{childList:true,subtree:true});
+        });
+        assert.ok(get('[data-act="area-0"]').textContent.includes("東京"));
+        assert.ok(get('[data-act="other-0"]').textContent.includes("東京駅"));
+        let finished;
+        Object.defineProperty(navigator,"geolocation",{configurable:true,value:{
+            getCurrentPosition(fn){finished=fn({coords:{latitude:35.605,longitude:139.705,accuracy:5}});}
+        }});
+        get('[data-act="gps"]').click();
+        await finished;
+        assert.equal(localStorage.getItem("map.active"),id);
+        assert.ok(get("canvas").getAttribute("aria-label").includes("東京"));
+        assert.equal(get("h2").textContent,"My location");
+    }finally{
+        if(previous)Object.defineProperty(navigator,"geolocation",previous);else delete navigator.geolocation;
+        localStorage.removeItem("map.active");
+        await regionFiles.remove(id);
+    }
+});

@@ -17,8 +17,8 @@ A local map file and an account download currently use different formats.
 
 | Task | Reference source | MR Map behavior and remaining check |
 | --- | --- | --- |
-| Start with no account | data/World.mwm and WorldCoasts.mwm | Opens Florence. Add a low-detail world map and locate the correct package from GPS. |
-| Choose a region | data/countries.json, libs/storage/country_info_getter.cpp | Three small bundled areas and manual file import. Add a searchable worldwide catalog with coverage polygons and size estimates. |
+| Start with no account | data/World.mwm and WorldCoasts.mwm | Opens the last area or Florence. Locate can open a matching installed area. Add a low-detail world map. |
+| Choose a region | data/countries.json, libs/storage/country_info_getter.cpp | Search by name across three small bundled areas and manual file imports. Add a searchable worldwide catalog with coverage polygons and size estimates. |
 | Install and update | libs/storage/storage.cpp, downloader_queue_universal.cpp, libs/mwm_diff | The device keeps imports in IndexedDB. Replacing the same bounds uses one transaction. Add signed manifests, resumable download, space estimates, revision history and recovery after power loss. |
 | Download while moving | Android OnmapDownloader and DownloaderService | No automatic missing-area discovery or download queue in the starter. Ask before using mobile data. |
 | Render a map | libs/drape, drape_frontend, indexer | Canvas draws clipped regional features and labels. Large regions need tiled indexes, level of detail, rotation and frame-time tests. |

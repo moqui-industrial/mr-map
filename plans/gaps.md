@@ -7,7 +7,7 @@ Keep the network off until the trip ends. A server login, blank basemap or missi
 | --- | --- | --- |
 | DownloadRegion | Saved passes the map bounds to package setup. The device lists, filters, downloads, updates and removes prepared areas. | Publish named regions from one Overture release. Include street detail, addresses, places, trails, elevation and a routing graph. Check interrupted downloads, storage limits and atomic updates on Android. |
 | MeetAtPlace | Explore, Saved and People reuse one map. Decimal coordinates stay local during search. A fixed point uses the system share action. | Verify address coverage on a real download. Preserve the selection across the connected and downloaded screens. |
-| FindAndRoute | The starter supports local search, imported areas, walking routes and foreground voice cues. | Verify guidance on roads and trails with a phone. Add cross-region routing, driving and cycling. |
+| FindAndRoute | Search covers bundled and imported maps. GPS selects installed coverage. Walking routes and foreground voice cues use one area. | Verify guidance on roads and trails with a phone. Add cross-region routing, driving and cycling. |
 | AskByVoice | A downloaded dictation model can feed a place search. | Check recognition on hardware. Verify spoken turns with a locked screen and handle voice commands with confirmation for actions. |
 | ShareWithCircle | Create an invite-only circle, invite, accept, decline, leave and select one audience. The server controls ongoing access. | Verify multiple accounts and background operation. Add pause, battery state and member-change notices. Keep the existing five-minute stale marker. |
 | ReviewHistory and RecordOuting | A saved point can wait for sync. | Record tracks privately without service. Resume after restart. Replay, export and delete locally. Verify retention and account separation. |
@@ -16,7 +16,7 @@ Keep the network off until the trip ends. A server login, blank basemap or missi
 
 ## Android distribution
 
-The [release check](android-release.md) requires a signed APK and an in-place update through Obtainium. Both device checks remain open.
+The [release check](android-release.md) requires a signed APK and an in-place update through Obtainium. Direct Android upgrades passed on an emulator. Verify the Obtainium workflow separately.
 
 ## Evidence
 

@@ -12,9 +12,10 @@
     const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     const length = line => line.slice(1).reduce((sum, point, i) => sum + distance(point, line[i]), 0);
     const fold = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-    function index(data) {
+    function index(data, searchOnly=false) {
         const {project,inside} = projection(data.region);
         const points = data.places.map(([name, kind, x, y]) => ({name, kind, point: [x,y], key: fold(name), category: fold(kind)}));
+        if(searchOnly)return {search};
         const nodes = [], links = [];
         function add(a, b, name, shape) {
             nodes[a] = shape[0];
@@ -119,5 +120,5 @@
         }
         return {search, route, points};
     }
-    window.localMap = {projection,distance,index};
+    window.localMap = {projection,distance,index,fold};
 })();
