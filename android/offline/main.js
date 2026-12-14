@@ -137,8 +137,8 @@
     function explore(){
         tab="explore";
         if(outside){
-            panel("My location",outside.label+" · No street map here. Import a local map to walk.",
-                button("data","map","Offline maps","primary")+button("share","share","Share pin"));
+            panel("My location",outside.label+" · No street map here.",
+                button("nearby","download","Download here","primary")+button("data","map","Maps")+button("share","share","Share pin"));
         }else if(destination){
             panel("Choose a starting point","To "+destination.name+" · Search or tap the map",
                 button("route-gps","my_location","My location","primary")+button("cancel-start","close","Cancel"));
@@ -486,6 +486,10 @@
         case "people":tab=key;return panel("People","Sign in to manage live sharing. Sharing a pin sends only a fixed point.",button("account","person","Open account","primary"));
         case "voice-model":return voiceModel();
         case "voice-install":return voiceModel(true);
+        case "nearby":return nearby();
+        case "browse":return browse();
+        case "get-area":return startDownload();
+        case "cancel-download":job?.abort();return regions();
         case "data":return regions().catch(()=>toast("Could not access device storage."));
         case "import":return $("#map-file").click();
         case "starter":return chooseArea("");
@@ -582,15 +586,96 @@
                 (model.state==="present"?"":button("voice-install","download","Download on Wi-Fi","primary")));
         }catch(_){toast("Model unavailable. The bundled direction clips still work.");}
     }
+    let candidate,job,transfer="";
+    function nearby(){
+        if(job)return downloadStatus();
+        const point=outside?[outside.latitude,outside.longitude]:gps?degrees(gps):null;
+        const here=([lat,lon])=>offer({lat,lon,name:"Near "+lat.toFixed(3)+", "+lon.toFixed(3)});
+        if(point)return here(point);
+        if(!navigator.geolocation)return toast("Location unavailable. Search for a city instead.");
+        const request=++locationRequest;
+        toast("Finding your position…");
+        navigator.geolocation.getCurrentPosition(pos=>{
+            if(request===locationRequest)here([pos.coords.latitude,pos.coords.longitude]);
+        },()=>{if(request===locationRequest)toast("Location unavailable. Search for a city instead.");},
+            {enableHighAccuracy:true,timeout:15000,maximumAge:0});
+    }
+    async function browse(){
+        if(job)return downloadStatus();
+        panel("Download a map","Search offline for a city or enter latitude, longitude.","",
+            '<input id="city" type="search" placeholder="City or coordinates" aria-label="City or coordinates">'+
+            '<div id="towns"></div>'+button("nearby","my_location","Use my location"));
+        const input=$("#city"),target=$("#towns");
+        input.focus();
+        try{await locationOverview.load();}catch(_){target.textContent="City list unavailable. Enter coordinates.";}
+        if(!input.isConnected)return;
+        input.oninput=()=>{
+            const q=input.value.trim();
+            target.replaceChildren();
+            if(q.length<2)return;
+            const pair=/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/.exec(q);
+            const choices=pair?[{name:q,lat:+pair[1],lon:+pair[2]}]:locationOverview.cities(q);
+            for(const choice of choices){
+                const row=document.createElement("button");
+                row.className="item";row.textContent=choice.name;
+                row.onclick=()=>offer(choice);
+                target.append(row);
+            }
+            if(!choices.length)target.textContent="City not listed. Try coordinates or use your location.";
+        };
+        input.oninput();
+    }
+    function offer(place){
+        $(".notice").textContent="";
+        if(job)return downloadStatus();
+        candidate=place;
+        let id;
+        try{id=JSON.stringify(areaDownload.create(place.name,place.lat,place.lon).pack.region.bounds);}
+        catch(err){return toast(err.message);}
+        if(id===activeId||regionIds.includes(id))return chooseArea(id);
+        panel(place.name,"3 × 3 km · "+place.lat.toFixed(4)+", "+place.lon.toFixed(4),
+            button("get-area","download","Download","primary")+button("browse","search","Change area"),
+            "<p>Streets, walking routes, addresses and places where available. This covers one neighborhood.</p>"+
+            "<p>Use Wi-Fi. Transfers can exceed 100 MB. Keep the app open. Overture and AWS receive map file requests for this area.</p>");
+    }
+    function downloadStatus(){
+        panel("Downloading map",candidate.name,button("cancel-download","close","Cancel download"),
+            '<progress aria-label="Download in progress"></progress><p id="transfer">'+escape(transfer)+'</p>');
+    }
+    async function startDownload(){
+        if(job)return downloadStatus();
+        const controller=new AbortController();
+        job=controller;transfer="Connecting to Overture…";downloadStatus();
+        try{
+            const pack=await areaDownload.download({...candidate,signal:controller.signal,progress:(stage,count)=>{
+                transfer=stage+" · "+(count/1048576).toFixed(1)+" MB received";
+                if($("#transfer"))$("#transfer").textContent=transfer;
+            }});
+            if(controller.signal.aborted)return;
+            const id=await regionFiles.install(new File([JSON.stringify(pack)],"area.json"));
+            if(!regionIds.includes(id))regionIds.push(id);
+            if($("#transfer") && !controller.signal.aborted){
+                await openRegion(id);
+                toast("Available offline · "+pack.places.length+" searchable places and addresses");
+            }else toast("Map saved. Open it in Maps.");
+        }catch(error){
+            if(!controller.signal.aborted){
+                if($("#transfer"))panel("Download failed",String(error.message||error).slice(0,200),
+                    button("get-area","refresh","Retry","primary")+button("data","map","Offline maps"));
+                else toast("Map download failed. Your previous maps are unchanged.");
+            }
+        }finally{job=null;}
+    }
     async function regions(){
         tab="explore";
-        panel("Offline maps",regionName+" · Overture "+data.release,
-            button("import","file_open","Import map","primary")+button("account","download","Downloads"),
+        panel("Offline maps",job?transfer:"Stored on this device · Overture "+data.release,
+            button("browse","download",job?"View download":"Download map","primary")+
+            button("nearby","my_location","Near me"),
             '<input id="map-file" type="file" accept=".json,application/json" hidden>'+
-            '<div id="installed"></div>'+
+            '<div class="eyebrow">On this device</div><div id="installed"></div>'+
             (activeId.startsWith("[")?button("remove-region","delete","Remove current map"):"")+
             button("voice-model","volume_up","Offline voice")+button("credits","info","Data licenses")+
-            "<p>Import an MR Map region file from a trusted source. Walking routes stay within one map. Check posted access signs.</p>");
+            button("import","file_open","Import file")+button("account","person","Account maps"));
         const target=$("#installed");
         $("#map-file").onchange=async e=>{
             const file=e.target.files[0];
@@ -598,8 +683,7 @@
             try {await switchRegion(await regionFiles.install(file));}
             catch(_){toast("Map not installed. Check the file, size and available storage.");}
         };
-        target.innerHTML=button("starter","public","Central Florence")+
-            button("utah","hiking","Provo River Parkway · Utah")+button("missouri","hiking","Columbia MKT Trail · Missouri");
+        target.innerHTML=bundled.map(a=>button(a.id||"starter",a.id===activeId&&!outside?"check_circle":"map",a.name,"item")).join("");
         regionIds=await regionFiles.list();
         for(const [i,id] of regionIds.entries()){
             const record=await regionFiles.read(id);

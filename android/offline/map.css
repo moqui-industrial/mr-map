@@ -45,3 +45,7 @@
 #field.overview canvas {background:#addbe7}
 #field.locating canvas,#field.locating .rail,#field.locating .chips,#field.locating .credit {visibility:hidden}
 #field.locating {background:radial-gradient(circle at 50% 42%,#1967dc 0 8px,#fff 9px 11px,#b7d9e9 12px 35px,#dbece8 36px 70px,#eef5f2 71px)}
+#field #city {width:100%;border-radius:18px;background:#edf4f1;padding:0 16px;margin:12px 0}
+#field progress {width:100%;accent-color:var(--ink)}
+#field #installed .icon {color:var(--ink)}
+#field .eyebrow {margin-top:14px}

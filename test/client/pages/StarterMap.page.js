@@ -435,3 +435,41 @@ test("Denied GPS, a late fix and out-of-coverage GPS leave search usable",async(
     assert.ok(!field.classList.contains("overview"));
     assert.ok(window.requests.every(path=>path.startsWith("/shell/start/")));
 });
+
+test("Find the nearby download, search a city and keep the installed map after cancellation",async()=>{
+    const field=document.getElementById("field"),get=s=>field.querySelector(s);
+    const click=key=>get('[data-act="'+key+'"]').click();
+    const old=window.moquiDesktop;
+    let complete;
+    const previous=localStorage.getItem("map.active");
+    try{
+        window.moquiDesktop={packages:{overture:()=>new Promise(resolve=>{complete=resolve;})}};
+        click("data");click("browse");
+        await new Promise(requestAnimationFrame);
+        const input=get("#city");
+        input.value="Salt Lake City";input.dispatchEvent(new Event("input"));
+        assert.ok(get("#towns .item").textContent.includes("Salt Lake City"));
+        get("#towns .item").click();
+        assert.ok(get(".content").textContent.includes("3 × 3 km"));
+        click("get-area");
+        assert.ok(get("progress"));
+        click("cancel-download");
+        complete({status:200,body:"{}"});
+        await new Promise(requestAnimationFrame);
+        assert.equal(localStorage.getItem("map.active"),previous);
+        assert.equal(get("h2").textContent,"Offline maps");
+    }finally{window.moquiDesktop=old;}
+});
+test("The phone compiler preserves walking access and turns named streets into searchable entries",()=>{
+    const area=areaDownload.create("Neighborhood",40,-111);
+    const street={class:"residential",subtype:"road",names:{primary:"River Street"},
+        bbox:{xmin:-111.002,xmax:-111,ymin:40,ymax:40},geometry:{type:"LineString",coordinates:[[-111.002,40],[-111,40]]},
+        connectors:[{connector_id:"a",at:0},{connector_id:"b",at:1}],
+        access_restrictions:[{access_type:"denied",when:{mode:["foot"],heading:"backward"}}]};
+    area.accept("transportation/segment",street);
+    area.accept("transportation/segment",{...street,access_restrictions:[{access_type:"denied"}]});
+    const pack=area.finish();
+    assert.equal(pack.edges.length,1);
+    assert.equal(pack.edges[0][2],1);
+    assert.equal(pack.places[0][0],"River Street");
+});

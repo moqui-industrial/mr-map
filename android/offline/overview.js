@@ -53,5 +53,12 @@ window.locationOverview = (() => {
         ctx.fillStyle="#1967dc30";ctx.fill();
         ctx.beginPath();ctx.arc(cx,cy,9,0,2*Math.PI);ctx.fillStyle="#1967dc";ctx.fill();ctx.strokeStyle="white";ctx.stroke();
     }
-    return {load,draw};
+    function cities(text){
+        const query=localMap.fold(text);
+        if(query.length<2)return [];
+        return (atlas?.cities||[]).filter(([,,name,state,code])=>localMap.fold([name,state,code].join(" ")).includes(query))
+            .sort((a,b)=>Number(localMap.fold(b[2])===query)-Number(localMap.fold(a[2])===query)).slice(0,12)
+            .map(([lon,lat,city,state,code])=>({name:[city,state===city?null:state,code].filter(Boolean).join(", "),lat,lon}));
+    }
+    return {load,draw,cities};
 })();

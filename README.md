@@ -5,7 +5,12 @@ The ARM64 preview bundles central Florence and two small US walking maps.
 Search **Utah** or **Missouri** to open the included area. Search for a street address across offline maps.
 Use **Maps** to review the installed areas. Switching areas ends the current route.
 All three samples include house numbers. Coverage stops at each sample boundary.
-Use **Maps → Import map** for additional [region files](plans/android-release.md).
+Use **Maps → Download map** to search for a city or enter latitude and longitude.
+Select **Near me** to use the current position. Check the center and select **Download** on Wi-Fi.
+Keep the app open. Each download covers 3 × 3 km and may transfer over 100 MB.
+The phone reads public Overture files directly. The file requests reveal the general area to the data hosts.
+Street names, addresses, places and walking routes depend on local coverage.
+Use **Maps → Import file** for additional [region files](plans/android-release.md).
 The connected app adds shared maps and circles. Live updates require a network connection.
 Emergency delivery, background tracking and driving navigation are unverified.
 See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
@@ -50,13 +55,13 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.6` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.7` from the framework root.
 Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.
 The [Parquet reader source](android/vendor/reader.js) and [rebuild script](android/vendor/rebuild) accompany the bundled library.
 Run `android/vendor/rebuild` with npm to regenerate it. The Android build uses the checked-in bundle.
-Direct area downloads are still in development. Use [the region compiler](android/regions/region.py) and **Import map**.
+The phone [builds neighborhood maps](android/offline/download.js) locally. The [desktop compiler](android/regions/region.py) also supports custom regions.
 
 Follow the [release and offline checks](plans/android-release.md).
 The [map data notices](android/offline/credits.txt) apply separately from the [source license](LICENSE.md).

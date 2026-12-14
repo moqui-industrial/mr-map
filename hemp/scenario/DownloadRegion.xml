@@ -1,5 +1,6 @@
 <test-scenario story="story/DownloadRegion">
     <description>The client fixture in webroot/test/client/ShellMapsOffline.spec.js covers the shell. Repeat on a disconnected phone for release.</description>
+    <step id="cd0ct"><text>Search for a city offline. Select a neighborhood. Cancel the download. Check that existing maps are unchanged.</text><link type="tests" ref="story/DownloadRegion#ad4ct"/></step>
     <step id="cd1dl"><text>Download a region. Check progress, installed revision and size.</text><link type="tests" ref="story/DownloadRegion#ad5dl"/></step>
     <step id="cd2op"><text>Disable networking. Restart the app. Open the installed region without a catalog request.</text><link type="tests" ref="story/DownloadRegion#ad8op"/></step>
     <step id="cd3sr"><text>Search for an address and coordinates. Reject points outside the region. Save a place and find it once before synchronization.</text><link type="tests" ref="story/DownloadRegion#ad9sr"/></step>
