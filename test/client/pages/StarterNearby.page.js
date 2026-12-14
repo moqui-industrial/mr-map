@@ -74,7 +74,7 @@ test("Find nearby coffee offline, zoom, pan and open directions from an area res
     input.value="Gilli";input.dispatchEvent(new Event("input"));
     click("near-name");
     assert.ok(get(".item").textContent.includes("Gilli"));
-    assert.ok(window.requests.slice(before).every(path=>path==="/shell/start/overview.json"));
+    assert.ok(window.requests.slice(before).every(path=>["/shell/start/overview.json","/shell/start/retail.json"].includes(path)),window.requests.slice(before).join(","));
 });
 
 test("Search the corners of a rectangular view and exclude points below its sheet",()=>{

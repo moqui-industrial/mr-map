@@ -465,6 +465,13 @@
         }
         show(clipped?"Searching…":"");
         const [w,s,e,n]=bounds;
+        if(!localMap.category(text) && text.trim().length>=3){
+            try{
+                const stores=await branches(text,origin,useGPS?null:bounds);
+                if(!current())return;
+                if(stores.length){merge(stores);show("Straight line");}
+            }catch(_){ /* Keep the local and streamed map results. */ }
+        }
         if(stream && !/\d/.test(text)){
             try{
                 await locationOverview.load();
@@ -561,14 +568,23 @@
         if(hits.length)return list("Address results",hits.sort((a,b)=>distance(a.point,origin)-distance(b.point,origin)).slice(0,24));
         $(".content small").textContent=status||"No exact address in this area. Check the street and city.";
     }
-    let venues;
+    let venues,retail;
+    async function branches(text,origin,bounds){
+        if(!retail){
+            const response=await fetch("/shell/start/retail.json");
+            if(!response.ok)return [];
+            retail=await response.json();
+        }
+        return localMap.retailMatches(retail,text,degrees(origin),bounds)
+            .map(hit=>({...hit,point:project(hit.lat,hit.lon)}));
+    }
     async function businessResults(text,target){
         const current=()=>target.isConnected && $("input").value.trim()===text.trim();
         await locationOverview.load();
         if(!current())return;
         const fold=localMap.fold,city=locationOverview.businessCity(text,...degrees(center));
         const existing=results.length || others.length;
-        if(existing && !city)return false;
+        if(results.length && !city)return false;
         const query=city?.query||fold(text),match=localMap.placeMatcher(query);
         const origin=city?project(city.lat,city.lon):center.slice();
         const hits=[],group=localMap.category(query);
@@ -593,8 +609,8 @@
             accept(name,kind,project(lat,lon),town,state,address);
         }
         let status="";
-        if(city && !hits.length && stream){
-            const [x,y]=origin,box=[x-5000,y-5000,x+5000,y+5000];
+        if((city || others.length) && !hits.length && stream){
+            const [x,y]=origin,box=city?[x-5000,y-5000,x+5000,y+5000]:viewBox();
             $(".content small").textContent="Checking places…";
             status=await stream.search(geographic(box),"places",project,box,streaming,current,rows=>{
                 for(const [name,kind,x,y,,town,state,address] of rows)
@@ -602,7 +618,7 @@
             });
         }
         if(!current())return;
-        if(existing){
+        if(existing && city){
             const exact=hits.filter(hit=>hit.rank===0);
             if(!exact.length)return false;
             hits.splice(0,hits.length,...exact);
@@ -642,6 +658,17 @@
         searchTimer=setTimeout(async()=>{
             if(!target.isConnected)return;
             if(q.length>=3 && !/^\d+ /.test(q) && !areas.length){
+                try{
+                    const stores=await branches(text,center);
+                    if(!target.isConnected)return;
+                    if(stores.length){
+                        $(".content small").textContent="Stores · Straight line from map center";
+                        for(const hit of stores.slice(0,12)){
+                            $("#business").append(sectionRow(hit.name,metres(hit.gap)+" · "+hit.kind,()=>select(hit)));
+                        }
+                        return;
+                    }
+                }catch(_){ /* Continue with installed places. */ }
                 try{
                     const sites=await springs();
                     if(!target.isConnected)return;
@@ -714,7 +741,7 @@
                     if(target.childElementCount){$(".content small").textContent="Places";return;}
                 }catch(_){incomplete=true;}
             }
-            if(target.isConnected && stream && q.length>=3 && !/^\d/.test(q) && !areas.length && ((!results.length && !target.childElementCount) || (q.includes(" ") && (results.length || others.length)))){
+            if(target.isConnected && stream && q.length>=3 && !/^\d/.test(q) && !areas.length && ((!results.length && !target.childElementCount) || others.length || (q.includes(" ") && results.length))){
                 try{if(await businessResults(text,target))return;}catch(_){incomplete=true;}
             }
             if(target.isConnected && (submitted || q.length>=3 && !/\d/.test(q)) && !target.childElementCount && !areas.length && !others.length && !results.length && stream){

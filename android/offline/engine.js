@@ -452,5 +452,40 @@
         }
         return {search, nearby, route, points, pathApproach, trailLines, trailheads, trailRoutes};
     }
-    window.localMap = {projection,distance,index,fold,category,states,placeMatcher,springMatcher};
+    // Resolve chain names before searching individual branches. No search text leaves the device.
+    function retailMatches(directory,text,[latitude,longitude],bounds){
+        const q=fold(text).replace(/ near me$/,"").replace(/\b(stores?|shops?)\b/g," ").replace(/ +/g," ").trim();
+        if(q.length<3 || /^\d+ /.test(q))return [];
+        const hits=[],rad=Math.PI/180;
+        for(const [brand,kind,branches] of directory){
+            const key=fold(brand).replace(/ (store|shop)$/,"");
+            if(!key)continue;
+            const words=q.split(" ").filter(w=>w!=="in" && w!=="at");
+            let rank=0;
+            for(const part of key.split(" ")){
+                let i=words.indexOf(part);
+                if(i<0){
+                    i=words.findIndex(w=>nearWord(w,part));
+                    if(i<0){rank=Infinity;break;}
+                    rank++;
+                }
+                words.splice(i,1);
+            }
+            if(!Number.isFinite(rank))continue;
+            const locality=words.length?placeMatcher(words.join(" ")):null;
+            for(const [lat,lon,town,state,country,street,branch] of branches){
+                if(bounds && (lon<bounds[0] || lon>bounds[2] || lat<bounds[1] || lat>bounds[3]))continue;
+                const extra=locality?locality(fold([town,state,country,branch].join(" "))):0;
+                if(!Number.isFinite(extra))continue;
+                const h=Math.sin((lat-latitude)*rad/2)**2+Math.cos(latitude*rad)*Math.cos(lat*rad)*Math.sin((lon-longitude)*rad/2)**2;
+                const gap=12742000*Math.asin(Math.sqrt(Math.min(1,h)));
+                if(!bounds && !locality && gap>250000)continue;
+                const name=branch && !fold(branch).startsWith(key)?brand+" · "+branch:brand;
+                const detail=[street,town,state,country].filter(Boolean).join(", ");
+                hits.push({name,kind:detail||kind,lat,lon,gap,rank:rank+extra});
+            }
+        }
+        return hits.sort((a,b)=>a.rank-b.rank||a.gap-b.gap);
+    }
+    window.localMap = {retailMatches,projection,distance,index,fold,category,states,placeMatcher,springMatcher};
 })();

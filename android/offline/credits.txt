@@ -258,3 +258,7 @@ Tile selection uses OpenStreetMap contributors via Draw on a Map, ODbL 1.0.
 https://drawonamap.com/datasets/hot-springs-united-states/
 https://www.openstreetmap.org/copyright
 The location of a listing can differ from the spring or a public entrance.
+
+Retail directory: AllThePlaces, CC0 1.0, run 2026-12-05-13-32-33.
+https://www.alltheplaces.xyz/
+https://creativecommons.org/publicdomain/zero/1.0/

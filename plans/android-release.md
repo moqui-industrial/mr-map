@@ -88,3 +88,17 @@ Use one pinned Overture release per run. Record its date, licenses and import co
 
 The framework checks remove their test regions. Build persistent packages separately with licensed street tiles and Overture data.
 Repeat the searches on the disconnected device. Check storage and memory on a larger package before release.
+
+## Offline retail search
+
+The bundled directory supplements Overture Places for supported store chains.
+Search a brand, a brand with a city, or a branch name with its brand.
+Without a city or branch, results cover up to 250 km from the map center.
+Search this area limits results to the viewport. Distances are straight-line estimates.
+
+To refresh the directory, download the [AllThePlaces output archive](https://www.alltheplaces.xyz/).
+Run `python3 android/regions/retail.py /path/to/output.zip` from the repository root.
+Record the archive run identifier in `android/offline/credits.txt`.
+The importer keeps point locations for selected retail categories with a brand ID and at least two branches.
+Check the branch count and run StarterStream before publishing.
+Listings are a snapshot. Check the retailer for recent moves and closures.

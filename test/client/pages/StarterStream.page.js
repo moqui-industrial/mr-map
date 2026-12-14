@@ -159,6 +159,40 @@ test("Drop pins and search for springs without starting a download outside walki
     assert.ok(get("#region-options").textContent.includes("Australia"));
 });
 
+test("Find a nearby retail branch across map boundaries before a distant offline match",async()=>{
+    const stores=[["Sample Store","electronics",[
+        [0,0.5,"Harbor","West","AA","1 Main Road","Mall"],
+        [0,0.1,"Village","West","AA","2 Market Road","East"],
+        [10,10,"Elsewhere","South","BB","3 Market Road","West"]]]];
+    for(const query of ["Sample","Sample Store","Sampl shop","Sample Stores near me"]){
+        const hits=localMap.retailMatches(stores,query,[0,0]);
+        assert.deepEqual(hits.map(p=>p.lon),[.1,.5]);
+    }
+    assert.equal(localMap.retailMatches(stores,"Sample in Harbor",[0,0])[0].lon,.5);
+    assert.equal(localMap.retailMatches(stores,"Sample",[0,0],[0,-1,.2,1]).length,1);
+    assert.equal(localMap.retailMatches(stores,"Sample bakery",[0,0]).length,0);
+    const directory=await (await fetch("/shell/start/retail.json")).json();
+    for(const name of ["Apple Store","Best Buy"]){
+        const [,,rows]=directory.find(row=>row[0]===name);
+        assert.ok(rows.length>100);
+        assert.ok(localMap.retailMatches(directory,name,rows[0].slice(0,2))[0].gap<1);
+    }
+    const field=document.getElementById("field"),input=field.querySelector("input");
+    input.value="Apple Store";input.dispatchEvent(new Event("input"));
+    await new Promise(resolve=>{
+        const watch=new MutationObserver(()=>{
+            if(field.querySelector("#business .item") || field.querySelector("#other .item")){
+                watch.disconnect();resolve();
+            }
+        });
+        watch.observe(field,{childList:true,subtree:true});
+    });
+    const row=field.querySelector("#business .item");
+    assert.ok(row?.textContent.includes("Apple Store"),field.textContent);
+    row.click();
+    assert.ok(field.querySelector('[data-act="directions"]'));
+    assert.ok(!window.requests.some(path=>path.toLowerCase().includes("apple")));
+});
 test("Find a business outside the visible walking map by name and city with streaming off",async()=>{
     const get=s=>document.querySelector("#field "+s);
     get('[data-act="data"]').click();
