@@ -60,10 +60,19 @@ window.areaDownload=(()=>{
         if(w< -180||e>180)throw Error("Choose an area away from the date line.");
         const region={name:name.slice(0,80),bounds:[w,s,e,n],scale,credits:"© OpenStreetMap contributors · Overture Maps Foundation "+release+
             " · Transportation, addresses and places. See https://docs.overturemaps.org/attribution/"};
-        const pack={release,region,land:[],roads:[],edges:[],places:[]};
+        const pack={release,region,land:[],roads:[],edges:[],places:[],connectors:[]};
         const nodes=new Map(),seen=new Set(),sources=new Set();
         const intersects=([x,y,r,t])=>x<=e && r>=w && y<=n && t>=s;
         const inside=([x,y])=>x>=w && x<=e && y>=s && y<=n;
+        // Within `m` metres of the square. Edges that cross the edge keep their outer part, up to 2.5 km.
+        const near=m=>([x,y])=>x>=w-m/scale && x<=e+m/scale && y>=s-m/111110 && y<=n+m/111110;
+        const reach=near(2500),border=p=>!inside(p) || !near(-300)(p);
+        const named=new Set();
+        function connect(link,p){
+            const id=node(link);
+            if(border(p) && !named.has(id) && link.connector_id.length<=64){named.add(id);pack.connectors.push([id,link.connector_id]);}
+            return id;
+        }
         const xy=([x,y])=>[Math.round((x-w)*scale*10)/10,Math.round((n-y)*1111100)/10];
         function point(label,kind,p,address){
             if(!label || !inside(p))return;
@@ -109,7 +118,7 @@ window.areaDownload=(()=>{
                 if(!c.connector_id || !Number.isFinite(target) || Math.abs(distances[k]-target)>.5){prev=null;continue;}
                 if(prev && k>prev.k){
                     const path=coords.slice(prev.k,k+1);
-                    if(path.every(inside))pack.edges.push([node(prev.c),node(c),mask,title||row.class,path.map(xy),attributes(row)]);
+                    if(path.every(reach))pack.edges.push([connect(prev.c,path[0]),connect(c,path.at(-1)),mask,title||row.class,path.map(xy),attributes(row)]);
                 }
                 prev={c,k};
             }

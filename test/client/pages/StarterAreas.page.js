@@ -238,6 +238,33 @@ test("Keep every walkable class with its surface and prefer trails over a busy r
     assert.ok(trip.steps.every(s=>s.name==="Ridge Trail"));
     assert.ok(trip.metres>400 && trip.metres<500);
 });
+test("Join two adjacent walking sections at their shared connectors and route across the edge",()=>{
+    const first=areaDownload.create("West",40,-111);
+    const [w,s,e,n]=first.pack.region.bounds,width=e-w;
+    const second=areaDownload.create("East",40,e+width/2);
+    const segment=(name,a,b,ids)=>({class:"path",subtype:"road",names:{primary:name},
+        bbox:{xmin:Math.min(a[0],b[0]),xmax:Math.max(a[0],b[0]),ymin:Math.min(a[1],b[1]),ymax:Math.max(a[1],b[1])},
+        geometry:{type:"LineString",coordinates:[a,b]},connectors:[{connector_id:ids[0],at:0},{connector_id:ids[1],at:1}]});
+    const west=[e-.01,40],inA=[e-.001,40],inB=[e+.001,40],east=[e+.01,40];
+    const rows=[segment("West Trail",west,inA,["w","x1"]),segment("Edge Trail",inA,inB,["x1","x2"]),segment("East Trail",inB,east,["x2","e"])];
+    for(const row of rows){first.accept("transportation/segment",row);second.accept("transportation/segment",row);}
+    const a=first.finish(),b=second.finish();
+    regionFiles.validate(a);regionFiles.validate(b);
+    assert.ok(a.edges.some(x=>x[3]==="Edge Trail") && b.edges.some(x=>x[3]==="Edge Trail"));
+    assert.ok(a.connectors.some(c=>c[1]==="x2") && b.connectors.some(c=>c[1]==="x1"));
+    // Each file alone cannot reach the other side.
+    const alone=localMap.index(a),pa=localMap.projection(a.region).project;
+    assert.equal(alone.route(pa(40,e-.009),pa(40,e+.009)),null);
+    const joined=regionFiles.join(a,[b]),{project}=localMap.projection(joined.region);
+    assert.equal(joined.coverage.length,2);
+    assert.equal(joined.edges.filter(x=>x[3]==="Edge Trail").length,1);
+    const trip=localMap.index(joined).route(project(40,e-.009),project(40,e+.009));
+    assert.ok(trip && !trip.incomplete);
+    assert.ok(trip.metres>1400 && trip.metres<1600,String(trip.metres));
+    assert.ok(regionFiles.covers(joined,project(40,e+.009)));
+    assert.ok(!regionFiles.covers(joined,project(40,e+width*1.2)));
+    assert.equal(regionFiles.join(a,[areaDownload.create("Far",41,-111).pack]),a);
+});
 test("Rank a building above apartment numbers on a numbered street",()=>{
     const index=localMap.index({edges:[],places:[
         ["East 400 South 7 210","Address",10,10],["East 400 South 210 1","Address",12,10],

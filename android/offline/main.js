@@ -276,14 +276,16 @@
         const goal=destination;
         const valid=()=>request===locationRequest && destination===goal;
         $(".notice").textContent="";
-        if(inside(p.point) && inside(goal.point))return showWalk(p);
+        if(regionFiles.covers(data,p.point) && regionFiles.covers(data,goal.point))return showWalk(p);
         const start=degrees(p.point),end=degrees(goal.point);
-        const covers=([w,s,e,n])=>[start,end].every(([lat,lon])=>lat>=s && lat<=n && lon>=w && lon<=e);
+        // A file that holds either end. Its neighbours open with it, so the joined map may hold both.
+        const covers=([w,s,e,n])=>[start,end].some(([lat,lon])=>lat>=s && lat<=n && lon>=w && lon<=e);
         panel("Finding a walking route",p.name+" → "+goal.name,button("cancel-start","close","Cancel"));
         let ids=[];
         try{ids=await regionFiles.list();}catch(_){}
         async function use(id){
             if(!valid() || !await openRegion(id,request))return false;
+            if(![start,end].every(q=>regionFiles.covers(data,project(...q))))return false;
             destination={...goal,point:project(...end)};
             const origin={...p,point:project(...start)};
             if(p.kind==="GPS"){gps=origin.point;fixTime=Date.now();}
@@ -326,7 +328,11 @@
     function showWalk(p){
         const direct=api.route(p.point,destination.point);
         const route=(!direct || direct.incomplete)?api.pathApproach(p.point,destination.point)||direct:direct;
-        if(!route){explore();return toast("No connected walk here. Choose a mapped entrance.");}
+        if(!route){
+            const gap=[p.point,destination.point].find(q=>!regionFiles.covers(data,q));
+            if(gap)return missingMap(gap,(gap===p.point?"The start":"The destination")+" is outside your downloaded walking maps.");
+            explore();return toast("No connected walk here. Choose a mapped entrance.");
+        }
         from=p;picked=destination;destination=null;itinerary=route;
         $("input").blur();$("input").value="";
         if(picked.kind!=="Last shared position")remember(picked);
@@ -358,6 +364,18 @@
         picked={name:route.steps[0].name,kind:"Path",point:route.line.at(-1)};
         $("input").value="";
         fit(route.line);explore();
+        // Say before departure that the trail runs on past the downloaded files.
+        const edge=[route.line[0],route.line.at(-1)].find(atMapEdge);
+        if(edge)missingMap(edge,"This trail reaches the edge of your downloaded walking maps. Download the next area before you go.",true);
+    }
+    // A point within 60 m of the edge of the downloaded files, where no other file continues.
+    const atMapEdge=q=>[[60,0],[-60,0],[0,60],[0,-60]].some(([dx,dy])=>!regionFiles.covers(data,[q[0]+dx,q[1]+dy]));
+    function missingMap(point,message,keep=false){
+        const [lat,lon]=degrees(point);
+        const text=message+" Missing area: "+lat.toFixed(4)+", "+lon.toFixed(4)+".";
+        if(keep){$(".notice").textContent=text;return;}
+        panel("Download needed",text,button("get-missing","download","Download this area","primary")+button("close","close","Close"));
+        $('[data-act="get-missing"]').onclick=()=>confirmDownload({lat,lon,name:"Map section",km:6});
     }
     function select(p){
         if(destination)return routeFrom(p);
@@ -1540,7 +1558,24 @@
             if(!response.ok)throw Error("No starter data");
             next=await response.json();
         }
-        return next;
+        return id?joinNeighbours(next,id):next;
+    }
+    // Open installed walking files beside this one as one map, so routes cross file edges.
+    async function joinNeighbours(next,id){
+        let ids=[];
+        try{ids=await regionFiles.list();}catch(_){return next;}
+        const [w,s,e,n]=next.region.bounds,others=[];
+        for(const other of ids){
+            if(other===id)continue;
+            const [a,b,c,d]=JSON.parse(other);
+            // Chains of files join transitively. Read only files within about 50 km.
+            if(a>e+.6 || c<w-.6 || b>n+.45 || d<s-.45)continue;
+            try{
+                const pack=JSON.parse((await regionFiles.read(other)).raw);
+                regionFiles.validate(pack);others.push(pack);
+            }catch(_){console.warn("Skipped an unreadable map file");}
+        }
+        return others.length?regionFiles.join(next,others):next;
     }
     async function openRegion(id,request){
         const ticket=++opening;
@@ -1548,7 +1583,7 @@
         if(ticket!==opening || (request!==undefined && request!==locationRequest))return false;
         leaveOverview();
         stopGuide();moved=false;planning=false;field.classList.remove("planning");data=next;activeId=id;
-        regionName=data.region?.name || "Central Florence";
+        regionName=(data.region?.name || "Central Florence")+(data.joined?.length>1?" + "+(data.joined.length-1)+" joined":"");
         ({degrees,project,inside,size}=projection(data.region));
         personalKey="map.device.pins.v1"+id;
         pins=[];

@@ -77,6 +77,18 @@ def surface(r):
 nodes={}
 def node(item):
     return nodes.setdefault(item['connector_id'],len(nodes))
+w0,s0,e0,n0 = bounds
+reach = box(w0-2500/scale, s0-2500/111110, e0+2500/scale, n0+2500/111110)
+inner = box(w0+300/scale, s0+300/111110, e0-300/scale, n0-300/111110)
+named = set()
+result['connectors'] = []
+def connect(item, xy):
+    from shapely import Point
+    i = node(item)
+    if i not in named and not inner.contains(Point(*xy[:2])) and len(item['connector_id']) <= 64:
+        named.add(i)
+        result['connectors'].append([i, item['connector_id']])
+    return i
 for r,line in records('segment'):
     if r['subtype'] != 'road' or line.geom_type!='LineString': continue
     name=(r['names'] or {}).get('primary') or ''
@@ -99,8 +111,9 @@ for r,line in records('segment'):
     if not directions: continue
     links=sorted(r['connectors'] or [],key=lambda c:c['at'])
     for a,b,part in split_edges(line,links):
-        if not region.covers(part):continue
-        result['edges'].append([node(a),node(b),int('forward' in directions)+2*int('backward' in directions),name or r['class'],points(part),
+        # As android/offline/download.js: keep up to 2.5 km past the edge and name border connectors.
+        if not reach.covers(part):continue
+        result['edges'].append([connect(a,part.coords[0]),connect(b,part.coords[-1]),int('forward' in directions)+2*int('backward' in directions),name or r['class'],points(part),
             [r['class'] or 'unknown',r.get('subclass') or '',surface(r)]])
 
 seen=set()

@@ -202,7 +202,7 @@ test("One GPS jump to a parallel return leg cannot skip the first turn", () => {
 })
 for (const [fault, shape] of [
     ["a disconnected junction", [[600, 100], [700, 100]]],
-    ["a detour outside the region", [[300, 100], [400, -100], [700, 100]]]
+    ["a detour more than 3 km outside the region", [[300, 100], [400, -3100], [700, 100]]]
 ]) test("Reject a replacement with " + fault + " and retain the installed map", async () => {
     const pack = {
         region: {name: "Sample", bounds: [0, 0, 0.01, 0.01], scale: 111320 * Math.cos(0.005 * Math.PI / 180), credits: "Test"},
