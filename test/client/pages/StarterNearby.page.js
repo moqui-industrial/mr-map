@@ -33,6 +33,13 @@ test("Find nearby coffee offline, zoom, pan and open directions from an area res
     const before=window.requests.length;
     click("find-Coffee");
     assert.ok(field.classList.contains("nearby"));
+    const grip=get(".sheet-grip"),beforeExpand=get(".content").clientHeight;
+    grip.click();
+    assert.equal(grip.getAttribute("aria-label"),"Show map");
+    assert.ok(get(".content").clientHeight>beforeExpand);
+    grip.click();
+    assert.equal(get(".content").clientHeight,beforeExpand);
+    assert.equal(get("h2").textContent,"Coffee");
     assert.ok(!get('[data-act^="radius-"]'));
     click("near-gps");
     assert.ok(get(".content small").textContent.includes("My location"));
@@ -90,4 +97,21 @@ test("Search thermal features across the viewport without city or download resul
     input.value="hot springs";input.dispatchEvent(new Event("input"));
     assert.equal(field.querySelector("h2").textContent,"Hot springs");
     assert.ok(!field.querySelector(".content").textContent.match(/Download|Search online|Search server/));
+});
+
+test("Find a named spring outside the current map without opening the download picker",async()=>{
+    const field=document.getElementById("field"),get=s=>field.querySelector(s);
+    const input=get("input");
+    input.value="Saratoga Hot Springs Utah";
+    input.dispatchEvent(new Event("input"));
+    const target=get("#other");
+    await new Promise(resolve=>{
+        const observer=new MutationObserver(()=>{observer.disconnect();resolve();});
+        observer.observe(target,{childList:true});
+    });
+    assert.ok(target.textContent.includes("Saratoga Hot Springs"));
+    target.querySelector("button").click();
+    assert.equal(get("h2").textContent,"Saratoga Hot Springs");
+    assert.ok(get('[data-act="save"]') && get('[data-act="share"]'));
+    assert.ok(!field.classList.contains("planning"));
 });

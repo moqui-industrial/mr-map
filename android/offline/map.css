@@ -86,3 +86,13 @@
 #field #region-options:not(:empty) {max-height:34dvh;overflow:auto;border-bottom:1px solid #bccbc7}
 #field #suggested .item {background:#e1f4ee;border-radius:16px;padding:12px;margin:8px 0}
 #field #installed:not(:empty)::before {content:"On this device";display:block;font-weight:600;color:var(--ink);margin-top:14px}
+#field .sheet-grip {display:none}
+#field.nearby .sheet-grip {display:flex;width:100%;min-height:30px;touch-action:none;border-radius:26px 26px 0 0}
+#field .sheet-grip span {width:42px;height:5px;background:#bbc8c6;border-radius:5px}
+#field.nearby .content {padding-top:0}
+#field.nearby.expanded .content {height:calc(100dvh - 150px - env(safe-area-inset-top) - env(safe-area-inset-bottom));max-height:none}
+#field.nearby.expanded .rail,#field.nearby.expanded .area-refresh,#field.nearby.expanded .tile-state,#field.nearby.expanded .ruler {display:none}
+#field.nearby.expanded .rowline {position:sticky;top:0;background:white;z-index:1}
+#field.downloads nav {display:none}
+#field.downloads .content {max-height:calc(100dvh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+#field.downloads .rowline {position:sticky;top:0;background:white;z-index:1}

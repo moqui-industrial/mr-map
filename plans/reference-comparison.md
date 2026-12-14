@@ -13,14 +13,27 @@ The [map engine](../android/offline/engine.js), [guidance](../android/offline/na
 The server supplies [circle services](../service/mr/map/CircleServices.xml) and framework Maps screens.
 A local map file and an account download currently use different formats.
 
+## Android walkthrough and interaction choices
+
+| Task | Observed | Decision |
+| --- | --- | --- |
+| Find a spring | Google Maps offered localities and streets while typing. Selecting Saratoga Hot Springs opened a place card with Directions, Call, Share and Save. | Show indexed springs for a category query. Let a named spring open a pin even outside installed maps. Only offer supported actions. |
+| Plan a route | Google Maps offered a start, destination, swap control and travel modes. | Keep the walking option explicit. Do not offer driving or transit without the required networks. |
+| Save a region | Organic Maps asked for World and optionally the local map. Download Maps showed installed files, search and sizes. Utah search returned North and South among other names. | Bundle an overview, group sections by state and offer one action for the whole state. Keep custom walking sections separate. |
+| See people | Paralino required joining first. Its [map sheet](https://github.com/paralino/paralino/blob/29c636b4f937f3237686861c911cece2b4e49f84/core-ui/core-ui-map/src/commonMain/kotlin/app/paralino/core/ui/map/MainMapSheet.kt) changes height and lists members and devices. | Keep the map usable without joining. Separate a one-time pin from live account sharing. Expand search results without losing the map. |
+
+The Google Maps checks used the installed Android app. No private source code was available.
+The Organic Maps North download started. Its completion and route results were not verified.
+Paralino sharing and history were reviewed in source. No external account was created.
+
 ## Organic Maps
 
 | Task | Reference source | MR Map behavior and remaining check |
 | --- | --- | --- |
-| Start with no account | data/World.mwm and WorldCoasts.mwm | Requests a fresh fix on startup. Centers a matching offline map or shows the Natural Earth overview. Offer a local download outside street coverage. |
-| Choose a region | data/countries.json, libs/storage/country_info_getter.cpp | Search installed maps. Select a 3 km square from GPS, city search or coordinates. Add a searchable worldwide catalog with coverage polygons and size estimates. |
+| Start with no account | data/World.mwm and WorldCoasts.mwm | Requests a fresh fix on startup. Centers a matching offline map or shows the Natural Earth overview. Read missing tiles when streaming is enabled. |
+| Choose a region | data/countries.json, libs/storage/country_info_getter.cpp | Search worldwide regions and download whole groups. Add coverage polygons and advance size estimates. |
 | Install and update | libs/storage/storage.cpp, downloader_queue_universal.cpp, libs/mwm_diff | The device keeps imports in IndexedDB. Replacing the same bounds uses one transaction. Add signed manifests, resumable download, space estimates, revision history and recovery after power loss. |
-| Download while moving | Android OnmapDownloader and DownloaderService | A missing area offers a download. The user confirms before transfer. Add a resumable queue and Wi-Fi enforcement. |
+| Download while moving | Android OnmapDownloader and DownloaderService | Use the browsing cache. Reserve permanent downloads for Maps. Add background transfer and Wi-Fi controls. |
 | Render a map | libs/drape, drape_frontend, indexer | Canvas draws clipped regional features and labels. Large regions need tiled indexes, level of detail, rotation and frame-time tests. |
 | Day, night, accessibility | Android maplayer and resource themes | A light map has labeled controls. Add night colors, larger labels, contrast checks and TalkBack route controls. |
 | Find addresses | libs/search/geocoder.cpp, postcode_points.cpp, reverse_geocoder.cpp | All three samples have address points. Add local postal, unit, interpolation and reverse lookup across all files. |
@@ -60,7 +73,7 @@ A local map file and an account download currently use different formats.
 2. Check both road and trail walks in [the offline tests](../test/client/pages/StarterMap.page.js). Walk them with an actual phone before treating field behavior as verified.
 3. Check a wrong turn, poor signal, missed announcement, screen lock, app kill and restart. Record each failure separately.
 4. Verify one region download includes addresses, paths, map detail, graph, notices and guidance. Check atomic replacement, storage pressure and rollback.
-5. Confirm that an explicit online search uses the configured provider. Check that ordinary typing stays local.
+5. Check that the search text stays on the device. Verify cached results with streaming disabled.
 6. Verify destinations survive a signed upgrade. Clear the history and check that no saved pin is deleted.
 7. Test emergency and sharing workflows independently with consenting accounts. Show the last fix time. Never report delivery without confirmation.
 

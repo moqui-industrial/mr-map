@@ -13,6 +13,6 @@
     <step id="ctrail"><text>Walk the Provo River Parkway and MKT Trail samples both ways. Exclude segments without walking access.</text><link type="tests" ref="story/FindAndRoute#ar4pf"/></step>
     <step id="cvoice"><text>Hear the advance notice and turn once each. Mute speech. Test foreground and locked screen separately.</text><link type="tests" ref="story/FindAndRoute#ar7tn"/></step>
     <step id="cmiss"><text>Reject poor fixes. After repeated accurate off-route fixes, recalculate or show that no route exists.</text><link type="tests" ref="story/FindAndRoute#ar8rr"/></step>
-    <step id="cfind"><text>Keep typing local. Choose online search explicitly. Route to a result and check destination history offline.</text><link type="tests" ref="story/FindAndRoute#ar1sr"/></step>
+    <step id="cfind"><text>Keep typing local. Read missing tiles when streaming is enabled. Keep the query on the device. Route to a result and check destination history offline.</text><link type="tests" ref="story/FindAndRoute#ar1sr"/></step>
     <step id="cjour"><text>Preview the walking route in perspective. Pause, switch to 2D and return without changing the actual GPS position.</text><link type="tests" ref="story/FindAndRoute#ar4pf"/></step>
 </test-scenario>
