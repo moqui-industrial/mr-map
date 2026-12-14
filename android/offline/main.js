@@ -15,6 +15,7 @@
     let personalKey;
     let pins=[];
 
+    let destination=null, locationRequest=0;
     let data, api, center=size.map(v=>v/2), zoom=.82, picked=null, from=null, itinerary=null, gps=null, tab="explore";
     let width, height, ctx, frame=0, toastId, results=[], speech, recorder, voiceSeq=0;
     const home = () => { center=size.map(v=>v/2); zoom=.82; };
@@ -30,7 +31,7 @@
         zoom=Math.max(zoom,width/size[0],height/size[1]);
         const left=width/(2*zoom), top=height*.44/zoom, bottom=height*.56/zoom;
         // A boundary marker needs clearance from the search field and bottom sheet.
-        const pin=tracking?gps:picked?.point;
+        const pin=tracking?gps:(picked||destination)?.point;
         const margin=(gap,limit)=>pin?Math.max(0,limit/zoom-gap):0;
         const x=pin?.[0],y=pin?.[1];
         center=[Math.max(left-margin(x,24),Math.min(size[0]-left+margin(size[0]-x,24),center[0])),
@@ -108,7 +109,7 @@
         }
         if(itinerary) {stroke(itinerary.line,"white",9);stroke(itinerary.line,"#126bd5",5);}
         for(const p of pins) marker(p.point,"#e1942c",5);
-        marker(from?.point,"#115848",8);marker(picked?.point,"#d84f3e",9);marker(gps,"#186eda",8);
+        marker(from?.point,"#115848",8);marker((picked||destination)?.point,"#d84f3e",9);marker(gps,"#186eda",8);
         ctx.restore();
     }
     const landmarks = [
@@ -124,6 +125,7 @@
         center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
     }
     function panel(title,subtitle,actions="",body=""){
+        field.classList.toggle("searching",title==="Search results");
         $(".content").innerHTML='<div class="rowline"><div><h2>'+escape(title)+'</h2><small>'+escape(subtitle)+'</small></div>'+
             (title===regionName&&!picked&&!from&&!body?button("data","offline_pin","Map details","",false):button("close","close","Close","",false))+
             '</div>'+(actions?'<div class="actions">'+actions+'</div>':"")+body;
@@ -132,20 +134,49 @@
     }
     function explore(){
         tab="explore";
-        if(itinerary) {
+        if(destination){
+            panel("Choose a starting point","To "+destination.name+" · Search or tap the map",
+                button("route-gps","my_location","My location","primary")+button("cancel-start","close","Cancel"));
+        }else if(itinerary) {
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
-                "Walking network only · "+metres(itinerary.startGap)+" to start · "+metres(itinerary.endGap)+" from end",
+                from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · "+metres(itinerary.endGap)+" from end",
                 (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute"):button("guide","navigation","Start voice","primary"))+
                 button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
         } else if(picked) {
             panel(picked.name,picked.kind+" · "+coord(picked.point),
-                (from?button("walk","directions_walk","Walk here","primary"):button("start","flag","Start here","primary"))+
+                (from?button("walk","directions_walk","Walk here","primary"):(button("directions","directions_walk","Directions","primary")+button("start","flag","Start here")))+
                 button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))?"Remove":"Save")+button("share","share","Share"));
         } else if(from) panel("Choose a destination","From "+from.name,button("clear","close","Cancel"));
-        else panel(regionName,"Available offline");
+        else panel(regionName,"Available offline · "+metres(size[0])+" × "+metres(size[1]),
+            button("gps","my_location","My location","primary")+button("data","map","Offline maps"));
         render();
     }
+    function routeFrom(p){
+        locationRequest++;$(".notice").textContent="";
+        const route=api.route(p.point,destination.point);
+        if(!route){explore();return toast("No connected walk here. Choose another starting point.");}
+        from=p;picked=destination;destination=null;itinerary=route;
+        $("input").blur();$("input").value="";
+        remember(picked);fit(route.line);explore();
+    }
+    function routeGPS(){
+        const request=++locationRequest;
+        const valid=()=>request===locationRequest && destination;
+        const fallback=message=>{if(valid()){explore();toast(message);}};
+        if(!navigator.geolocation)return fallback("GPS unavailable. Search or tap a start.");
+        toast("Finding your location…");
+        navigator.geolocation.getCurrentPosition(pos=>{
+            if(!valid())return;
+            const {latitude,longitude,accuracy}=pos.coords;
+            const point=project(latitude,longitude);
+            if(!inside(point))return fallback("Your location is outside this map. Choose a start inside it.");
+            if(!(accuracy<=50))return fallback("GPS is imprecise. Choose a start or retry.");
+            $(".notice").textContent="";
+            gps=point;routeFrom({point,name:"My location",kind:"GPS"});
+        },()=>fallback("Could not get your location. Search or tap a start."),{enableHighAccuracy:true,timeout:10000});
+    }
     function select(p){
+        if(destination && inside(p.point))return routeFrom(p);
         if(!inside(p.point)){
             if(!p.usedAt)remember(p);
             return panel(p.name,"Outside this area · "+coord(p.point)+" · recorded in destination history",
@@ -185,7 +216,7 @@
             (a.id==="utah"||a.id==="missouri"?" · Limited area":"")+'</small></span></button>';
     }
     function search(text){
-        clearTimeout(searchTimer);
+        clearTimeout(searchTimer);locationRequest++;$(".notice").textContent="";
         tab="explore"; if($("input").value!==text)$("input").value=text;
         const q=window.localMap.fold(text);
         const matches=a=>q && (window.localMap.fold(a.name).includes(q)||a.aliases.includes(q));
@@ -241,7 +272,7 @@
         },160);
     }
     async function chooseArea(id,hit){
-        if(id!==activeId && (tracking||from||itinerary) && !confirm("Switch maps and end this route?"))return;
+        if(id!==activeId && (tracking||from||itinerary||destination) && !confirm("Switch maps and end this route?"))return;
         if(id===activeId){home();$("input").value="";return explore();}
         const query=$("input").value;
         try{
@@ -380,6 +411,7 @@
 
     function action(key) {
         if(key!=="mic") stopVoice();
+        if(key!=="route-gps")locationRequest++;
         if(key.startsWith("play-")){
             const cue=itinerary?.steps[Number(key.slice(5))];
             if(cue)return walkGuide.enable().then(()=>walkGuide.say("preview",cue)).catch(()=>toast("Audio unavailable."));
@@ -389,7 +421,7 @@
             const {area,hit}=others[Number(key.slice(6))];
             return chooseArea(area.id,hit);
         }
-        if(key.startsWith("region-"))return switchRegion(regionIds[Number(key.slice(7))]);
+        if(key.startsWith("region-"))return chooseArea(regionIds[Number(key.slice(7))]);
         if(key.startsWith("pick"))return select(results[+key.slice(4)]);
         if(key.startsWith("find-"))return search(key.slice(5));
         switch(key){
@@ -399,7 +431,15 @@
         case "online":return online();
         case "history":return list("Destination history",history());
         case "erase":if(confirm("Clear destination history for this map on this device?"))localStorage.removeItem(personalKey+".destinations");return action("saved");
-        case "close": case "clear": stopGuide();picked=from=itinerary=null; $("input").value=""; return explore();
+        case "directions":
+            destination=picked;picked=null;$("input").value="";explore();return routeGPS();
+        case "route-gps":return routeGPS();
+        case "cancel-start":locationRequest++;picked=destination;destination=null;$(".notice").textContent="";return explore();
+        case "close":
+            if(field.classList.contains("searching")){
+                $("input").blur();$("input").value="";return explore();
+            }
+        case "clear": stopGuide();locationRequest++;destination=picked=from=itinerary=null; $("input").value=""; return explore();
         case "explore":return explore();
         case "saved":tab=key;return list("Saved on this device",pins);
         case "people":tab=key;return panel("People","Sign in to manage live sharing. Sharing a pin sends only a fixed point.",button("account","person","Open account","primary"));
@@ -407,8 +447,8 @@
         case "voice-install":return voiceModel(true);
         case "data":return regions().catch(()=>toast("Could not access device storage."));
         case "import":return $("#map-file").click();
-        case "starter":return switchRegion("");
-        case "utah":case "missouri":return switchRegion(key);
+        case "starter":return chooseArea("");
+        case "utah":case "missouri":return chooseArea(key);
         case "remove-region":return removeCurrent().catch(()=>toast("Could not remove the map."));
         case "credits":return (data.region ? Promise.resolve(data.region.credits) : fetch("/shell/start/credits.txt").then(r=>r.text()))
             .then(s=>panel("Map credits",regionName,"","<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>"+escape(s)+"</pre>"));
@@ -433,7 +473,7 @@
         }
         case "account":return openAccount();
         case "mic":return listen().catch(()=>{stopVoice();toast("Voice input unavailable.");});
-        case "gps":return locate();
+        case "gps":return destination?routeGPS():locate();
         case "plus":case "minus":overview=false;zoom=Math.min(6,Math.max(.12,zoom*(key==="plus"?1.5:1/1.5)));return render();
         case "home":home();return action("clear");
         }
@@ -563,7 +603,7 @@
             localStorage.setItem("map.active",id);
             pins=JSON.parse(localStorage.getItem(personalKey)||"[]");
         }catch(_){}
-        picked=from=itinerary=gps=null;results=[];home();
+        locationRequest++;destination=picked=from=itinerary=gps=null;results=[];home();
         api=window.localMap.index(data);
         for(const item of [...data.land,...data.roads]){
             const path=item[typeof item[1]==="string"?2:1];
@@ -577,8 +617,8 @@
             '<section class="panel"><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><div class="content"></div><nav>'+
             button("explore","explore","Explore")+button("saved","bookmarks","Saved")+button("people","group","People")+'</nav></section>';
         $("canvas").setAttribute("aria-label","Street map of "+regionName);
-        $("input").placeholder="Search "+regionName;
-        $("input").setAttribute("aria-label",$("input").placeholder);
+        $("input").placeholder="Search places, addresses or maps";
+        $("input").setAttribute("aria-label","Search places, addresses or maps");
         if(data.region)$(".credit").textContent="© OpenStreetMap contributors · Overture · Maps";
         if(id==="utah" || id==="missouri"){
             $(".chips").innerHTML=button("data","offline_pin","Maps")+
@@ -597,7 +637,12 @@
         if(id) {
             try {await openRegion(id);}
             catch(_){await openRegion("");toast("Could not restore the selected map.");}
-        } else await openRegion("");
+        } else {
+            await openRegion("");
+            if(id===null)panel("Where are you going?","Choose an offline area or use your location.",
+                button("gps","my_location","My location","primary")+button("data","map","All maps"),
+                bundled.map(a=>button(a.id||"starter","map",a.name,"item")).join(""));
+        }
         document.addEventListener("visibilitychange",()=>{if(document.hidden){stopVoice();if(tracking){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}});
         window.addEventListener("resize",render);
     }

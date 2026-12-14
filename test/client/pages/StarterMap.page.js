@@ -334,6 +334,40 @@ test("From Florence, search utah offline, open Provo and find a Missouri address
     assert.ok(window.requests.every(url=>url.startsWith("/shell/start/")));
 });
 
+test("Choose the destination first and walk from GPS or a manual start after denial",()=>{
+    const get=s=>document.querySelector("#field "+s);
+    const click=key=>get('[data-act="'+key+'"]').click();
+    const pick=q=>{
+        const input=get("input");
+        input.value=q;input.dispatchEvent(new Event("input"));
+        assert.ok(get(".item").getBoundingClientRect().top<220);
+        click("pick0");
+    };
+    const previous=Object.getOwnPropertyDescriptor(navigator,"geolocation");
+    let permitted=true;
+    Object.defineProperty(navigator,"geolocation",{configurable:true,value:{
+        getCurrentPosition(success,fail){
+            if(permitted)success({coords:{latitude:43.771803,longitude:11.248943,accuracy:6}});
+            else fail();
+        }
+    }});
+    try{
+        pick("Caffè Gilli");click("directions");
+        assert.ok(get('[data-act="guide"]'),get(".content").textContent);
+        assert.ok(get(".content").textContent.includes("My location → Gilli"));
+        click("clear");
+        permitted=false;
+        pick("Caffè Gilli");click("directions");
+        assert.ok(get('[data-act="route-gps"]'));
+        assert.ok(get(".content").textContent.includes("To Gilli"));
+        pick("Via dei Fossi 51");
+        assert.ok(get('[data-act="steps"]'),get(".content").textContent);
+        assert.ok(get(".content").textContent.includes("→ Gilli"));
+        click("clear");
+    }finally{
+        if(previous)Object.defineProperty(navigator,"geolocation",previous);else delete navigator.geolocation;
+    }
+});
 test("An imported map appears in search and opens from a GPS fix outside the starter maps",async()=>{
     const region={name:"東京",bounds:[139.7,35.6,139.71,35.61],scale:111320*Math.cos(35.605*Math.PI/180),credits:"Test map"};
     const pack={release:"test",region,places:[["東京駅","Station",100,100]],land:[],roads:[],

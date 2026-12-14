@@ -12,8 +12,8 @@ See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
 
 ## Walk offline
 
-1. Select an origin by search, a map tap or the location control. Choose **Start here**.
-2. Select a destination. Choose **Walk here**. Check the distances between the pins and the mapped path.
+1. Search for a destination or tap it on the map. Select **Directions**.
+2. Allow location access or search for a starting point. Check the distances between the pins and the mapped path.
 3. Tap **Steps** to hear a preview. Choose **Start voice** with GPS permission and keep the map visible.
 4. Use **Saved → Destinations** to review or clear this map’s local history.
 
@@ -46,7 +46,7 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.4` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.5` from the framework root.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.
 The [Parquet reader source](android/vendor/reader.js) and [rebuild script](android/vendor/rebuild) accompany the bundled library.

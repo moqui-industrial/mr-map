@@ -34,3 +34,10 @@
 #field[hidden] {display:none}
 #field .record {color:#ae322c;font-weight:700}
 @media (max-height:530px){#field .chips{display:none}#field .rail{top:80px}#field .content{max-height:39dvh}}
+#field.searching .chips,#field.searching .rail,#field.searching nav,#field.searching .credit {display:none}
+#field.searching .panel {top:calc(env(safe-area-inset-top) + 74px);bottom:auto;left:12px;right:12px;border-radius:22px;box-shadow:var(--shade)}
+#field.searching .content {max-height:calc(100dvh - 96px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:10px 16px}
+#field.searching .rowline h2 {font-size:16px}
+#field.searching .item span {overflow-wrap:anywhere}
+#field .area .icon {color:var(--ink);background:#dff3ec;padding:9px;border-radius:14px}
+#field .area small {color:#126457}
