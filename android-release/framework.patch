@@ -1227,3 +1227,16 @@ index be94e9d1a..618d3a228 100644
      # Optional trusted assets for a branded Android entry page, kept out of the shared shell.
      if [ "$command" != init ] && [ -n "${MOQUI_ANDROID_SHELL:-}" ]; then
          [ -f "$MOQUI_ANDROID_SHELL/index.html" ] || die "MOQUI_ANDROID_SHELL needs an index.html"
+--- a/crates/moqui-mobile/gen/android/app/proguard-rules.pro
++++ b/crates/moqui-mobile/gen/android/app/proguard-rules.pro
+@@ -115,3 +115,10 @@
+     public <init>(android.content.Context, androidx.work.WorkerParameters);
+     public static void start(android.content.Context);
+ }
++
++# The native runtime looks up this method by name and descriptor at startup.
++# Keep it even when the generated Tauri rules are absent from the build stage.
++-keep class org.moqui.mobile.TauriActivity {
++    public app.tauri.plugin.PluginManager getPluginManager();
++}
++-keepnames class app.tauri.plugin.PluginManager

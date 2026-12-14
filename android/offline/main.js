@@ -8,6 +8,8 @@
     document.body.append(field);
     const icon = name => '<span class="icon" aria-hidden="true">'+name+'</span>';
     const button = (action,symbol,label,cl="",text=true) => '<button type="button" class="'+cl+'" aria-label="'+label+'" data-act="'+action+'">'+icon(symbol)+(text?label:"")+'</button>';
+    const issueMenu = () => (window.moquiIssueReport?.postMessage?'<details class="issue-menu"><summary aria-label="More options">⋮</summary>'+
+             button("issue-report","feedback","Report an issue")+'</details>':'');
     const escape = s => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
     const $ = sel => field.querySelector(sel);
     const coord = p => degrees(p).map(n=>n.toFixed(5)).join(", ");
@@ -1472,8 +1474,7 @@
         }
         field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div id="people-pins"></div><div class="top"><form>'+icon("search")+
             '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+
-            (window.moquiIssueReport?.postMessage?'<details class="issue-menu"><summary aria-label="More options">⋮</summary>'+
-             button("issue-report","feedback","Report an issue")+'</details>':'')+'</form>'+
+            issueMenu()+'</form>'+
             '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
@@ -1488,8 +1489,15 @@
         $("input").oninput=e=>{locationRequest++;stopVoice();if(e.target.value.trim().length>=2)search(e.target.value,false); else explore();};
         resultsSheet();gestures($("canvas"));explore();return true;
     }
+    function startup(message){
+        field.innerHTML='<div class="top">'+issueMenu()+'</div><div class="loading">'+message+'</div>';
+        field.onclick=e=>{
+            const key=e.target.closest("[data-act]")?.dataset.act;
+            if(key==="account" || key==="issue-report")action(key);
+        };
+    }
     async function boot(){
-        field.innerHTML='<div class="loading">Opening offline map…</div>';
+        startup("Opening offline map…");
         let id;
         try {id=localStorage.getItem("map.active");}catch(_){}
         if(id) {
@@ -1502,5 +1510,8 @@
         document.addEventListener("visibilitychange",()=>{if(document.hidden){if(!recorder?.pending)stopVoice();if(tracking){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}});
         window.addEventListener("resize",render);
     }
-    boot().catch(err=>{console.error(err);field.innerHTML='<div class="loading">Starter map unavailable. '+button("account","person","Open account","primary")+'</div>';field.onclick=openAccount;});
+    boot().catch(err=>{
+        console.error(err);
+        startup("Starter map unavailable. "+button("account","person","Open account","primary"));
+    });
 })();

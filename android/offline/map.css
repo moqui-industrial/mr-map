@@ -73,9 +73,13 @@
 #field .journey .primary {background:#58ead6;color:#062c34}
 #field .ruler {position:absolute;left:14px;bottom:calc(100% + 32px);text-align:center;font:600 11px/16px system-ui;background:#ffffffe0;border:solid #183e44;border-width:0 2px 2px;white-space:nowrap;pointer-events:none}
 #field.searching .ruler {display:none}
-#field.planning .chips,#field.planning nav,#field.planning .top {display:none}
+#field.planning .chips,#field.planning nav,#field.planning .top form > :not(.issue-menu),#field.planning .top form:not(:has(.issue-menu)) {display:none}
+#field.planning .top {left:auto}
+#field.planning .top form {padding:0}
+#field .top:has(.issue-menu[open]) {z-index:6}
 #field.planning .content {max-height:36dvh}
 #field.planning .rail {top:calc(env(safe-area-inset-top) + 12px)}
+#field.planning:has(.issue-menu) .rail {top:calc(env(safe-area-inset-top) + 70px)}
 #field.planning p {font-size:13px;margin:6px 0}
 #field .tile-state {position:absolute;right:12px;bottom:calc(100% + 32px);border-radius:12px;padding:3px 9px;color:#124e4a;background:#ffffffed;font-size:12px;pointer-events:none}
 #field.searching .tile-state,#field.locating .ruler {display:none}
@@ -127,3 +131,4 @@
 #field .issue-menu {position:relative}
 #field .issue-menu summary {list-style:none;display:grid;place-items:center;font-size:24px;width:44px;height:44px;cursor:pointer}
 #field .issue-menu button {position:absolute;top:48px;right:0;white-space:nowrap;z-index:5;padding:0 16px;background:white;box-shadow:var(--shade)}
+#field .top > .issue-menu {float:right;background:white;border-radius:50%;box-shadow:var(--shade);z-index:6}
