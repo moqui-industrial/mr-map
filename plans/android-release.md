@@ -102,3 +102,15 @@ Record the archive run identifier in `android/offline/credits.txt`.
 The importer keeps point locations for selected retail categories with a brand ID and at least two branches.
 Check the branch count and run StarterStream before publishing.
 Listings are a snapshot. Check the retailer for recent moves and closures.
+
+## Background downloads
+
+Start a regional download from Maps. The Android data sync service owns the transfer.
+It uses the same local storage and tile installer as the map. Only the installed app can start the service.
+Android can display progress and Pause in a notification. Return to Maps to inspect the transfer.
+Choose the same region to resume it. Completed tile batches and shared tile ownership survive interruptions.
+A custom walking section is saved in one operation. Restart an interrupted walking section from the beginning.
+
+For the release check, start a region with several batches. Switch apps and check that more batches commit.
+Return to Maps, pause and resume the region. Check the saved region after relaunch with networking off.
+Force-stop, Android time limits, storage limits and network failures can interrupt a download.

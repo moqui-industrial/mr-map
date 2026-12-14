@@ -1184,6 +1184,33 @@
             {enableHighAccuracy:true,timeout:15000,maximumAge:0});
     }
     let catalog,sectionJob;
+    const transferPort=window.mapTransfer;
+    function backgroundJob(payload){
+        if(!sectionJob){
+            sectionJob={status:"Preparing…",control:{abort:()=>transferPort.postMessage("pause")}};
+            transferPort.postMessage(JSON.stringify(payload));
+        }
+        sectionProgress();
+    }
+    function connectTransfers(){
+        if(!transferPort)return;
+        transferPort.onmessage=event=>{
+            const update=JSON.parse(event.data);
+            const visible=$('[data-act="pause-section"]');
+            if(update.state==="running"){
+                sectionJob={status:update.label,control:{abort:()=>transferPort.postMessage("pause")}};
+                if(visible)$(".content small").textContent=update.label;
+                const row=$('[data-act="show-section"]');
+                if(row)row.textContent=update.label;
+            }else if(sectionJob){
+                sectionJob=null;
+                if(visible || $('[data-act="show-section"]'))regions();
+                toast(update.label||"Check downloads in Maps.");
+            }
+        };
+        transferPort.postMessage("status");
+        document.addEventListener("visibilitychange",()=>{if(!document.hidden)transferPort.postMessage("status");});
+    }
     const sectionLeaves=node=>node.children?node.children.flatMap(sectionLeaves):[node];
     function sectionRow(label,detail,run){
         const row=document.createElement("button");
@@ -1234,18 +1261,19 @@
     function confirmSection(parts,back){
         const total=parts.reduce((n,p)=>n+streetStream.ranges(p.bounds).reduce((s,b)=>s+b.count,0),0);
         panel("Download offline",parts.map(p=>p.name).join(", "),"",
-            "<p>"+total.toLocaleString()+" tiles before reuse. Large regions can take several GB. Use Wi-Fi and keep this screen open.</p>"+
+            "<p>"+total.toLocaleString()+" tiles before reuse. Large regions can take several GB. Use Wi-Fi.</p>"+
             "<p>Includes roads, places and addresses. Download a walking section separately for turn-by-turn routes.</p>"+
             '<div id="section-actions"></div>');
         $("#section-actions").append(sectionRow("Download",parts.length+" sections",()=>installSections(parts,back)),sectionRow("Cancel","Return to list",back));
     }
     function sectionProgress(){
         if(!sectionJob)return regions();
-        panel("Downloading offline",sectionJob.status,"","<p>Keep the map open. You can resume a paused download.</p>"+button("pause-section","pause","Pause"));
+        panel("Downloading offline",sectionJob.status,"",(transferPort?"<p>Downloading in the background. You can close the map or lock your phone.</p>":"<p>Keep this window open during the transfer.</p>")+button("pause-section","pause","Pause"));
     }
     async function installSections(parts,back){
         if(sectionJob)return sectionProgress();
         const control=new AbortController();
+        if(transferPort)return backgroundJob({parts});
         const task=sectionJob={control,status:"Preparing…"};
         sectionProgress();
         try{
@@ -1349,7 +1377,7 @@
         panel(place.name,"",button("get-area","download","Download","primary")+button("browse","search","Change area"),
             '<div class="radii">'+[3,6,12,24].map(k=>'<button data-act="size-'+k+'" aria-pressed="'+(k===candidate.km)+'">'+k+' km</button>').join("")+'</div>'+
             "<p>Pan to position the square. Save streets, walking routes, places and addresses where available.</p>"+
-            "<p>Keep open on Wi-Fi. Transfers can exceed 100 MB. Overture and AWS receive map file requests for this area.</p>");
+            "<p>Use Wi-Fi. Transfers can exceed 100 MB. Overture and AWS receive map file requests for this area.</p>");
         planning=true;field.classList.add("planning");moved=true;center=project(place.lat,place.lon);
         zoom=Math.max(.001,Math.min(width*.72,height*.31)/(candidate.km*1000));
         updateSelection();
@@ -1375,6 +1403,8 @@
             }
             if(controller.signal.aborted)return;
             const sectionName=candidate.name==="Map section" ? candidate.lat.toFixed(3)+", "+candidate.lon.toFixed(3) : candidate.name;
+            if(transferPort)return backgroundJob({area:{lat:candidate.lat,lon:candidate.lon,km:candidate.km,
+                name:sectionName.slice(0,66)+" · "+candidate.km+" km"}});
             const pack=await areaDownload.download({...candidate,name:sectionName.slice(0,66)+" · "+candidate.km+" km",signal:controller.signal,progress:(stage,count)=>{
                 transfer=stage+" · "+(count/1048576).toFixed(1)+" MB received";
                 if($("#transfer"))$("#transfer").textContent=transfer;
@@ -1561,6 +1591,7 @@
         if(people && sessionStorage.getItem("map.return.people")==="yes")tab="people";
         else locate(true);
         people?.boot();
+        connectTransfers();
         document.addEventListener("visibilitychange",()=>{if(document.hidden){if(!recorder?.pending)stopVoice();if(tracking){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}});
         window.addEventListener("resize",render);
     }

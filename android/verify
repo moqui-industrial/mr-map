@@ -55,6 +55,10 @@ def inspect(path):
 code, version = inspect(args.candidate)
 voice = Path(__file__).resolve().parent / "voice"
 with zipfile.ZipFile(args.candidate) as archive:
+    for name in ("engine","regions","stream","reader","download","tiles","transfer"):
+        source = (voice if name=="transfer" else voice.parent/"offline") / (name+".js")
+        if archive.read("assets/transfer/" + name + ".js") != source.read_bytes():
+            parser.error(f"Wrong download worker asset {name}")
     files = ["SHA256SUMS", "DIRECTIONS.sha256"]
     for line in (line for manifest in files for line in (voice / manifest).read_text().splitlines()):
         digest, name = line.split()

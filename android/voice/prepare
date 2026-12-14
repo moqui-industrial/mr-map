@@ -31,5 +31,7 @@ if ! (cd "$cache/assets" && sha256sum -c --status -) < DIRECTIONS.sha256; then
     (cd "$cache/assets" && sha256sum -c -) < DIRECTIONS.sha256
 fi
 mkdir -p "$cache/java"
-cp ShellExtension.kt "$cache/java/"
+cp ShellExtension.kt MapTransfer.kt "$cache/java/"
 cp rules.pro "$cache/"
+mkdir -p "$cache/assets/transfer"
+cp ../offline/{tiles,regions,stream,reader,engine,download}.js transfer.js "$cache/assets/transfer/"

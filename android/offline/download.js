@@ -105,6 +105,7 @@ window.areaDownload=(()=>{
         }};
     }
     function bytes(answer){
+        if(answer.bytes)return answer.bytes;
         if(!answer.bodyBase64)return new TextEncoder().encode(answer.body);
         const raw=atob(answer.bodyBase64),out=new Uint8Array(raw.length);
         for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);

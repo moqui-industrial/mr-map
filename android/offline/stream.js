@@ -42,6 +42,11 @@ window.streetStream=(()=>{
                 const end=Math.min(length,i+2097152);
                 const r=await read(url,offset+i,offset+end);
                 if(r.status!==206)throw Error("Tile server unavailable");
+                if(r.bytes){
+                    if(r.bytes.byteLength!==end-i)throw Error("Incomplete tile");
+                    data.set(r.bytes,i);
+                    continue;
+                }
                 const chunk=atob(r.bodyBase64);
                 if(chunk.length!==end-i)throw Error("Incomplete tile");
                 for(let j=0;j<chunk.length;j++)data[i+j]=chunk.charCodeAt(j);

@@ -4,14 +4,14 @@ MR Map combines place search, walking routes, saved pins and invite-only locatio
 The ARM64 and x86-64 preview bundles central Florence and small walking maps in Provo, Orem and Columbia.
 Open **Maps** and search for a region. Select **United States → Utah → Download all of Utah**, or choose North or South.
 The [catalog](android/offline/catalog-notices.txt) contains 1,166 regions. These downloads include roads, places and addresses.
-Keep the app open during transfer. Pause and resume large downloads from Maps. Walking directions require a local walking section.
+Android downloads continue while you use other apps. Pause and resume regional downloads from Maps. Walking directions require a local walking section.
 Use **Maps** to review the installed areas. Large regions can use several GB. Switching areas ends the current route.
 All four samples include house numbers. Search **Orem Public Library** or **58 N State St, Orem, UT 84057**.
 New downloads keep postal fields when available. Older downloads need a new extract for full postal searches. Local search and routing use the selected section.
 Use **Maps → City or coordinates** to search for a city or enter latitude and longitude.
 Select **Near me** to use the current position. Check the center and select **Download** on Wi-Fi.
 Use **Maps → Download walking section** to select the map center. Choose a square with sides of 3, 6, 12 or 24 km.
-Pan to position the square. Tap **Download** and keep the app open. Transfers can exceed 100 MB.
+Pan to position the square. Tap **Download**. Return to **Maps** to open the saved section. Transfers can exceed 100 MB.
 Wait for **Available offline**. Dense sections above the 32 MB map limit require a smaller square.
 Pan or zoom outside a saved area to stream streets, water and parks. Recent tiles use a separate 64 MB cache.
 Use **Maps → Map settings → Stream map** to disable network requests for browsing. **Clear browsing cache** keeps installed sections.
