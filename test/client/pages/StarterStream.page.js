@@ -58,3 +58,16 @@ test("Read visible tiles once and reopen the same area from IndexedDB without ne
         assert.equal(reads,tiles.length);
     }finally{vectorMaps.PMTiles=original;vectorMaps.decode=decode;}
 });
+test("Keep generalized street segments, draw rivers as lines and preserve lake islands",()=>{
+    const original=vectorMaps.decode;
+    const path=[{x:0,y:0},{x:10,y:20},{x:25,y:0}];
+    const feature=(type,geometry)=>({type,extent:4096,properties:{},loadGeometry:()=>geometry});
+    const layer=(...features)=>({length:features.length,feature:i=>features[i]});
+    try{
+        vectorMaps.decode=()=>({segment:layer(feature(2,[path])),water:layer(feature(2,[path]),feature(3,[path,path]))});
+        const shapes=streetStream.parse(new ArrayBuffer(0),{n:1024,x:194,y:386,z:10});
+        assert.ok(shapes.some(s=>s.kind==="road"));
+        assert.ok(shapes.some(s=>s.kind==="river"));
+        assert.equal(shapes.find(s=>s.kind==="water").holes.length,1);
+    }finally{vectorMaps.decode=original;}
+});

@@ -10,12 +10,12 @@ window.locationOverview = (() => {
             cityIndex=atlas.cities.map(city=>({city,key:localMap.fold(city.slice(2,5).join(" "))}));
         }
     }
-    function draw(ctx,w,h,fix){
+    function draw(ctx,w,h,fix,underLabels){
         const {latitude:lat,longitude:lon,accuracy,scale}=fix;
         const dx=fix.dx||Math.max(.15,Math.cos(lat*Math.PI/180))*scale;
         const cx=w/2,cy=h*(fix.background ? .44 : .42);
         ctx.fillStyle="#addbe7";ctx.fillRect(0,0,w,h);
-        if(!atlas)return;
+        if(!atlas){underLabels?.();return;}
         const path=([west,south,east,north,points],offset)=>{
             if((east+offset-lon)*dx < -cx || (west+offset-lon)*dx>cx ||
                (lat-north)*scale>h-cy || (lat-south)*scale < -cy)return false;
@@ -39,7 +39,7 @@ window.locationOverview = (() => {
             for(const line of atlas.borders)path(line,offset);
             ctx.stroke();
         }
-        const labels=[];
+        const labels=underLabels?.()||[];
         ctx.font="600 13px system-ui";ctx.textBaseline="middle";ctx.lineWidth=3;
         for(const [x,y,name] of atlas.cities){
             const u=cx+wrap(x-lon)*dx,v=cy+(lat-y)*scale;

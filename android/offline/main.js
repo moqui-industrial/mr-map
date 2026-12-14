@@ -36,9 +36,9 @@
         const [north,west]=degrees(world(0,0)),[south,east]=degrees(world(width,height));
         const bounds=[west,south,east,north];
         if(moved || outside)atlasLoad??=locationOverview.load().then(render).catch(()=>{atlasLoad=null;});
-        if(!atlasLoad){ctx.fillStyle="#e9efdf";ctx.fillRect(0,0,width,height);}
-        else locationOverview.draw(ctx,width,height,{latitude:lat,longitude:lon,scale:zoom*111110,dx:width/(east-west),background:true});
-        stream?.draw(ctx,bounds,width,(y,x)=>pixel(project(y,x)),streaming && moved);
+        const drawTiles=()=>stream?.draw(ctx,bounds,width,(y,x)=>pixel(project(y,x)),streaming && moved);
+        if(!atlasLoad){ctx.fillStyle="#e9efdf";ctx.fillRect(0,0,width,height);drawTiles();}
+        else locationOverview.draw(ctx,width,height,{latitude:lat,longitude:lon,scale:zoom*111110,dx:width/(east-west),background:true},drawTiles);
     }
     function line(points) {
         for(let i=0;i<points.length;i++) {
@@ -405,12 +405,18 @@
             if(![latitude,longitude,accuracy].every(Number.isFinite)||Math.abs(latitude)>90||Math.abs(longitude)>180||accuracy<0)return failed();
             const label=latitude.toFixed(5)+", "+longitude.toFixed(5)+" · ±"+metres(accuracy);
             $(".notice").textContent="";
-            if(!inside(project(latitude,longitude))){
-                const covers=([w,s,e,n])=>longitude>=w&&longitude<=e&&latitude>=s&&latitude<=n;
-                let match=bundled.find(a=>covers(a.bounds))?.id;
-                if(match===undefined){
-                    try{match=(await regionFiles.list()).find(id=>covers(JSON.parse(id)));}catch(_){}
-                }
+            const covers=([w,s,e,n])=>longitude>=w&&longitude<=e&&latitude>=s&&latitude<=n;
+            const local=inside(project(latitude,longitude));
+            let match;
+            if(!local || (startup && !activeId.startsWith("["))){
+                try{
+                    const area=id=>{const [w,s,e,n]=JSON.parse(id);return (e-w)*(n-s);};
+                    match=(await regionFiles.list()).filter(id=>covers(JSON.parse(id))).sort((a,b)=>area(b)-area(a))[0];
+                }catch(_){}
+                if(!current())return;
+            }
+            if(!local || match!==undefined){
+                match??=bundled.find(a=>covers(a.bounds))?.id;
                 if(!current())return;
                 if((from||itinerary) && !confirm("Switch maps and end this route?"))return;
                 if(match===undefined){

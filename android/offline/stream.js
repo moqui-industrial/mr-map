@@ -70,20 +70,24 @@ window.streetStream=(()=>{
     }
     function parse(bytes,tile){
         const layers=vectorMaps.decode(bytes),shapes=[];
-        for(const name of ["water","land_use","segment"]){
+        for(const name of ["land_use","water","segment"]){
             const layer=layers[name];if(!layer)continue;
             for(let i=0;i<layer.length;i++){
                 const f=layer.feature(i),p=f.properties;
                 if(name==="land_use" && !["park","grass","garden","forest"].includes(p.class))continue;
                 if(name==="segment" && p.subtype && p.subtype!=="road")continue;
                 const major=["motorway","trunk","primary","secondary","tertiary"].includes(p.class);
-                if(tile.z<12 && name==="segment" && !major)continue;
-                const kind=name==="segment"?(major?"main":"road"):name;
+                // Generalized transportation lines often have no class at regional zooms.
+                if(f.type===1 || (name==="land_use" && f.type!==3))continue;
+                const kind=name==="segment"?(major?"main":"road"):name==="water" && f.type===2?"river":name;
+                const rings=[];
                 for(const path of f.loadGeometry()){
                     if(path.length<2)continue;
                     const points=path.map(pt=>[lat(tile.y+pt.y/f.extent,tile.n),lon(tile.x+pt.x/f.extent,tile.n)]);
-                    shapes.push({kind,points,label:p["@name"]});
+                    if(f.type===3)rings.push(points);
+                    else shapes.push({kind,points,label:p["@name"]});
                 }
+                if(rings.length)shapes.push({kind,points:rings[0],holes:rings.slice(1)});
             }
         }
         return shapes;
@@ -134,11 +138,13 @@ window.streetStream=(()=>{
                 const [u,v]=screen(lat(tile.y,tile.n),lon(tile.x,tile.n));
                 const [r,b]=screen(lat(tile.y+1,tile.n),lon(tile.x+1,tile.n));
                 ctx.save();ctx.beginPath();ctx.rect(u,v,r-u,b-v);ctx.clip();
-                for(const {kind,points,label} of shapes){
+                for(const {kind,points,label,holes} of shapes){
                     ctx.beginPath();
                     for(const p of points)ctx.lineTo(...screen(...p));
-                    if(kind==="road"||kind==="main"){
-                        ctx.strokeStyle=kind==="main"?"#e1be86":"#fff";ctx.lineWidth=kind==="main"?3:1.6;ctx.stroke();
+                    if(kind==="river"){
+                        ctx.strokeStyle="#82cce4";ctx.lineWidth=1.4;ctx.stroke();
+                    }else if(kind==="road"||kind==="main"){
+                        ctx.strokeStyle=kind==="main"?"#e1be86":tile.z<12?"#d3bd96":"#fff";ctx.lineWidth=kind==="main"?2.6:tile.z<12?1.2:1.6;ctx.stroke();
                         if(label && kind==="main" && !seen.has(label) && labels.length<12){
                             const [x,y]=screen(...points[points.length>>1]);
                             if(x>30 && x<w-30 && y>130 && y<ctx.canvas.clientHeight-140 &&
@@ -146,7 +152,13 @@ window.streetStream=(()=>{
                                 labels.push([x,y,label]);seen.add(label);
                             }
                         }
-                    }else{ctx.fillStyle=kind==="water"?"#82cce4":"#b9deba";ctx.fill();}
+                    }else{
+                        for(const ring of holes){
+                            ctx.moveTo(...screen(...ring[0]));
+                            for(const p of ring)ctx.lineTo(...screen(...p));
+                        }
+                        ctx.fillStyle=kind==="water"?"#82cce4":"#b9deba";ctx.fill("evenodd");
+                    }
                 }
                 ctx.restore();
             }
@@ -156,6 +168,7 @@ window.streetStream=(()=>{
                 ctx.fillStyle="#506560";ctx.fillText(label,x,y);
             }
             ctx.restore();
+            return labels.map(([x,y,name])=>[x-name.length*3.2,x+name.length*3.2,y]);
         }
         function status(){
             if(storageFull)return "Storage full · View only";
