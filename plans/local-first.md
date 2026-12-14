@@ -16,6 +16,15 @@ Use the streaming switch for automatic map requests. Keep sharing under the trav
 | People | Show last available information with its age | Refresh authorized connections when online. Never claim delivery without confirmation. |
 | Offline trip | Reuse completed sections | Download the selected section explicitly. Keep installed sections separate from the browsing cache. |
 
+## Business names and cities
+
+A street drawing does not prove business coverage. The starter walking sections cover only part of each city.
+Search a business name with a city suffix even when the store is outside the visible map.
+Rank the exact name above service departments. Show the address from the venue record.
+The [starter index](../android/regions/venues.py) covers a five-by-five tile grid around each US walking sample.
+For other recognized cities, check place tiles within a 10 km square around the city center.
+Read missing tiles only when streaming is on. Filter the records locally. City boundaries and source data can be incomplete.
+
 ## Acceptance
 
 - Search the map rectangle between the search field and the results panel, including its corners.

@@ -7,7 +7,8 @@ window.locationOverview = (() => {
             const res=await fetch("/shell/start/overview.json");
             if(!res.ok)throw Error("Overview unavailable");
             atlas=await res.json();
-            cityIndex=atlas.cities.map(city=>({city,key:localMap.fold(city.slice(2,5).join(" "))}));
+            cityIndex=atlas.cities.map(city=>({city,key:localMap.fold(city.slice(2,5).join(" ")),
+                town:localMap.fold(city[2]),region:localMap.fold(city[3]||"")}));
         }
     }
     function draw(ctx,w,h,fix,underLabels){
@@ -77,5 +78,24 @@ window.locationOverview = (() => {
         const [lon,lat]=matches[0].city;
         return {lat,lon};
     }
-    return {load,draw,cities,addressCity};
+    // Resolve the longest complete locality suffix. Avoid picking an arbitrary namesake.
+    function businessCity(text,latitude,longitude){
+        const q=localMap.fold(text),parts=q.split(" ");
+        if(parts.length<2)return null;
+        const candidates=[];
+        const suffixes=new Set(parts.slice(1).map((_,i)=>parts.slice(i+1).join(" ")));
+        for(const {city:[lon,lat,,,country],town:city,region,key} of cityIndex||[]){
+            if(!q.includes(city))continue;
+            const suffix=[key,region && country==="US" && localMap.states[region] && city+" "+localMap.states[region],
+                region && city+" "+region,city].find(s=>s && suffixes.has(s));
+            if(!suffix)continue;
+            const query=q.slice(0,-suffix.length-1).replace(/ in$/,"");
+            if(!query)continue;
+            const gap=Math.hypot(lat-latitude,(lon-longitude)*Math.cos(latitude*Math.PI/180));
+            candidates.push({query,city,region,lon,lat,gap,length:suffix.length});
+        }
+        candidates.sort((a,b)=>b.length-a.length||a.gap-b.gap);
+        return candidates[0]||null;
+    }
+    return {load,draw,cities,addressCity,businessCity};
 })();

@@ -28,7 +28,7 @@ You can decline location and search manually. A location fix does not start shar
 
 ## Find nearby places
 
-Tap **Coffee**, **Restaurants** or **Trails**. Search **trailheads** for marked entrances. A path result shows its closest mapped point. For another business, type its name and tap **Search this area**.
+Tap **Coffee**, **Restaurants** or **Trails**. Search **trailheads** for marked entrances. A path result shows its closest mapped point. Type a business and city to search beyond the visible map. Tap **Search this area** for a viewport search.
 Choose **Near me** or pan and zoom. Tap **Search this area** to search the visible map.
 The [nearby search](plans/nearby.md) lists up to 24 places in the active offline map by straight-line distance.
 Tap a numbered pin or row for directions. Missing tiles load when streaming is enabled. See [local-first search](plans/local-first.md).

@@ -147,6 +147,15 @@
             function match(p){
                 if(p.kind==="Address" && numbered)
                     return p.postal ? matchesAddress(p.postal,postalQuery) : legacyAddress(p.key,postalQuery);
+                if(!numbered && words.length>1 && p.postal?.city && p.name.includes(" · ")){
+                    const {city,state}=p.postal;
+                    const suffix=[city,state && city+" "+state,state && states[state] && city+" "+states[state]].find(s=>s && q.endsWith(" "+s));
+                    if(suffix){
+                        const business=q.slice(0,-suffix.length-1).replace(/ in$/,"");
+                        const name=fold(p.name.split(" · ")[0]);
+                        return !!business && business.split(" ").every(w=>name.includes(w));
+                    }
+                }
                 return words.every(w => /^\d+$/.test(w) ? p.key.split(" ").includes(w) :
                     p.key.includes(w) || p.category.includes(w) ||
                     (aliases.has(w) && (p.key.includes(aliases.get(w)) || p.category.includes(aliases.get(w)))));

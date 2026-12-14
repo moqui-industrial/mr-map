@@ -18,7 +18,7 @@ Places
 Overture, BrightQuery, Meta, Microsoft, Uberall, PinMeTo, OpenTravel and DAC under CDLA Permissive 2.0.
 AllThePlaces under CC0 1.0.
 Foursquare under Apache 2.0.
-Names, categories and projected locations only. Duplicate listings were combined.
+Starter businesses include names, categories, street addresses and rounded coordinates. Overture Places 2026-11-18.0.
 
 	  Community Data License Agreement – Permissive – Version 2.0
  This is the Community Data License Agreement – Permissive, Version 2.0 (the “agreement”). Data Provider(s) and Data Recipient(s) agree as follows:

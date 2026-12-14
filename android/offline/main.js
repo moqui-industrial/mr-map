@@ -421,6 +421,52 @@
         if(hits.length)return list("Address results",hits.sort((a,b)=>distance(a.point,origin)-distance(b.point,origin)).slice(0,24));
         $(".content small").textContent=status||"No exact address in this area. Check the street and city.";
     }
+    let venues;
+    async function businessResults(text,target){
+        const current=()=>target.isConnected && $("input").value.trim()===text.trim();
+        await locationOverview.load();
+        if(!current())return;
+        const fold=localMap.fold,city=locationOverview.businessCity(text,...degrees(center));
+        const query=city?.query||fold(text),words=query.split(" ");
+        const origin=city?project(city.lat,city.lon):center.slice();
+        const hits=[],group=localMap.category(query);
+        function accept(name,kind,point,town,state,address){
+            const key=fold(name);
+            if(group?!group.kind.test(fold(kind)):!words.every(w=>key.includes(w)))return;
+            if(city && ((town && fold(town)!==city.city)||(state && city.region && fold(state)!==city.region && fold(state)!==localMap.states[city.region])))return;
+            const gap=distance(origin,point);
+            if(!city && gap>30000)return;
+            if(hits.some(h=>h.key===key && distance(h.point,point)<25))return;
+            const detail=town && fold(address).includes(fold(town)+" "+fold(state))?address:[address,town,state].filter(Boolean).join(", ")||kind;
+            hits.push({name,kind:detail,point,key,gap,rank:key===query?0:key.startsWith(query+" ")?1:2});
+        }
+        if(!venues){
+            const response=await fetch("/shell/start/venues.json");
+            if(response.ok)venues=await response.json();
+        }
+        if(!current())return;
+        for(const [name,kind,lat,lon,town,state,address] of venues||[]){
+            if(city && (Math.abs(lat-city.lat)>.5 || Math.abs(lon-city.lon)>2))continue;
+            accept(name,kind,project(lat,lon),town,state,address);
+        }
+        let status="";
+        if(city && !hits.length && stream){
+            const [x,y]=origin,box=[x-5000,y-5000,x+5000,y+5000];
+            $(".content small").textContent="Checking places…";
+            status=await stream.search(geographic(box),"places",project,box,streaming,current,rows=>{
+                for(const [name,kind,x,y,,town,state,address] of rows)
+                    if(kind!=="Address")accept(name,kind,[x,y],town,state,address);
+            });
+        }
+        if(!current())return;
+        if(!hits.length && !city)return false;
+        hits.sort((a,b)=>a.rank-b.rank||a.gap-b.gap);
+        $(".content small").textContent=hits.length?"Places":status||"No matching places near the city center";
+        for(const hit of hits.slice(0,24)){
+            target.append(sectionRow(hit.name,hit.kind,()=>select(hit)));
+        }
+        return true;
+    }
     function search(text,submitted=true,spoken=false){
         clearTimeout(searchTimer);locationRequest++;$(".notice").textContent="";
         tab="explore"; if($("input").value!==text)$("input").value=text;
@@ -524,6 +570,9 @@
                     }
                     if(target.childElementCount){$(".content small").textContent="Places";return;}
                 }catch(_){incomplete=true;}
+            }
+            if(target.isConnected && stream && q.length>=3 && !/^\d/.test(q) && !target.childElementCount && !areas.length && !others.length && !results.length){
+                try{if(await businessResults(text,target))return;}catch(_){incomplete=true;}
             }
             if(target.isConnected && (submitted || q.length>=3 && !/\d/.test(q)) && !target.childElementCount && !areas.length && !others.length && !results.length && stream){
                 if(/\d/.test(text))return searchAddress(text,target).catch(()=>{if(target.isConnected)toast("Address tiles unavailable.");});

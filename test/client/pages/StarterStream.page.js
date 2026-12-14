@@ -158,3 +158,45 @@ test("Drop pins and search for springs without starting a download outside walki
     query.value="Tasmania";await query.oninput();
     assert.ok(get("#region-options").textContent.includes("Australia"));
 });
+
+test("Find a business outside the visible walking map by name and city with streaming off",async()=>{
+    const get=s=>document.querySelector("#field "+s);
+    get('[data-act="data"]').click();
+    const toggle=get('[data-act="toggle-stream"]');
+    if(toggle.textContent.includes("On"))toggle.click();
+    assert.equal(localStorage.getItem("map.stream"),"off");
+    const input=get("input");
+    const search=async(text)=>{
+        input.value=text;input.dispatchEvent(new Event("input"));
+        await new Promise(resolve=>{
+            const watch=new MutationObserver(()=>{
+                if(get("#other .item") || /No matches|No matching|Partial offline|No results/.test(get(".content").textContent)){
+                    watch.disconnect();resolve();
+                }
+            });
+            watch.observe(get(".content"),{childList:true,subtree:true,characterData:true});
+        });
+        return get("#other .item")?.textContent||get(".content").textContent;
+    };
+    const store=await search("Walmart orem");
+    assert.ok(store.includes("Walmart1355 Sandhill Rd, Orem, UT"),store);
+    const other=await search("Best Buy in Columbia, MO");
+    assert.ok(other.includes("2001 W Worley St, Columbia, MO"),other);
+    assert.ok(!get(".content").textContent.includes("Orem"));
+    get("#other .item").click();
+    assert.equal(get("h2").textContent,"Best Buy");
+    assert.ok(!window.requests.some(path=>/walmart|best.buy/i.test(path)));
+});
+test("Keep city metadata on downloaded businesses and match imported venue addresses",()=>{
+    const decode=vectorMaps.decode;
+    try{
+        const addresses=JSON.stringify([{freeform:"15 Grand Ave",locality:"Lake City",region:"US-UT"}]);
+        vectorMaps.decode=()=>({place:{length:1,feature:()=>({type:1,extent:4096,
+            properties:{"@name":"Corner Books",addresses},loadGeometry:()=>[[{x:20,y:30}]]})}});
+        const rows=streetStream.searchPoints(new ArrayBuffer(0),{x:1,y:1,n:2},"places",()=>[2,2],[0,0,3,3]);
+        assert.deepEqual(rows[0].slice(5),["Lake City","UT","15 Grand Ave"]);
+        const index=localMap.index({places:rows},true);
+        assert.equal(index.search("corner books lake city ut",[0,0]).length,1);
+        assert.equal(index.search("corner books other city",[0,0]).length,0);
+    }finally{vectorMaps.decode=decode;}
+});

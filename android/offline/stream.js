@@ -115,7 +115,10 @@ window.streetStream=(()=>{
                     levels[0]?.value,p.postcode,p.country].map(v=>String(v||""));
                 places.push([fields.slice(0,3).filter(Boolean).join(" "),"Address",x,y,fields]);
             }else if(!address && p["@name"]){
-                places.push([p["@name"],(p.basic_category||"Place").replaceAll("_"," "),x,y]);
+                let address;
+                try{address=JSON.parse(p.addresses||"[]")?.[0];}catch(_){}
+                places.push([p["@name"],(p.basic_category||"Place").replaceAll("_"," "),x,y,null,
+                    address?.locality||"",(address?.region||"").split("-").at(-1),address?.freeform||""]);
                 for(const fields of areaDownload.venueAddresses(p.addresses))
                     places.push([p["@name"]+" · "+fields[1]+" "+fields[0],"Address",x,y,fields]);
             }
