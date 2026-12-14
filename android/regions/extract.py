@@ -5,8 +5,7 @@ import pyarrow.parquet as pq
 from requests.adapters import HTTPAdapter
 session=requests.Session()
 session.mount('https://',HTTPAdapter(max_retries=2))
-release='2026-11-18.0'
-box=[11.245,43.765,11.265,43.78]
+from region import release, bounds as box
 def fetch(url):
  r=session.get(url,timeout=35); r.raise_for_status(); return r.json()
 def intersects(b):
@@ -54,7 +53,9 @@ def collect(theme):
    import pyarrow as pa
    filtered=tab.filter(pa.array([intersects([p[k] for k in ['xmin','ymin','xmax','ymax']]) for p in tab['bbox'].to_pylist()]))
    print(dest,len(filtered),flush=True)
-   pq.write_table(filtered,dest)
+   temp=dest.with_suffix('.partial')
+   pq.write_table(filtered,temp)
+   temp.replace(dest)
 failed = []
 for t in sys.argv[1:]:
  try:collect(t)

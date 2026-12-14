@@ -1,4 +1,4 @@
-"""Compile the central Florence starter map from the local Overture extracts."""
+"""Compile the regional map from the local Overture extracts."""
 import glob
 import json
 import sys
@@ -7,14 +7,37 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 from shapely import box, from_wkb
-from shapely.ops import substring
+from pyproj import Geod
+from itertools import accumulate
+from bisect import bisect_left
 
-region = box(11.245, 43.765, 11.265, 43.78)
+geod = Geod(ellps="WGS84")
+
+def split_edges(line, links):
+    # Overture measures connector fractions on the ellipsoid. Match original vertices.
+    coords = list(line.coords)
+    distances = list(accumulate(geod.line_lengths(*line.xy), initial=0))
+    def vertex(fraction):
+        target = fraction*distances[-1]
+        i = min(len(coords)-1,bisect_left(distances,target))
+        if i and target-distances[i-1] < distances[i]-target:
+            i -= 1
+        return i if abs(distances[i]-target) < 0.5 else None
+    for a,b in zip(links,links[1:]):
+        i,j=vertex(a['at']),vertex(b['at'])
+        if i is not None and j is not None and i<j:
+            yield a,b,type(line)(coords[i:j+1])
+
+
+from region import region as metadata, custom, bounds, west, north, scale, release
+region = box(*bounds)
 def points(line):
-    return [[round((x-11.245)*80480, 1), round((43.78-y)*111110, 1)] for x,y,*_ in line.coords]
+    return [[round((x-west)*scale, 1), round((north-y)*111110, 1)] for x,y,*_ in line.coords]
 
 def records(name):
     files = sorted(glob.glob(name+'*.parquet'))
+    if not files and custom and name in ('water','land_use','building','address','place'):
+        return
     if not files:
         raise ValueError('Missing extract for '+name)
     for path in files:
@@ -23,8 +46,14 @@ def records(name):
             if region.intersects(geom):
                 yield row, geom
 
-result = {'release':'2026-11-18.0', 'land':[], 'roads':[], 'edges':[], 'places':[]}
-for theme in ['land_use','water','building']:
+result = {'release':release, 'land':[], 'roads':[], 'edges':[], 'places':[]}
+if custom:
+    if metadata.get("includeAddresses") and not metadata.get("networkOnly"):
+        notices = (Path(__file__).resolve().parents[1]/"offline/credits.txt").read_text()
+        metadata["credits"] += "\nPlaces\n" + notices.split("\nPlaces\n",1)[1]
+    result["region"] = {"name":metadata["name"], "bounds":bounds, "scale":scale, "credits":metadata["credits"]}
+network_only = metadata.get('networkOnly', False)
+for theme in ([] if network_only else ['land_use','water','building']):
     for r,g in records(theme):
         typ = r.get('class')
         if theme == 'land_use' and typ not in ['park','garden','grass','flowerbed','plaza','pedestrian']: continue
@@ -41,7 +70,13 @@ for r,line in records('segment'):
     if r['subtype'] != 'road' or line.geom_type!='LineString': continue
     name=(r['names'] or {}).get('primary') or ''
     result['roads'].append([r['class'],name,points(line)])
-    if r['class'] not in ['residential','footway','steps','pedestrian','path','unclassified','tertiary']:continue
+    # Include shared trails only when an unconditional rule permits walking on the full segment.
+    shared = custom and r['class']=='cycleway' and any(
+        rule['access_type'] in ('allowed','designated') and not rule.get('between')
+        and 'foot' in ((rule['when'] or {}).get('mode') or [])
+        and not any(value for key,value in (rule['when'] or {}).items() if key!='mode')
+        for rule in r['access_restrictions'] or [])
+    if not shared and r['class'] not in ['residential','footway','steps','pedestrian','path','unclassified','tertiary']:continue
     if r['prohibited_transitions'] or any('is_indoor' in f['values'] for f in r['road_flags'] or []):continue
     directions={'forward','backward'}
     for rule in r['access_restrictions'] or []:
@@ -51,17 +86,30 @@ for r,line in records('segment'):
             else: directions.clear()
     if not directions: continue
     links=sorted(r['connectors'] or [],key=lambda c:c['at'])
-    for a,b in zip(links,links[1:]):
-        if a['at']>=b['at']:continue
-        part=substring(line,a['at'],b['at'],normalized=True)
+    for a,b,part in split_edges(line,links):
         if not region.covers(part):continue
         result['edges'].append([node(a),node(b),int('forward' in directions)+2*int('backward' in directions),name or r['class'],points(part)])
 
 seen=set()
-for theme in ['address','place']:
+if custom:
+    for kind,name,shape in result['roads']:
+        if not name: continue
+        x,y = shape[len(shape)//2]
+        if not (0 <= x <= (bounds[2]-west)*scale and 0 <= y <= (north-bounds[1])*111110): continue
+        key=(name.casefold(),int(x/300),int(y/300))
+        if key in seen: continue
+        seen.add(key)
+        result['places'].append([name, 'Path' if kind in ('footway','path','cycleway') else 'Road',x,y])
+    seen.clear()
+themes = ['address','place'] if not network_only else (['address'] if metadata.get('includeAddresses') else [])
+for theme in themes:
     for r,g in records(theme):
         x,y=points(g)[0]
         if theme=='address':
+            if metadata.get('includeAddresses') and (not r.get("sources") or any(
+                s.get("license")!="LicenseRef-Public-Domain-US" or s.get("dataset")!="National Address Database"
+                for s in r["sources"])):
+                raise ValueError("Review address sources before adding them to this transport extract")
             title=' '.join(filter(None,[(r['street'] or '').title(),r['number'],r['unit']]))
             category='Address'
         else:
@@ -71,4 +119,6 @@ for theme in ['address','place']:
         seen.add((title.casefold(),x,y))
         result['places'].append([title,category,x,y])
 print({k:len(v) for k,v in result.items()},Counter(p[1] for p in result['places']).most_common(4))
+if not result['edges'] or not result['places']:
+    raise ValueError('No walking graph or search entries in this area')
 Path(sys.argv[1]).write_text(json.dumps(result,ensure_ascii=False,separators=(',',':')))

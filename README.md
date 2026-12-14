@@ -1,10 +1,26 @@
 # MR Map
 
 MR Map combines place search, walking routes, saved pins and invite-only location sharing.
-The ARM64 Android preview opens a bundled map of central Florence without signing in.
+The ARM64 preview bundles central Florence and two small US walking maps.
+Use **Maps** to select Provo River Parkway in Utah or Columbia’s MKT Trail in Missouri.
+All three samples include house numbers. Coverage stops at each sample boundary.
+Use **Maps → Import map** for additional [region files](plans/android-release.md).
 The connected app adds shared maps and circles. Live updates require a network connection.
 Emergency delivery, background tracking and driving navigation are unverified.
 See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
+
+## Walk offline
+
+1. Select an origin by search, a map tap or the location control. Choose **Start here**.
+2. Select a destination. Choose **Walk here**. Check the distances between the pins and the mapped path.
+3. Tap **Steps** to hear a preview. Choose **Start voice** with GPS permission and keep the map visible.
+4. Use **Saved → Destinations** to review or clear this map’s local history.
+
+The app saves routed destinations on this device without automatic expiry. Other users of this installation can see them.
+Removing a map keeps its pins and history. Clearing app storage removes both.
+Typing searches locally. **Search online** sends the query to your signed-in server and its configured search provider.
+Offline guidance includes English clips. Voice input needs a separate speech model.
+Review the [source comparison and field checks](plans/reference-comparison.md) before relying on a trip.
 
 ## Build from source
 
