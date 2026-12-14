@@ -84,13 +84,14 @@ window.streetStream=(()=>{
                 const major=["motorway","trunk","primary","secondary","tertiary"].includes(p.class);
                 // Generalized transportation lines often have no class at regional zooms.
                 if(f.type===1 || (name==="land_use" && f.type!==3))continue;
-                const kind=name==="segment"?(major?"main":"road"):name==="water" && f.type===2?"river":name;
+                const trail=["path","footway","track","bridleway","steps","cycleway","pedestrian"].includes(p.class);
+                const kind=name==="segment"?(major?"main":trail?"trail":"road"):name==="water" && f.type===2?"river":name;
                 const rings=[];
                 for(const path of f.loadGeometry()){
                     if(path.length<2)continue;
                     const points=path.map(pt=>[lat(tile.y+pt.y/f.extent,tile.n),lon(tile.x+pt.x/f.extent,tile.n)]);
                     if(f.type===3)rings.push(points);
-                    else shapes.push({kind,points,label:p["@name"]});
+                    else shapes.push({kind,points,label:p["@name"],cls:p.class});
                 }
                 if(rings.length)shapes.push({kind,points:rings[0],holes:rings.slice(1)});
             }
@@ -307,15 +308,20 @@ window.streetStream=(()=>{
                 const [u,v]=screen(lat(tile.y,tile.n),lon(tile.x,tile.n));
                 const [r,b]=screen(lat(tile.y+1,tile.n),lon(tile.x+1,tile.n));
                 // A cached empty tile must not hide an installed street. Tile interiors do not overlap.
-                if(theme==="transportation" && roadCoverage && shapes.some(s=>s.kind==="road" || s.kind==="main"))
+                if(theme==="transportation" && roadCoverage && shapes.some(s=>["road","main","trail"].includes(s.kind)))
                     roadCoverage.push([u,v,r,b]);
                 ctx.save();ctx.beginPath();ctx.rect(u,v,r-u,b-v);ctx.clip();
                 ctx.lineCap=ctx.lineJoin="round";
-                for(const {kind,points,label,holes} of shapes){
+                for(const {kind,points,label,holes,cls} of shapes){
                     ctx.beginPath();
                     for(const p of points)ctx.lineTo(...screen(...p));
                     if(kind==="river"){
                         ctx.strokeStyle="#82cce4";ctx.lineWidth=1.4;ctx.stroke();
+                    }else if(kind==="trail"){
+                        // Trails and tracks are dashed, as on a topographic map.
+                        ctx.setLineDash(cls==="track"?[6,3]:[3,3]);
+                        ctx.strokeStyle=cls==="track"?"#8a6a3b":"#a0522d";ctx.lineWidth=tile.z<13?1:1.6;ctx.stroke();
+                        ctx.setLineDash([]);
                     }else if(kind==="road"||kind==="main"){
                         ctx.strokeStyle=kind==="main"?"#e1be86":tile.z<12?"#d3bd96":"#fff";
                         ctx.lineWidth=kind==="main"?2.6:tile.z<12?1.2:1.6;ctx.stroke();

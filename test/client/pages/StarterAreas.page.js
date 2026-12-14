@@ -208,6 +208,36 @@ test("The phone compiler preserves walking access and turns named streets into s
     assert.equal(pack.edges[0][2],1);
     assert.equal(pack.places[0][0],"River Street");
 });
+test("Keep every walkable class with its surface and prefer trails over a busy road",()=>{
+    const area=areaDownload.create("Hiking network",40,-111);
+    const segment=(cls,name,coordinates,ids,extra={})=>({class:cls,subtype:"road",names:{primary:name},
+        bbox:{xmin:Math.min(...coordinates.map(c=>c[0])),xmax:Math.max(...coordinates.map(c=>c[0])),
+            ymin:Math.min(...coordinates.map(c=>c[1])),ymax:Math.max(...coordinates.map(c=>c[1]))},
+        geometry:{type:"LineString",coordinates},connectors:ids.map((connector_id,i)=>({connector_id,at:i})),...extra});
+    const classes=["track","bridleway","service","living_street","secondary","primary","trunk","cycleway","unknown"];
+    classes.forEach((cls,i)=>area.accept("transportation/segment",
+        segment(cls,"Way "+i,[[-111.003,40+i*.0002],[-111.002,40+i*.0002]],["w"+i,"e"+i])));
+    area.accept("transportation/segment",segment("motorway","Freeway",[[-111.003,39.999],[-111.002,39.999]],["m1","m2"]));
+    area.accept("transportation/segment",segment("path","Gravel Trail",[[-111.003,39.998],[-111.002,39.998]],["p1","p2"],
+        {subclass:"",road_surface:[{value:"gravel"}],prohibited_transitions:[{final_heading:"forward"}]}));
+    area.accept("transportation/segment",segment("service","Private Drive",[[-111.003,39.997],[-111.002,39.997]],["s1","s2"],
+        {access_restrictions:[{access_type:"denied",when:{using:["at_destination"]}}]}));
+    const pack=area.finish();
+    const kinds=pack.edges.map(e=>e[5][0]);
+    for(const cls of classes)assert.ok(kinds.includes(cls),cls);
+    assert.ok(!kinds.includes("motorway"));
+    const trail=pack.edges.find(e=>e[3]==="Gravel Trail");
+    assert.deepEqual(trail[5],["path","","gravel"]);
+    assert.ok(pack.edges.some(e=>e[3]==="Private Drive"));
+    assert.equal(regionFiles.validate(pack),JSON.stringify(pack.region.bounds));
+    // A 400 m trail beats a 300 m primary road: Organic Maps weighs primary at 2 km/h and paths at 5.
+    const road=[[0,0],[300,0]],detour=[[0,0],[150,-195],[300,0]];
+    const api=localMap.index({places:[],edges:[[0,1,3,"Main Road",road,["primary","",""]],
+        [0,1,3,"Ridge Trail",detour,["path","","dirt"]]]});
+    const trip=api.route([0,0],[300,0]);
+    assert.ok(trip.steps.every(s=>s.name==="Ridge Trail"));
+    assert.ok(trip.metres>400 && trip.metres<500);
+});
 test("Rank a building above apartment numbers on a numbered street",()=>{
     const index=localMap.index({edges:[],places:[
         ["East 400 South 7 210","Address",10,10],["East 400 South 210 1","Address",12,10],

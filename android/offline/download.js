@@ -2,7 +2,7 @@
 window.areaDownload=(()=>{
     const release="2026-11-18.0";
     const themes=[
-        ["transportation/segment","Streets",["class","names","subtype","connectors","access_restrictions","road_flags","prohibited_transitions"]],
+        ["transportation/segment","Streets",["class","subclass","road_surface","names","subtype","connectors","access_restrictions","road_flags","prohibited_transitions"]],
         ["addresses/address","Addresses",["street","number","unit","postal_city","address_levels","postcode","country"]],
         ["places/place","Places",["names","basic_category","addresses","operating_status"]]
     ];
@@ -21,20 +21,37 @@ window.areaDownload=(()=>{
         }
         return rows;
     }
+    // Pedestrian weight speeds in km/h follow Organic Maps' pedestrian model (routing_common/pedestrian_model.cpp,
+    // AllAllowed). A lower speed only makes the router prefer other ways. Motorways need an explicit foot permit.
+    const walkSpeeds={footway:5.5,pedestrian:5.5,path:5,track:5,living_street:5,service:4.5,unclassified:4.5,
+        residential:4.5,tertiary:4,unknown:4,cycleway:4,secondary:3,steps:3,primary:2,trunk:1,bridleway:1};
+    const footPermit=rules=>rules.some(r=>["allowed","designated"].includes(r.access_type) &&
+        !r.between && r.when?.mode?.includes("foot") && !Object.entries(r.when).some(([k,v])=>k!=="mode" && v));
     function directions(row){
         const rules=row.access_restrictions||[];
-        const shared=["cycleway","service"].includes(row.class) && rules.some(r=>["allowed","designated"].includes(r.access_type) &&
-            !r.between && r.when?.mode?.includes("foot") && !Object.entries(r.when).some(([k,v])=>k!=="mode" && v));
-        if(!shared && !["residential","footway","steps","pedestrian","path","unclassified","tertiary"].includes(row.class))return 0;
-        if(row.prohibited_transitions?.length || row.road_flags?.some(f=>f.values?.includes("is_indoor")))return 0;
+        if(!walkSpeeds[row.class||"unknown"] && !footPermit(rules))return 0;
+        // Turn restrictions bind vehicles. A walker may still use the segment.
+        if(row.road_flags?.some(f=>f.values?.includes("is_indoor")))return 0;
         let mask=3;
         for(const r of rules){
             const when=r.when||{};
             if(r.access_type!=="denied" || (when.mode?.length && !when.mode.includes("foot")))continue;
+            // Like access=destination: a walker may use it to reach a place on it.
+            if(when.using?.some(u=>["at_destination","as_customer"].includes(u)))continue;
             mask &= when.heading==="forward"?2:when.heading==="backward"?1:0;
         }
         return mask;
     }
+    // The surface of the whole segment, or of its longest part when Overture splits it.
+    function surface(row){
+        let best="",span=-1;
+        for(const s of row.road_surface||[]){
+            const [a,b]=s.between||[0,1];
+            if(b-a>span && s.value){best=s.value;span=b-a;}
+        }
+        return best;
+    }
+    const attributes=row=>[row.class||"unknown",row.subclass||"",surface(row)];
     function create(name,lat,lon,km=3){
         if(![3,6,12,24].includes(km))throw Error("Invalid section size.");
         if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>89.9)throw Error("Select a valid location.");
@@ -80,7 +97,7 @@ window.areaDownload=(()=>{
             }
             if(row.subtype!=="road" || row.geometry.type!=="LineString" || coords.length<2)return;
             pack.roads.push([row.class||"road",title,coords.map(xy)]);
-            point(title,["path","footway","cycleway"].includes(row.class)?"Path":"Road",coords[Math.floor(coords.length/2)]);
+            point(title,["path","footway","cycleway","track","bridleway"].includes(row.class)?"Path":"Road",coords[Math.floor(coords.length/2)]);
             const mask=directions(row);
             if(!mask || !row.connectors?.length)return;
             let total=0;
@@ -92,7 +109,7 @@ window.areaDownload=(()=>{
                 if(!c.connector_id || !Number.isFinite(target) || Math.abs(distances[k]-target)>.5){prev=null;continue;}
                 if(prev && k>prev.k){
                     const path=coords.slice(prev.k,k+1);
-                    if(path.every(inside))pack.edges.push([node(prev.c),node(c),mask,title||row.class,path.map(xy)]);
+                    if(path.every(inside))pack.edges.push([node(prev.c),node(c),mask,title||row.class,path.map(xy),attributes(row)]);
                 }
                 prev={c,k};
             }
@@ -175,5 +192,5 @@ window.areaDownload=(()=>{
         check();
         return area.finish();
     }
-    return {download,create,release,venueAddresses};
+    return {download,create,release,venueAddresses,walkSpeeds};
 })();

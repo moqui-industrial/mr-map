@@ -63,6 +63,17 @@ for theme in ([] if network_only else ['land_use','water','building']):
             if part.geom_type == 'Polygon':
                 result['land'].append([key,points(part.exterior),*[points(h) for h in part.interiors]])
 
+# Organic Maps' pedestrian classes (routing_common/pedestrian_model.cpp, AllAllowed), in Overture names.
+WALK_CLASSES = {'footway','pedestrian','path','track','living_street','service','unclassified','residential',
+    'tertiary','unknown','cycleway','secondary','steps','primary','trunk','bridleway'}
+def surface(r):
+    best, span = '', -1
+    for s in r.get('road_surface') or []:
+        a, b = s.get('between') or [0, 1]
+        if b-a > span and s.get('value'):
+            best, span = s['value'], b-a
+    return best
+
 nodes={}
 def node(item):
     return nodes.setdefault(item['connector_id'],len(nodes))
@@ -70,17 +81,18 @@ for r,line in records('segment'):
     if r['subtype'] != 'road' or line.geom_type!='LineString': continue
     name=(r['names'] or {}).get('primary') or ''
     result['roads'].append([r['class'],name,points(line)])
-    # Include shared trails only when an unconditional rule permits walking on the full segment.
-    shared = custom and r['class']=='cycleway' and any(
+    # The same walking rules as android/offline/download.js: every class a person may walk, after access rules.
+    permit = any(
         rule['access_type'] in ('allowed','designated') and not rule.get('between')
         and 'foot' in ((rule['when'] or {}).get('mode') or [])
         and not any(value for key,value in (rule['when'] or {}).items() if key!='mode')
         for rule in r['access_restrictions'] or [])
-    if not shared and r['class'] not in ['residential','footway','steps','pedestrian','path','unclassified','tertiary']:continue
-    if r['prohibited_transitions'] or any('is_indoor' in f['values'] for f in r['road_flags'] or []):continue
+    if not permit and (r['class'] or 'unknown') not in WALK_CLASSES:continue
+    if any('is_indoor' in f['values'] for f in r['road_flags'] or []):continue
     directions={'forward','backward'}
     for rule in r['access_restrictions'] or []:
         when=rule['when'] or {}
+        if set(when.get('using') or []) & {'at_destination','as_customer'}:continue
         if rule['access_type']=='denied' and (not when.get('mode') or 'foot' in when.get('mode')):
             if when.get('heading'): directions.discard(when.get('heading'))
             else: directions.clear()
@@ -88,7 +100,8 @@ for r,line in records('segment'):
     links=sorted(r['connectors'] or [],key=lambda c:c['at'])
     for a,b,part in split_edges(line,links):
         if not region.covers(part):continue
-        result['edges'].append([node(a),node(b),int('forward' in directions)+2*int('backward' in directions),name or r['class'],points(part)])
+        result['edges'].append([node(a),node(b),int('forward' in directions)+2*int('backward' in directions),name or r['class'],points(part),
+            [r['class'] or 'unknown',r.get('subclass') or '',surface(r)]])
 
 seen=set()
 if custom:
@@ -99,7 +112,7 @@ if custom:
         key=(name.casefold(),int(x/300),int(y/300))
         if key in seen: continue
         seen.add(key)
-        result['places'].append([name, 'Path' if kind in ('footway','path','cycleway') else 'Road',x,y])
+        result['places'].append([name, 'Path' if kind in ('footway','path','cycleway','track','bridleway') else 'Road',x,y])
     seen.clear()
 themes = ['address','place'] if not network_only else (['address'] if metadata.get('includeAddresses') else [])
 for theme in themes:

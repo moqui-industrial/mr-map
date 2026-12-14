@@ -22,7 +22,8 @@ window.regionFiles = (() => {
             !pack.places.every(a => Array.isArray(a) && text(a[0]) && text(a[1]) && point(a.slice(2,4)) &&
                 (a.length===4 || (a.length===5 && a[1]==="Address" && Array.isArray(a[4]) && a[4].length===7 && a[4].every(text)))) ||
             !pack.edges.every(a => Array.isArray(a) && node(a[0]) && node(a[1]) &&
-                [1,2,3].includes(a[2]) && text(a[3]) && line(a[4]))) bad();
+                [1,2,3].includes(a[2]) && text(a[3]) && line(a[4]) &&
+                (a.length===5 || (a.length===6 && Array.isArray(a[5]) && a[5].length===3 && a[5].every(text))))) bad();
         const nodes=new Map(), {inside}=localMap.projection(r);
         for(const [a,b,,,shape] of pack.edges){
             if(!shape.every(inside))bad();

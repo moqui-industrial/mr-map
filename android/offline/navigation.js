@@ -85,7 +85,7 @@ window.walkGuide = (() => {
     function instruction(kind,step,remaining){
         if(!step || !Object.hasOwn(labels,step.cue))return "";
         const name=String(step.name || "").replace(/[<>\x00-\x1F]/g," ").replace(/\s+/g," ").trim().slice(0,100);
-        const street=/^(footway|path|pedestrian|residential|unclassified|tertiary|cycleway)$/i.test(name)
+        const street=/^(footway|path|pedestrian|residential|unclassified|tertiary|secondary|primary|trunk|cycleway|track|bridleway|service|living_street|unknown)$/i.test(name)
             ? "" : name.toLowerCase()==="steps" ? "the steps" : name;
         const onto=step.cue==="straight" || step.cue==="start" ? " on " : " onto ";
         const action=labels[step.cue]+(street?onto+street:"");

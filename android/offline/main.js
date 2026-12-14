@@ -98,9 +98,17 @@
                 ctx.fillStyle=colors[area[0]];ctx.fill("evenodd");
             }
             const roads=data.roads.filter(r=>visible(r.box));
+            const trailKinds=["footway","path","steps","track","bridleway","cycleway"];
             for(const border of [true,false]) for(const [kind,,path] of roads){
-                const small=["footway","path","steps"].includes(kind);
+                const small=trailKinds.includes(kind);
                 if(small && zoom<.45) continue;
+                if(small && !border && ["path","track","bridleway"].includes(kind)){
+                    // Unpaved trails and tracks are dashed brown, as on a topographic map.
+                    ctx.setLineDash(kind==="track"?[7,4]:[4,3]);
+                    stroke(path,kind==="track"?"#8a6a3b":"#a0522d",Math.max(1.3,Math.min(6,zoom*1.4)));
+                    ctx.setLineDash([]);
+                    continue;
+                }
                 stroke(path,border?"#d9d3c6":small?"#faf9f4":"white",Math.max(1.3,Math.min(23,zoom*(small?1.7:6)))+(border?1.1:0));
             }
             const labels=[], names=new Set();

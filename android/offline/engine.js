@@ -122,7 +122,7 @@
         // of the permitted routing graph. A point on the line is never a trailhead.
         const paths=new Map(),isPath=p=>/^(path|trail|hiking trail|recreational trail or path)$/.test(fold(p.kind||""));
         for(const [kind,name,line] of data.roads||[]){
-            if(!name || !["path","footway","cycleway","steps"].includes(kind) || line.length<2)continue;
+            if(!name || !["path","footway","cycleway","steps","track","bridleway"].includes(kind) || line.length<2)continue;
             const key=fold(name);
             if(!paths.has(key))paths.set(key,{name,lines:[]});
             paths.get(key).lines.push(line);
@@ -189,14 +189,18 @@
             return group?.title==="Hot springs"?sorted:sorted.slice(0,24);
         }
         const nodes = [], links = [];
-        function add(a, b, name, shape) {
+        // Older files have no class: treat them as residential streets.
+        const factor = edge => 5/(window.areaDownload?.walkSpeeds?.[edge[5]?.[0]] || 4.5);
+        function add(a, b, name, shape, scale) {
             nodes[a] = shape[0];
             nodes[b] = shape[shape.length-1];
-            (links[a] ||= []).push({b, name, shape, cost: length(shape)});
+            const cost = length(shape);
+            (links[a] ||= []).push({b, name, shape, cost, weight: cost*scale});
         }
-        for (const [a, b, direction, name, shape] of data.edges) {
-            if (direction & 1) add(a, b, name, shape);
-            if (direction & 2) add(b, a, name, shape.slice().reverse());
+        for (const edge of data.edges) {
+            const [a, b, direction, name, shape] = edge, scale = factor(edge);
+            if (direction & 1) add(a, b, name, shape, scale);
+            if (direction & 2) add(b, a, name, shape.slice().reverse(), scale);
         }
         function search(query, center, spoken=false, box=null) {
             const pair = /^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/.exec(query.trim());
@@ -295,12 +299,12 @@
             }
             const graph=links.slice();
             let count=nodes.length;
-            function link(a,b,name,shape){
+            function link(a,b,name,shape,scale){
                 const cost=length(shape);
-                if(cost>0)graph[a]=[...(graph[a]||[]),{b,name,shape,cost}];
+                if(cost>0)graph[a]=[...(graph[a]||[]),{b,name,shape,cost,weight:cost*scale}];
             }
             for(const edge of new Set([origin.edge,dest.edge])){
-                const [a,b,mask,name,shape]=edge;
+                const [a,b,mask,name,shape]=edge,scale=factor(edge);
                 const cuts=[{id:a,pos:0,point:shape[0]}];
                 for(const cut of [origin,dest].filter(p=>p.edge===edge).sort((x,y)=>x.pos-y.pos)){
                     if(cut.pos===shape.length-1)cut.id=b;
@@ -311,8 +315,8 @@
                 for(let i=1;i<cuts.length;i++){
                     const x=cuts[i-1],y=cuts[i];
                     const part=[x.point,...shape.slice(Math.floor(x.pos)+1,Math.ceil(y.pos)),y.point];
-                    if(mask&1)link(x.id,y.id,name,part);
-                    if(mask&2)link(y.id,x.id,name,part.slice().reverse());
+                    if(mask&1)link(x.id,y.id,name,part,scale);
+                    if(mask&2)link(y.id,x.id,name,part.slice().reverse(),scale);
                 }
             }
             // Dijkstra with a binary heap. Never join geometry across disconnected edges.
@@ -346,7 +350,7 @@
                 if(best[a]!==cost)continue;
                 if(a===dest.id)break;
                 for(const edge of graph[a]||[]){
-                    const next=best[a]+edge.cost;
+                    const next=best[a]+edge.weight;
                     if(next>=best[edge.b])continue;
                     previous[edge.b]={a,edge};best[edge.b]=next;push(edge.b,next);
                 }
