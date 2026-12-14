@@ -21,7 +21,7 @@ along with this software (see the LICENSE.md file). If not, see
     <activity id="ad3rv" actors="MapAdministrator"><action>reviews the import's counts, licenses and route checks before it is made active</action></activity>
     <break/>
     <activity id="ad4ls" actors="Traveler"><action>reviews the regions, each with its size and release</action></activity>
-    <activity id="ad4ct" actors="Traveler"><action>selects a nearby neighborhood, reviews coverage and data usage, and decides whether to download</action></activity>
+    <activity id="ad4ct" actors="Traveler"><action>browses streamed streets, chooses the center and size of a section and reviews data use before downloading</action></activity>
     <activity id="ad5dl" actors="Traveler"><action>records the download of a region to the phone</action></activity>
     <activity id="ad8op" actors="Traveler"><condition>After restarting without service</condition><action>opens a downloaded region from the device</action></activity>
     <activity id="ad9sr" actors="Traveler"><action>checks the street, house number, unit and postal area of an address, then finds coordinates and a newly saved place within that region without a connection</action></activity>

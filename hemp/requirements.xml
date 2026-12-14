@@ -60,7 +60,7 @@ along with this software (see the LICENSE.md file). If not, see
         <link type="requires" ref="story/FindAndRoute#ar5rv"/>
     </requirement>
     <requirement id="r4off">
-        <text>After a cold start without a network, open each downloaded region. Search, save, route, reroute, speak directions and record tracks locally.
+        <text>I can zoom beyond installed areas, cache visible streets and select a section for offline use. After a cold start without a network, open each downloaded region. Search, save, route, reroute, speak directions and record tracks locally.
             Check the house number, street, unit and supplied postal details before offering an address. Keep private history available. Show the age of remote information and distinguish pending delivery from confirmed receipt.</text>
         <link type="requires" ref="story/DownloadRegion#ad8op"/>
         <link type="requires" ref="story/DownloadRegion#ad9sr"/>

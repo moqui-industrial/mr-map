@@ -5,10 +5,14 @@ The ARM64 preview bundles central Florence and small walking maps in Provo, Orem
 Search **Utah** or **Missouri** to open the included area. Search for a street address across offline maps.
 Use **Maps** to review the installed areas. Switching areas ends the current route.
 All four samples include house numbers. Search **Orem Public Library** or **58 N State St, Orem, UT 84057**.
-New downloads keep postal fields when available. Older downloads need a new extract for full postal searches. Coverage stops at each sample boundary.
+New downloads keep postal fields when available. Older downloads need a new extract for full postal searches. Local search and routing use the selected section.
 Use **Maps → Download map** to search for a city or enter latitude and longitude.
 Select **Near me** to use the current position. Check the center and select **Download** on Wi-Fi.
-Keep the app open. Each download covers 3 × 3 km and may transfer over 100 MB.
+Use **Maps → Download map section** to select the map center. Choose a square with sides of 3, 6, 12 or 24 km.
+Pan to position the square. Tap **Download** and keep the app open. Transfers can exceed 100 MB.
+Wait for **Available offline**. Dense sections above the 32 MB map limit require a smaller square.
+Pan or zoom outside a saved area to stream streets, water and parks. Recent tiles use a separate 64 MB cache.
+Use **Maps → Stream map** to disable network requests for browsing. **Clear browsing cache** keeps installed sections.
 The phone reads public Overture files directly. The file requests reveal the general area to the data hosts.
 Street names, addresses, places and walking routes depend on local coverage.
 Use **Maps → Import file** for additional [region files](plans/android-release.md).
@@ -46,14 +50,14 @@ Review the [source comparison and field checks](plans/reference-comparison.md) b
 ## Build from source
 
 Use the framework revision from [the companion change](https://github.com/moqui/mr-moqui/pull/300).
-Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/276b38c432d7df9649f266291b0eb57720466c88/crates/moqui-mobile/README.md).
+Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/4c56e1da34bbead74a7dca81fa28fbf1fb4464aa/crates/moqui-mobile/README.md).
 Run these commands from a clean directory. When reviewing a pull request, check out its head in the component directory before building.
 
 ```bash
 git clone https://github.com/moqui/mr-moqui.git
 cd mr-moqui
 git fetch origin refs/pull/300/head
-git checkout 276b38c432d7df9649f266291b0eb57720466c88
+git checkout 4c56e1da34bbead74a7dca81fa28fbf1fb4464aa
 git clone https://github.com/moqui/mr-mantle.git runtime/components/addon/mr-mantle
 git clone https://github.com/moqui/mr-map.git runtime/components/addon/mr-map
 ./moq build
@@ -61,6 +65,7 @@ target/release/moqui check --hemp
 ./moq test-client mr-map --spec StarterMap
 ./moq test-client mr-map --spec StarterAreas
 ./moq test-client mr-map --spec StarterNearby
+./moq test-client mr-map --spec StarterStream
 ./moq test-client mr-map --spec StarterPostal
 ./moq test-client mr-map --spec StarterTrails
 ```
@@ -70,7 +75,7 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.12` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.13` from the framework root.
 Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview with US Census place centers.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.

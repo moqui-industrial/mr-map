@@ -1,0 +1,175 @@
+// Only the visible Overture tiles pass through the native range reader. Keep trip packs separate.
+window.streetStream=(()=>{
+    const maxBytes=64*1024*1024;
+    let database;
+    function store(mode,operation){
+        database??=new Promise((resolve,reject)=>{
+            const req=indexedDB.open("map.browse",1);
+            req.onupgradeneeded=()=>req.result.createObjectStore("tiles").createIndex("age","age");
+            req.onerror=()=>reject(req.error);
+            req.onsuccess=()=>resolve(req.result);
+        });
+        return database.then(db=>new Promise((resolve,reject)=>{
+            const tx=db.transaction("tiles",mode);
+            const result=operation(tx.objectStore("tiles"));
+            tx.oncomplete=()=>resolve(result?.result);
+            tx.onabort=()=>reject(tx.error);
+        }));
+    }
+    function save(key,bytes){
+        return store("readwrite",table=>{
+            const count=table.get("size");
+            count.onsuccess=()=>{
+                let total=(count.result||0)+bytes.byteLength;
+                table.put({age:Date.now(),bytes},key);
+                if(total<=maxBytes){table.put(total,"size");return;}
+                const oldest=table.index("age").openCursor();
+                oldest.onsuccess=()=>{
+                    const cursor=oldest.result;
+                    if(!cursor || total<=maxBytes){table.put(total,"size");return;}
+                    total-=cursor.value.bytes.byteLength;
+                    cursor.delete();cursor.continue();
+                };
+            };
+        });
+    }
+    function archive(theme,read){
+        const url="https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/"+areaDownload.release+"/"+theme+".pmtiles";
+        return new vectorMaps.PMTiles({getKey:()=>url,async getBytes(offset,length){
+            if(length>16777216)throw Error("Tile too large");
+            const data=new Uint8Array(length);
+            for(let i=0;i<length;i+=2097152){
+                const end=Math.min(length,i+2097152);
+                const r=await read(url,offset+i,offset+end);
+                if(r.status!==206)throw Error("Tile server unavailable");
+                const chunk=atob(r.bodyBase64);
+                if(chunk.length!==end-i)throw Error("Incomplete tile");
+                for(let j=0;j<chunk.length;j++)data[i+j]=chunk.charCodeAt(j);
+            }
+            return {data:data.buffer};
+        }});
+    }
+    const lon=(x,n)=>x/n*360-180;
+    const lat=(y,n)=>Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
+    const tileY=(v,n)=>(1-Math.asinh(Math.tan(Math.min(85.0511,Math.max(-85.0511,v))*Math.PI/180))/Math.PI)*n/2;
+    function visible([west,south,east,north],w){
+        const tiles=[];
+        for(const theme of ["transportation","base"]){
+            const max=theme==="base"?13:14;
+            const z=Math.min(max,Math.max(0,Math.round(Math.log2(w*360/((east-west)*360)))));
+            if(theme==="transportation" && z<4)continue;
+            const n=2**z;
+            const left=Math.floor((west+180)*n/360),right=Math.floor((east+180)*n/360);
+            const top=Math.floor(tileY(north,n)),bottom=Math.floor(tileY(south,n));
+            for(let x=Math.max(0,left);x<=Math.min(n-1,right);x++)for(let y=top;y<=bottom;y++){
+                const key=[areaDownload.release,theme,z,x,y].join("/");
+                tiles.push({theme,z,x,y,n,key,rank:Math.hypot(x-(left+right)/2,y-(top+bottom)/2)});
+            }
+        }
+        return tiles.sort((a,b)=>a.rank-b.rank).slice(0,32);
+    }
+    function parse(bytes,tile){
+        const layers=vectorMaps.decode(bytes),shapes=[];
+        for(const name of ["water","land_use","segment"]){
+            const layer=layers[name];if(!layer)continue;
+            for(let i=0;i<layer.length;i++){
+                const f=layer.feature(i),p=f.properties;
+                if(name==="land_use" && !["park","grass","garden","forest"].includes(p.class))continue;
+                if(name==="segment" && p.subtype && p.subtype!=="road")continue;
+                const major=["motorway","trunk","primary","secondary","tertiary"].includes(p.class);
+                if(tile.z<12 && name==="segment" && !major)continue;
+                const kind=name==="segment"?(major?"main":"road"):name;
+                for(const path of f.loadGeometry()){
+                    if(path.length<2)continue;
+                    const points=path.map(pt=>[lat(tile.y+pt.y/f.extent,tile.n),lon(tile.x+pt.x/f.extent,tile.n)]);
+                    shapes.push({kind,points,label:p["@name"]});
+                }
+            }
+        }
+        return shapes;
+    }
+    function create(read,redraw){
+        const archives={},ready=new Map(),loading=new Set(),failed=new Map();
+        let current=[],timer,active=0,network=false,generation=0,storageFull=false;
+        async function load(tile){
+            const {theme,key,x,y,z}=tile,token=generation;
+            let bytes;
+            try{bytes=(await store("readonly",t=>t.get(key)))?.bytes;}catch(_){}
+            if(!bytes){
+                if(!network || !read || !current.some(t=>t.key===key))return;
+                const pm=archives[theme]??=archive(theme,read);
+                const found=await pm.getZxy(z,x,y);
+                bytes=found?.data||new ArrayBuffer(0);
+                if(bytes.byteLength>8388608)throw Error("Large map tile");
+                if(token!==generation)return;
+                try{await save(key,bytes);}catch(_){storageFull=true;}
+            }
+            if(token!==generation)return;
+            const shapes=bytes.byteLength?parse(bytes,tile):[];
+            ready.set(key,shapes);
+            while(ready.size>40)ready.delete(ready.keys().next().value);
+            failed.delete(key);redraw();
+        }
+        function pump(){
+            for(const tile of current){
+                if(active>=3)break;
+                const key=tile.key;
+                if(ready.has(key)||loading.has(key)||failed.get(key)>Date.now())continue;
+                loading.add(key);active++;
+                load(tile).then(()=>{
+                    if(!ready.has(key) && current.some(t=>t.key===key)){failed.set(key,Infinity);redraw();}
+                }).catch(()=>{
+                    delete archives[tile.theme];failed.set(key,Date.now()+30000);redraw();
+                }).finally(()=>{active--;loading.delete(key);pump();});
+            }
+        }
+        function draw(ctx,bounds,w,screen,enabled){
+            if(enabled!==network){failed.clear();network=enabled;}
+            current=visible(bounds,w);
+            clearTimeout(timer);timer=setTimeout(pump,180);
+            const labels=[],seen=new Set();
+            for(const theme of ["base","transportation"])for(const tile of current){
+                const shapes=ready.get(tile.key);
+                if(!shapes || theme!==tile.theme)continue;
+                const [u,v]=screen(lat(tile.y,tile.n),lon(tile.x,tile.n));
+                const [r,b]=screen(lat(tile.y+1,tile.n),lon(tile.x+1,tile.n));
+                ctx.save();ctx.beginPath();ctx.rect(u,v,r-u,b-v);ctx.clip();
+                for(const {kind,points,label} of shapes){
+                    ctx.beginPath();
+                    for(const p of points)ctx.lineTo(...screen(...p));
+                    if(kind==="road"||kind==="main"){
+                        ctx.strokeStyle=kind==="main"?"#e1be86":"#fff";ctx.lineWidth=kind==="main"?3:1.6;ctx.stroke();
+                        if(label && kind==="main" && !seen.has(label) && labels.length<12){
+                            const [x,y]=screen(...points[points.length>>1]);
+                            if(x>30 && x<w-30 && y>130 && y<ctx.canvas.clientHeight-140 &&
+                                !labels.some(([a,b])=>Math.abs(x-a)<105 && Math.abs(y-b)<22)){
+                                labels.push([x,y,label]);seen.add(label);
+                            }
+                        }
+                    }else{ctx.fillStyle=kind==="water"?"#82cce4":"#b9deba";ctx.fill();}
+                }
+                ctx.restore();
+            }
+            ctx.save();ctx.font="600 11px system-ui";ctx.textAlign="center";
+            for(const [x,y,label] of labels){
+                ctx.strokeStyle="white";ctx.lineWidth=3;ctx.strokeText(label,x,y);
+                ctx.fillStyle="#506560";ctx.fillText(label,x,y);
+            }
+            ctx.restore();
+        }
+        function status(){
+            if(storageFull)return "Storage full · View only";
+            const count=current.filter(t=>ready.has(t.key)).length;
+            if(current.some(t=>failed.has(t.key)))return count?"Partial coverage":"Overview only";
+            if(count<current.length)return network?"Loading map…":"Reading cache…";
+            return count?"Map cached":"";
+        }
+        function stop(){network=false;current=[];clearTimeout(timer);}
+        async function clear(){
+            stop();generation++;ready.clear();failed.clear();storageFull=false;
+            await store("readwrite",table=>table.clear());
+        }
+        return {draw,stop,ready,status,clear};
+    }
+    return {create,visible,archive,parse};
+})();

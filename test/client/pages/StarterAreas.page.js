@@ -166,10 +166,11 @@ test("Find the nearby download, search a city and keep the installed map after c
     const field=document.getElementById("field"),get=s=>field.querySelector(s);
     const click=key=>get('[data-act="'+key+'"]').click();
     const old=window.moquiDesktop;
-    let complete;
+    let complete,started;
+    const requestStarted=new Promise(resolve=>{started=resolve;});
     const previous=localStorage.getItem("map.active");
     try{
-        window.moquiDesktop={packages:{overture:()=>new Promise(resolve=>{complete=resolve;})}};
+        window.moquiDesktop={packages:{overture:()=>new Promise(resolve=>{complete=resolve;started();})}};
         click("data");click("browse");
         await new Promise(requestAnimationFrame);
         const input=get("#city");
@@ -186,6 +187,7 @@ test("Find the nearby download, search a city and keep the installed map after c
         assert.ok(get(".content").textContent.includes("3 × 3 km"));
         click("get-area");
         assert.ok(get("progress"));
+        await requestStarted;
         click("cancel-download");
         complete({status:200,body:"{}"});
         await new Promise(requestAnimationFrame);

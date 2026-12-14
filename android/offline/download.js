@@ -25,10 +25,11 @@ window.areaDownload=(()=>{
         }
         return mask;
     }
-    function create(name,lat,lon){
+    function create(name,lat,lon,km=3){
+        if(![3,6,12,24].includes(km))throw Error("Invalid section size.");
         if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>89.9)throw Error("Select a valid location.");
-        const half=.0135,s=lat-half,n=lat+half,scale=111320*Math.cos((n+s)*Math.PI/360);
-        const w=lon-1500/scale,e=lon+1500/scale;
+        const half=.0045*km,s=lat-half,n=lat+half,scale=111320*Math.cos((n+s)*Math.PI/360);
+        const w=lon-km*500/scale,e=lon+km*500/scale;
         if(w< -180||e>180)throw Error("Choose an area away from the date line.");
         const region={name:name.slice(0,80),bounds:[w,s,e,n],scale,credits:"© OpenStreetMap contributors · Overture Maps Foundation "+release+
             " · Transportation, addresses and places. See https://docs.overturemaps.org/attribution/"};
@@ -50,6 +51,8 @@ window.areaDownload=(()=>{
         function accept(theme,row){
             const b=row.bbox;
             if(!b || !intersects([b.xmin,b.ymin,b.xmax,b.ymax]))return;
+            if(pack.places.length>180000 || pack.edges.length>160000 || pack.roads.length>100000)
+                throw Error("This section is too dense. Choose a smaller square.");
             const coords=row.geometry?.coordinates;
             if(!coords)throw Error("Unsupported map geometry.");
             for(const src of row.sources||[])sources.add([src.dataset,src.license].filter(Boolean).join(" · "));
@@ -93,9 +96,9 @@ window.areaDownload=(()=>{
         for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
         return out;
     }
-    async function download({name,lat,lon,signal,progress,read=window.moquiDesktop?.packages?.overture}){
+    async function download({name,lat,lon,km=3,signal,progress,read=window.moquiDesktop?.packages?.overture}){
         if(!read)throw Error("This Android version cannot download street data.");
-        const area=create(name,lat,lon);
+        const area=create(name,lat,lon,km);
         const {parquetMetadataAsync,parquetReadObjects,compressors}=window.regionReader;
         let count=0,status="",queue=Promise.resolve();
         const check=()=>{if(signal.aborted)throw Error("Download canceled.");};

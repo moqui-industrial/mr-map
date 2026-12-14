@@ -12,8 +12,8 @@ window.locationOverview = (() => {
     }
     function draw(ctx,w,h,fix){
         const {latitude:lat,longitude:lon,accuracy,scale}=fix;
-        const dx=Math.max(.15,Math.cos(lat*Math.PI/180))*scale;
-        const cx=w/2,cy=h*.42;
+        const dx=fix.dx||Math.max(.15,Math.cos(lat*Math.PI/180))*scale;
+        const cx=w/2,cy=h*(fix.background ? .44 : .42);
         ctx.fillStyle="#addbe7";ctx.fillRect(0,0,w,h);
         if(!atlas)return;
         const path=([west,south,east,north,points],offset)=>{
@@ -50,6 +50,7 @@ window.locationOverview = (() => {
             ctx.fillStyle="#435c54";ctx.strokeStyle="#f5f8ee";
             ctx.strokeText(name,u+6,v);ctx.fillText(name,u+6,v);ctx.fillRect(u-2,v-2,4,4);
         }
+        if(fix.background)return;
         ctx.beginPath();ctx.arc(cx,cy,Math.max(18,accuracy/111110*scale),0,2*Math.PI);
         ctx.fillStyle="#1967dc30";ctx.fill();
         ctx.beginPath();ctx.arc(cx,cy,9,0,2*Math.PI);ctx.fillStyle="#1967dc";ctx.fill();ctx.strokeStyle="white";ctx.stroke();

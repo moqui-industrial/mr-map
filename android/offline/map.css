@@ -71,3 +71,11 @@
 #field .journey footer div {display:flex;gap:8px}
 #field .journey button {background:#243a47;flex:1}
 #field .journey .primary {background:#58ead6;color:#062c34}
+#field .ruler {position:absolute;left:14px;bottom:calc(100% + 32px);text-align:center;font:600 11px/16px system-ui;background:#ffffffe0;border:solid #183e44;border-width:0 2px 2px;white-space:nowrap;pointer-events:none}
+#field.searching .ruler {display:none}
+#field.planning .chips,#field.planning nav,#field.planning .top {display:none}
+#field.planning .content {max-height:36dvh}
+#field.planning .rail {top:calc(env(safe-area-inset-top) + 12px)}
+#field.planning p {font-size:13px;margin:6px 0}
+#field .tile-state {position:absolute;right:12px;bottom:calc(100% + 32px);border-radius:12px;padding:3px 9px;color:#124e4a;background:#ffffffed;font-size:12px;pointer-events:none}
+#field.searching .tile-state,#field.locating .ruler {display:none}

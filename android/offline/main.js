@@ -24,18 +24,21 @@
     const pixel = p => [(p[0]-center[0])*zoom+width/2,(p[1]-center[1])*zoom+height*.44];
     const world = (x,y) => [(x-width/2)/zoom+center[0],(y-height*.44)/zoom+center[1]];
     let overview=false,near=null,fixTime=0;
+    let moved=false,atlasLoad,planning=false;
+    let streaming=localStorage.getItem("map.stream")!=="off";
+    const stream=window.streetStream?.create(window.moquiDesktop?.packages?.overture,render);
     function bound(){
-        // The camera anchor sits above the screen midpoint. Keep all four edges inside coverage.
-        // Leave room for the route overview or a selected point near a boundary.
-        if(overview && itinerary && !tracking)return;
-        zoom=Math.max(zoom,width/size[0],height/size[1]);
-        const left=width/(2*zoom), top=height*.44/zoom, bottom=height*.56/zoom;
-        // A boundary marker needs clearance from the search field and bottom sheet.
-        const pin=tracking?gps:(picked||destination)?.point;
-        const margin=(gap,limit)=>pin?Math.max(0,limit/zoom-gap):0;
-        const x=pin?.[0],y=pin?.[1];
-        center=[Math.max(left-margin(x,24),Math.min(size[0]-left+margin(size[0]-x,24),center[0])),
-                Math.max(top-margin(y,136),Math.min(size[1]-bottom+margin(size[1]-y,228),center[1]))];
+        const [lat,lon]=degrees(center);
+        center=project(Math.max(-85,Math.min(85,lat)),Math.max(-180,Math.min(180,lon)));
+    }
+    function backdrop(){
+        const [lat,lon]=degrees(center);
+        const [north,west]=degrees(world(0,0)),[south,east]=degrees(world(width,height));
+        const bounds=[west,south,east,north];
+        if(moved || outside)atlasLoad??=locationOverview.load().then(render).catch(()=>{atlasLoad=null;});
+        if(!atlasLoad){ctx.fillStyle="#e9efdf";ctx.fillRect(0,0,width,height);}
+        else locationOverview.draw(ctx,width,height,{latitude:lat,longitude:lon,scale:zoom*111110,dx:width/(east-west),background:true});
+        stream?.draw(ctx,bounds,width,(y,x)=>pixel(project(y,x)),streaming && moved);
     }
     function line(points) {
         for(let i=0;i<points.length;i++) {
@@ -62,51 +65,63 @@
             canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
         }
         ctx=canvas.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);
-        if(outside)return locationOverview.draw(ctx,width,height,outside);
-        ctx.fillStyle="#dce5e0";ctx.fillRect(0,0,width,height);
         const [x,y]=pixel([0,0]);
-        ctx.save();ctx.beginPath();ctx.rect(x,y,size[0]*zoom,size[1]*zoom);ctx.clip();
-        ctx.fillStyle="#f4f1e9";ctx.fillRect(0,0,width,height);
-        ctx.lineJoin=ctx.lineCap="round";
-        const colors={building:"#e3dfd4",land_use:"#b9deba",water:"#82cce4",square:"#efe9d9"};
-        const visible = box => box[2]>=center[0]-width/2/zoom && box[0]<=center[0]+width/2/zoom &&
-            box[3]>=center[1]-height*.44/zoom && box[1]<=center[1]+height*.56/zoom;
-        for(const area of data.land) {
-            if(!visible(area.box)) continue;
-            ctx.beginPath(); for(let i=1;i<area.length;i++) line(area[i]);
-            ctx.fillStyle=colors[area[0]];ctx.fill("evenodd");
+        const beyond=outside || x>0 || y>0 || x+size[0]*zoom<width || y+size[1]*zoom<height;
+        if(beyond)backdrop();else stream?.stop();
+        const state=$(".tile-state");
+        state.textContent=beyond && stream && moved?stream.status():"";
+        state.hidden=!state.textContent;
+        const detail=!outside && zoom>.035 && x<width && y<height && x+size[0]*zoom>0 && y+size[1]*zoom>0;
+        if(detail){
+            ctx.save();ctx.beginPath();ctx.rect(x,y,size[0]*zoom,size[1]*zoom);ctx.clip();
+            ctx.fillStyle="#f4f1e9";ctx.fillRect(0,0,width,height);
+            ctx.lineJoin=ctx.lineCap="round";
+            const colors={building:"#e3dfd4",land_use:"#b9deba",water:"#82cce4",square:"#efe9d9"};
+            const visible = box => box[2]>=center[0]-width/2/zoom && box[0]<=center[0]+width/2/zoom &&
+                box[3]>=center[1]-height*.44/zoom && box[1]<=center[1]+height*.56/zoom;
+            for(const area of data.land) {
+                if(!visible(area.box)) continue;
+                ctx.beginPath(); for(let i=1;i<area.length;i++) line(area[i]);
+                ctx.fillStyle=colors[area[0]];ctx.fill("evenodd");
+            }
+            const roads=data.roads.filter(r=>visible(r.box));
+            for(const border of [true,false]) for(const [kind,,path] of roads){
+                const small=["footway","path","steps"].includes(kind);
+                if(small && zoom<.45) continue;
+                stroke(path,border?"#d9d3c6":small?"#faf9f4":"white",Math.max(1.3,Math.min(23,zoom*(small?1.7:6)))+(border?1.1:0));
+            }
+            const labels=[], names=new Set();
+            function label(s,point,color,size,angle=0) {
+                if(!s || names.has(s)) return;
+                const [x,y]=pixel(point);
+                if(x<0 || y<0 || x>width || y>height) return;
+                ctx.font="600 "+size+"px system-ui";
+                const w=ctx.measureText(s).width/2+6;
+                const rx=Math.abs(Math.cos(angle))*w+6, ry=Math.abs(Math.sin(angle))*w+10;
+                if(labels.some(b=>Math.abs(x-b.x)<rx+b.rx && Math.abs(y-b.y)<ry+b.ry)) return;
+                labels.push({x,y,rx,ry});names.add(s);
+                ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.textAlign="center";ctx.textBaseline="middle";
+                ctx.lineWidth=3;ctx.strokeStyle="#fffef9";ctx.strokeText(s,0,0);
+                ctx.fillStyle=color;ctx.fillText(s,0,0);ctx.restore();
+            }
+            for(const [s,p] of data.region ? [] : landmarks) label(s,p,"#755532",13);
+            for(const [,s,path] of roads){
+                const a=path[0], b=path.at(-1);
+                if(!s || distance(a,b)*zoom<s.length*5) continue;
+                let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+                if(Math.abs(angle)>Math.PI/2) angle+=Math.PI;
+                label(s,[(a[0]+b[0])/2,(a[1]+b[1])/2],"#67736e",11,angle);
+            }
+            if(zoom>1.25) for (const p of api.points) {
+                if(p.kind==="Address" || p.name.length>34)continue;
+                label(p.name,p.point,"#306658",11);
+            }
+            ctx.restore();
         }
-        const roads=data.roads.filter(r=>visible(r.box));
-        for(const border of [true,false]) for(const [kind,,path] of roads){
-            const small=["footway","path","steps"].includes(kind);
-            if(small && zoom<.45) continue;
-            stroke(path,border?"#d9d3c6":small?"#faf9f4":"white",Math.max(1.3,Math.min(23,zoom*(small?1.7:6)))+(border?1.1:0));
-        }
-        const labels=[], names=new Set();
-        function label(s,point,color,size,angle=0) {
-            if(!s || names.has(s)) return;
-            const [x,y]=pixel(point);
-            if(x<0 || y<0 || x>width || y>height) return;
-            ctx.font="600 "+size+"px system-ui";
-            const w=ctx.measureText(s).width/2+6;
-            const rx=Math.abs(Math.cos(angle))*w+6, ry=Math.abs(Math.sin(angle))*w+10;
-            if(labels.some(b=>Math.abs(x-b.x)<rx+b.rx && Math.abs(y-b.y)<ry+b.ry)) return;
-            labels.push({x,y,rx,ry});names.add(s);
-            ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.textAlign="center";ctx.textBaseline="middle";
-            ctx.lineWidth=3;ctx.strokeStyle="#fffef9";ctx.strokeText(s,0,0);
-            ctx.fillStyle=color;ctx.fillText(s,0,0);ctx.restore();
-        }
-        for(const [s,p] of data.region ? [] : landmarks) label(s,p,"#755532",13);
-        for(const [,s,path] of roads){
-            const a=path[0], b=path.at(-1);
-            if(!s || distance(a,b)*zoom<s.length*5) continue;
-            let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
-            if(Math.abs(angle)>Math.PI/2) angle+=Math.PI;
-            label(s,[(a[0]+b[0])/2,(a[1]+b[1])/2],"#67736e",11,angle);
-        }
-        if(zoom>1.25) for (const p of api.points) {
-            if(p.kind==="Address" || p.name.length>34)continue;
-            label(p.name,p.point,"#306658",11);
+        if(!detail && !outside && zoom>.001 && x<width && y<height && x+size[0]*zoom>0 && y+size[1]*zoom>0){
+            for(const [kind,,path] of data.roads){
+                if(["motorway","primary","secondary","trunk","tertiary"].includes(kind))stroke(path,"#e3bc78",1.4);
+            }
         }
         if(itinerary) {stroke(itinerary.line,"white",9);stroke(itinerary.line,"#126bd5",5);}
         for(const p of pins) marker(p.point,"#e1942c",5);
@@ -128,8 +143,19 @@
                 ctx.fillStyle="white";ctx.fillText(String(i+1),...pixel(p));
             }
         }
-        marker(from?.point,"#115848",8);marker((picked||destination)?.point,"#d84f3e",9);marker(gps,"#186eda",8);
-        ctx.restore();
+        marker(from?.point,"#115848",8);marker((picked||destination)?.point,"#d84f3e",9);marker(outside?project(outside.latitude,outside.longitude):gps,"#186eda",8);
+        if(planning){
+            const radius=candidate.km*500*zoom;
+            const [u,v]=pixel(center);
+            ctx.save();ctx.fillStyle="#155b551c";ctx.strokeStyle="#124e4a";ctx.lineWidth=2;
+            ctx.fillRect(u-radius,v-radius,2*radius,2*radius);
+            ctx.strokeRect(u-radius,v-radius,2*radius,2*radius);ctx.restore();
+        }
+        const scale=Math.max(1,10**Math.floor(Math.log10(94/zoom)));
+        const step=scale*([5,2,1].find(n=>scale*n*zoom<=94)||1);
+        const ruler=$(".ruler");
+        ruler.style.width=Math.max(28,step*zoom)+"px";ruler.textContent=metres(step);
+        $(".credit").textContent=beyond?"© OpenStreetMap · Overture · Natural Earth":data.region?"© OpenStreetMap contributors · Overture · Maps":"© OpenStreetMap contributors · Overture · ANNCSU";
     }
     const landmarks = [
         ["Duomo",project(43.7731,11.256)],["Ponte Vecchio",project(43.768,11.2531)],
@@ -144,6 +170,7 @@
         center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
     }
     function panel(title,subtitle,actions="",body="",keepNearby=false){
+        if(planning){planning=false;field.classList.remove("planning");render();}
         if(near && !keepNearby){near=null;render();}
         field.classList.toggle("nearby",keepNearby);
         field.classList.toggle("locating",title==="Finding your location…" && !itinerary);
@@ -259,6 +286,7 @@
         panel(title,scope+" · Straight line"+(clipped?" · Partial map coverage":""),"",
             '<div class="radii">'+filters+'<button data-act="near-gps" aria-pressed="'+useGPS+'">Near me</button></div>'+
             (title==="Trails" && rows?"<p>Paths show the closest mapped point. Search for trailheads to find marked entrances.</p>":"")+
+            (clipped?button("plan-center","download","Download this area"):"")+
             (rows||'<p>No matching places here. Widen the radius or move the map.</p>'+button("data","map","Offline maps")),true);
         render();
     }
@@ -348,7 +376,7 @@
     }
     function leaveOverview(){
         if(!outside)return;
-        outside=null;
+        outside=null;home();
         field.classList.remove("overview");
         $("canvas").setAttribute("aria-label","Street map of "+regionName);
         $(".credit").textContent=data.region?"© OpenStreetMap contributors · Overture · Maps":"© OpenStreetMap contributors · Overture · ANNCSU";
@@ -356,6 +384,7 @@
     }
     function locate(startup=false,nearRequest=null){
         if(tracking){if(gps){center=gps.slice();render();}return;}
+        moved=false;
         const request=++locationRequest;
         const current=()=>request===locationRequest;
         const failed=error=>{
@@ -386,7 +415,7 @@
                 if((from||itinerary) && !confirm("Switch maps and end this route?"))return;
                 if(match===undefined){
                     stopGuide();gps=picked=from=itinerary=null;
-                    outside={latitude,longitude,accuracy,label,scale:120};
+                    outside={latitude,longitude,accuracy,label};center=project(latitude,longitude);zoom=.003;moved=false;
                     field.classList.add("overview");
                     $("canvas").setAttribute("aria-label","Offline overview centered on my location");
                     $(".credit").textContent="Natural Earth · Regional overview";
@@ -517,6 +546,7 @@
         if(outside && ["start","saved","people","account"].includes(key))leaveOverview();
         if(key==="near-name" || key==="near-center"){
             $("input").blur();
+            if(!inside(center))return planCenter(center);
             return nearbyPlaces(near?.text||$("input").value,center,near?.radius||1000);
         }
         if(near && key.startsWith("radius-")){
@@ -565,6 +595,16 @@
         case "voice-install":return voiceModel(true);
         case "nearby":return nearby();
         case "browse":return browse();
+        case "resize-section":return confirmDownload(candidate);
+        case "plan-center":return planCenter(center);
+        case "clear-stream":
+            if(stream)stream.clear().then(()=>toast("Browsing cache cleared. Downloads kept."),()=>toast("Could not clear browsing cache."));
+            return;
+        case "toggle-stream":
+            streaming=!streaming;moved=streaming;
+            localStorage.setItem("map.stream",streaming?"on":"off");render();return regions();
+        case "size-3":case "size-6":case "size-12":case "size-24":
+            return confirmDownload({...candidate,km:Number(key.slice(5))});
         case "get-area":return startDownload();
         case "cancel-download":job?.abort();return regions();
         case "data":return regions().catch(()=>toast("Could not access device storage."));
@@ -597,9 +637,9 @@
         case "mic":return listen().catch(()=>{stopVoice();toast("Voice input unavailable.");});
         case "gps":return destination?routeGPS():locate();
         case "plus":case "minus":
-            if(outside){outside.scale=Math.min(450,Math.max(8,outside.scale*(key==="plus"?1.5:1/1.5)));return render();}
-            overview=false;zoom=Math.min(6,Math.max(.12,zoom*(key==="plus"?1.5:1/1.5)));return render();
-        case "home":if(outside){outside.scale=120;return render();}home();return action("clear");
+            moved=true;
+            overview=false;zoom=Math.min(6,Math.max(.000035,zoom*(key==="plus"?1.5:1/1.5)));return render();
+        case "home":if(outside){center=project(outside.latitude,outside.longitude);zoom=.003;return render();}home();return action("clear");
         }
     }
     function openAccount(){
@@ -618,7 +658,6 @@
         const fingers=new Map();
         let tap, span;
         canvas.onpointerdown=e=>{
-            if(outside)return;
             locationRequest++;
             canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY]);
             tap=fingers.size===1?[e.clientX,e.clientY]:null;
@@ -632,16 +671,17 @@
             if(fingers.size===2){
                 const [a,b]=fingers.values(), next=distance(a,b);
                 const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2], before=world(...mid);
-                zoom=Math.max(.12,Math.min(6,zoom*next/Math.max(span,1)));span=next;
+                zoom=Math.max(.000035,Math.min(6,zoom*next/Math.max(span,1)));span=next;
                 const after=world(...mid);center=center.map((v,i)=>v+before[i]-after[i]);
             }
-            overview=false;bound();render();
+            moved=true;overview=false;bound();render();
         };
         canvas.onpointercancel=e=>{fingers.delete(e.pointerId);tap=null;};
         canvas.onpointerup=e=>{
-            fingers.delete(e.pointerId);if(!tap)return;
+            fingers.delete(e.pointerId);if(!tap){if(planning)updateSelection();return;}
             const p=world(...tap);tap=null;
-            if(!inside(p))return toast("Outside this region.");
+            if(planning){center=p;bound();return updateSelection();}
+            if(outside || !inside(p))return planCenter(p);
             if(near){
                 const hit=results.find(poi=>distance(poi.point,p)<=17/zoom);
                 if(hit)select(hit);
@@ -710,8 +750,7 @@
     async function offer(place){
         $(".notice").textContent="";
         if(job)return downloadStatus();
-        let id;
-        try{id=JSON.stringify(areaDownload.create(place.name,place.lat,place.lon).pack.region.bounds);}
+        try{areaDownload.create(place.name,place.lat,place.lon);}
         catch(err){return toast(err.message);}
         const ticket=locationRequest;
         let saved=[];
@@ -721,7 +760,7 @@
             const [w,s,e,n]=JSON.parse(key);
             return place.lon>=w && place.lon<=e && place.lat>=s && place.lat<=n;
         });
-        if(id===activeId||saved.includes(id))return chooseArea(id);
+
         candidate=place;
         if(existing){
             panel("Already covered","An installed map includes this location.",
@@ -732,11 +771,29 @@
         }
         confirmDownload(place);
     }
+    function planCenter(p){
+        if(job)return downloadStatus();
+        const [lat,lon]=degrees(p);
+        return confirmDownload({lat,lon,name:"Map section",km:zoom<.012?24:zoom<.03?12:zoom<.08?6:3});
+    }
+    function updateSelection(){
+        const [lat,lon]=degrees(center);
+        if(Math.abs(lat-candidate.lat)>.00001 || Math.abs(lon-candidate.lon)>.00001){
+            candidate={...candidate,name:"Map section",lat,lon};
+            $(".content h2").textContent=candidate.name;
+        }
+        $(".content small").textContent=candidate.km+" × "+candidate.km+" km · "+lat.toFixed(4)+", "+lon.toFixed(4);
+        render();
+    }
     function confirmDownload(place){
-        panel(place.name,"3 × 3 km · "+place.lat.toFixed(4)+", "+place.lon.toFixed(4),
-            button("get-area","download","Download","primary")+button("browse","search","Change area"),
-            "<p>Streets, walking routes, addresses and places where available. This covers one neighborhood.</p>"+
-            "<p>Use Wi-Fi. Transfers can exceed 100 MB. Keep the app open. Overture and AWS receive map file requests for this area.</p>");
+        candidate={km:3,...place};
+        panel(place.name,"",button("get-area","download","Download","primary")+button("browse","search","Change area"),
+            '<div class="radii">'+[3,6,12,24].map(k=>'<button data-act="size-'+k+'" aria-pressed="'+(k===candidate.km)+'">'+k+' km</button>').join("")+'</div>'+
+            "<p>Pan to position the square. Save streets, walking routes, places and addresses where available.</p>"+
+            "<p>Keep open on Wi-Fi. Transfers can exceed 100 MB. Overture and AWS receive map file requests for this area.</p>");
+        planning=true;field.classList.add("planning");moved=true;center=project(place.lat,place.lon);
+        zoom=Math.max(.001,Math.min(width*.72,height*.31)/(candidate.km*1000));
+        updateSelection();
     }
     function downloadStatus(){
         panel("Downloading map",candidate.name,button("cancel-download","close","Cancel download"),
@@ -747,12 +804,22 @@
         const controller=new AbortController();
         job=controller;transfer="Connecting to Overture…";downloadStatus();
         try{
-            const pack=await areaDownload.download({...candidate,signal:controller.signal,progress:(stage,count)=>{
+            const bounds=areaDownload.create(candidate.name,candidate.lat,candidate.lon,candidate.km).pack.region.bounds;
+            const savedId=JSON.stringify(bounds);
+            if(await regionFiles.read(savedId)){
+                if(!controller.signal.aborted)await openRegion(savedId);
+                return;
+            }
+            if(controller.signal.aborted)return;
+            const sectionName=candidate.name==="Map section" ? candidate.lat.toFixed(3)+", "+candidate.lon.toFixed(3) : candidate.name;
+            const pack=await areaDownload.download({...candidate,name:sectionName.slice(0,66)+" · "+candidate.km+" km",signal:controller.signal,progress:(stage,count)=>{
                 transfer=stage+" · "+(count/1048576).toFixed(1)+" MB received";
                 if($("#transfer"))$("#transfer").textContent=transfer;
             }});
             if(controller.signal.aborted)return;
-            const id=await regionFiles.install(new File([JSON.stringify(pack)],"area.json"));
+            const file=new File([JSON.stringify(pack)],"area.json");
+            if(file.size>32*1024*1024)throw Error("This section exceeds 32 MB. Choose a smaller square.");
+            const id=await regionFiles.install(file);
             if(!regionIds.includes(id))regionIds.push(id);
             if($("#transfer") && !controller.signal.aborted){
                 const here=outside?[outside.latitude,outside.longitude]:gps?degrees(gps):null;
@@ -765,7 +832,7 @@
         }catch(error){
             if(!controller.signal.aborted){
                 if($("#transfer"))panel("Download failed",String(error.message||error).slice(0,200),
-                    button("get-area","refresh","Retry","primary")+button("data","map","Offline maps"));
+                    button("get-area","refresh","Retry","primary")+button("resize-section","crop_free","Resize section")+button("data","map","Offline maps"));
                 else toast("Map download failed. Your previous maps are unchanged.");
             }
         }finally{job=null;}
@@ -775,11 +842,14 @@
         panel("Offline maps",job?transfer:"Stored on this device · Overture "+data.release,
             button("browse","download",job?"View download":"Download map","primary")+
             button("nearby","my_location","Near me"),
+            button("plan-center","crop_free","Download map section")+
+            button("toggle-stream","cloud","Stream map · "+(streaming?"On":"Off"))+
+            '<small>Browsing saves recent tiles on this device. Streaming sends visible map areas to Overture on AWS.</small>'+
             '<input id="map-file" type="file" accept=".json,application/json" hidden>'+
             '<div class="eyebrow">On this device</div><div id="installed"></div>'+
             (activeId.startsWith("[")?button("remove-region","delete","Remove current map"):"")+
             button("voice-model","volume_up","Offline voice")+button("credits","info","Data licenses")+
-            button("import","file_open","Import file")+button("account","person","Account maps"));
+            button("clear-stream","delete_sweep","Clear browsing cache")+button("import","file_open","Import file")+button("account","person","Account maps"));
         const target=$("#installed");
         $("#map-file").onchange=async e=>{
             const file=e.target.files[0];
@@ -830,7 +900,7 @@
         const next=await loadRegion(id);
         if(ticket!==opening || (request!==undefined && request!==locationRequest))return false;
         leaveOverview();
-        stopGuide();data=next;activeId=id;
+        stopGuide();moved=false;planning=false;field.classList.remove("planning");data=next;activeId=id;
         regionName=data.region?.name || "Central Florence";
         ({degrees,project,inside,size}=projection(data.region));
         personalKey="map.device.pins.v1"+id;
@@ -851,7 +921,7 @@
             '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
-            '<section class="panel"><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><div class="content"></div><nav>'+
+            '<section class="panel"><div class="ruler"></div><span class="tile-state" hidden></span><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><div class="content"></div><nav>'+
             button("explore","explore","Explore")+button("saved","bookmarks","Saved")+button("people","group","People")+'</nav></section>';
         $("canvas").setAttribute("aria-label","Street map of "+regionName);
         $("input").placeholder="Search places, addresses or maps";
