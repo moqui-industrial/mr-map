@@ -20,9 +20,9 @@ test("Start offline, find an address and walk to a café on the real Florence st
     assert.ok(get("nav").getBoundingClientRect().right<=390);
     find("Via dei Fossi 51, Firenze");
     assert.ok(get(".item").textContent.toLowerCase().includes("via dei fossi 51"));
-    click("pick0");click("start");find("Caffè Gilli");
+    click("pick0");assert.ok(!get('[data-act="start"]'));find("Caffè Gilli");
     assert.ok(get(".item").textContent.includes("Gilli"));
-    click("pick0");click("walk");
+    click("pick0");click("directions");find("Via dei Fossi 51");click("pick0");
     assert.ok(get('[data-act="steps"]'),field.textContent);
     click("steps");
     assert.ok(field.querySelectorAll(".item").length>1);
@@ -118,7 +118,7 @@ test("A used destination stays in history until cleared. Search keeps the query 
         const clear=get('[data-act="clear"]');
         if(clear)clear.click();
         const find=q=>{get("input").value=q;get("input").dispatchEvent(new Event("input"));};
-        find("Via dei Fossi 51");click("pick0");click("start");find("Caffè Gilli");click("pick0");click("walk");
+        find("Via dei Fossi 51");click("pick0");assert.ok(!get('[data-act="start"]'));find("Caffè Gilli");click("pick0");click("directions");find("Via dei Fossi 51");click("pick0");
         click("saved");click("history");
         assert.ok(get(".item").textContent.includes("Gilli"));
         window.confirm=()=>true;
@@ -288,4 +288,18 @@ test("A local speech model reads street names, drops cancelled previews and neve
         AudioContext.prototype.resume = resume
         Object.assign(AudioBufferSourceNode.prototype, {start, stop})
     }
+})
+
+test("Open a shared point inside the walking map without saving the other person's position",async()=>{
+    const field=document.getElementById("field")
+    const historyKey="map.device.pins.v1.destinations",before=localStorage.getItem(historyKey)
+    field.hidden=true
+    window.walkToSharedPoint({lat:43.772,lon:11.255,label:"Example person"})
+    assert.ok(!field.hidden)
+    assert.ok(field.querySelector(".content").textContent.includes("Example person"))
+    window.startupFix.error({code:1})
+    assert.ok(!field.querySelector('[data-act="start"]'))
+    window.walkToSharedPoint({lat:40.3,lon:-111.7,label:"Another point"})
+    assert.ok(field.querySelector(".content").textContent.includes("No walking route"))
+    assert.equal(localStorage.getItem(historyKey),before)
 })

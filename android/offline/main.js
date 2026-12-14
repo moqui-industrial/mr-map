@@ -214,7 +214,7 @@
                 (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
         } else if(picked) {
             panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+coord(picked.point),
-                (from?button("walk","directions_walk","Walk here","primary"):(button("directions","directions_walk","Directions","primary")+button("start","flag","Start here")))+
+                (from?button("walk","directions_walk","Walk here","primary"):button("directions","directions_walk","Directions","primary"))+
                 button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))?"Remove":"Save")+button("share","share","Share"));
         } else if(from) panel("Choose a destination","From "+from.name,button("clear","close","Cancel"));
         else panel(regionName,"Available offline · "+metres(size[0])+" × "+metres(size[1]),
@@ -227,7 +227,8 @@
         if(!route){explore();return toast("No connected walk here. Choose another starting point.");}
         from=p;picked=destination;destination=null;itinerary=route;
         $("input").blur();$("input").value="";
-        remember(picked);fit(route.line);explore();
+        if(picked.kind!=="Last shared position")remember(picked);
+        fit(route.line);explore();
     }
     function routeGPS(){
         const request=++locationRequest;
@@ -606,7 +607,7 @@
                 picked={name:"My location",kind:"GPS ±"+metres(accuracy),point:gps};
                 explore();
                 panel("My location",regionName+" · "+label,
-                    button("start","flag","Start here","primary")+button("share","share","Share pin"));
+                    button("share","share","Share pin"));
             }else select({name:"My location",kind:"GPS ±"+metres(accuracy),point:gps});
         },failed,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
     }
@@ -701,7 +702,7 @@
         if(key!=="mic") stopVoice();
         if(!tracking && key!=="voice-test" && !key.startsWith("play-"))walkGuide.silence();
         if(key!=="route-gps")locationRequest++;
-        if(outside && ["start","saved","account"].includes(key))leaveOverview();
+        if(outside && ["saved","account"].includes(key))leaveOverview();
         if(key==="near-name" || key==="near-center"){
             $("input").blur();
             return nearbyPlaces(near?.text||$("input").value);
@@ -783,8 +784,7 @@
         case "remove-region":return removeCurrent().catch(()=>toast("Could not remove the map."));
         case "credits":return (data.region ? Promise.resolve(data.region.credits) : fetch("/shell/start/credits.txt").then(r=>r.text()))
             .then(s=>panel("Map credits",regionName,"","<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>"+escape(s)+"</pre>"));
-        case "start":from=picked;picked=null;$("input").value="";return explore();
-        case "walk":itinerary=api.route(from.point,picked.point);if(!itinerary)return toast("No connected walk found. Try a nearby entrance.");remember(picked);fit(itinerary.line);return explore();
+        case "walk":itinerary=api.route(from.point,picked.point);if(!itinerary)return toast("No connected walk found. Try a nearby entrance.");if(picked.kind!=="Last shared position")remember(picked);fit(itinerary.line);return explore();
         case "steps":if(itinerary?.incomplete)return explore();return panel("Walking directions",metres(itinerary.metres)+" · Tap a step to hear it",button("explore","map","Map","primary"),
             itinerary.steps.map((s,i)=>'<button class="item" data-act="play-'+i+'">'+icon("volume_up")+(i+1)+". "+escape(s.label+" · "+s.name)+" · "+metres(s.metres)+"</button>").join(""));
         case "save":{
@@ -811,6 +811,20 @@
         case "home":if(outside){center=project(outside.latitude,outside.longitude);zoom=.003;return render();}home();return action("clear");
         }
     }
+    // The signed-in map runs in this same window. Never pass a live position to an external URL.
+    window.walkToSharedPoint=({lat,lon,label})=>{
+        if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return;
+        field.hidden=false;
+        stopGuide();leaveOverview();
+        const point=project(lat,lon);
+        picked=from=destination=itinerary=null;
+        const goal={point,name:String(label||"Shared location"),kind:"Last shared position",usedAt:true};
+        if(!inside(point)){
+            center=point;zoom=.18;moved=true;picked=goal;render();
+            return panel(goal.name,"No walking route here. Check walking coverage in Maps.",button("data","map","Maps"));
+        }
+        destination=goal;center=point;explore();routeGPS();
+    };
     function openAccount(){
         stopGuide();
         field.hidden=true;

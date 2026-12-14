@@ -53,3 +53,12 @@ Use the same check when rerouting. Never fabricate a connection across a parking
 - Search for hot springs with the [GeoNames extract](https://download.geonames.org/export/dump/) and [NOAA archive](https://data.caltech.edu/records/421cf-rah98).
 - Run `python android/regions/springs.py allCountries.zip NCEI-thermal-springs.xlsx` to refresh the index.
 - Include every indexed spring in view. Supplement it with available place tiles. Locations can be approximate or historic.
+
+## People and directions
+
+Keep the one-time pin separate from live sharing. Use the signed-in map for live sharing.
+Show the current status and sharing action on the account map. Ask for the audience and duration, then show a review.
+Show precision, expiry and any guest link before confirmation. Keep trail storage off by default.
+Request location permission for live sharing only after confirmation. Keep Stop visible during sharing.
+Use the last shared position as a walking destination inside the app. Keep it out of destination history.
+When a walking graph is missing, report that limit. Never send the person's coordinates to another app for directions.
