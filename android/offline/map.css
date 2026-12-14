@@ -61,3 +61,13 @@
 #field.nearby .item strong {margin-left:auto;white-space:nowrap;color:var(--ink);font-size:13px}
 #field .near-name {background:#def2eb;color:var(--ink);margin:4px 0;font-size:14px}
 @media (max-height:530px){#field.nearby .content {max-height:48dvh}#field.nearby .rail {display:none}}
+#field .journey {position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;overflow:hidden;background:#172b36;color:white}
+#field .journey header,#field .journey footer {position:absolute;left:5%;width:90%;padding:14px 18px;background:#081824ed;border:1px solid #52717a;border-radius:20px;box-shadow:0 6px 24px #0003}
+#field .journey header {top:calc(14px + env(safe-area-inset-top))}
+#field .journey strong {display:block;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#field .journey footer {bottom:calc(14px + env(safe-area-inset-bottom))}
+#field .journey small {color:#bfe5e5;font-size:12px}
+#field .journey progress {display:block;width:100%;height:6px;margin:8px 0 14px;accent-color:#37e2cc}
+#field .journey footer div {display:flex;gap:8px}
+#field .journey button {background:#243a47;flex:1}
+#field .journey .primary {background:#58ead6;color:#062c34}

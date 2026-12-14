@@ -34,6 +34,9 @@ Tap a numbered pin or row for directions. Partial coverage means the circle exte
 3. Tap **Steps** to hear a preview. Choose **Start voice** with GPS permission and keep the map visible.
 4. Use **Saved → Destinations** to review or clear this map’s local history.
 
+Choose **3D preview** to watch an animated car follow the walking route. Pause, replay or switch to 2D.
+This simulation uses flat ground. It does not give driving directions or change GPS.
+
 The app saves routed destinations on this device without automatic expiry. Other users of this installation can see them.
 Removing a map keeps its pins and history. Clearing app storage removes both.
 Typing searches locally. **Search online** sends the query to your signed-in server and its configured search provider.
@@ -67,7 +70,7 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.11` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.12` from the framework root.
 Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview with US Census place centers.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.

@@ -1,4 +1,5 @@
 <test-scenario story="story/FindAndRoute">
+    <link type="spec" artifact="script:component://mr-map/test/client/StarterJourney.spec.js"/>
     <link type="spec" artifact="script:component://mr-map/test/client/StarterMap.spec.js"/>
     <link type="spec" artifact="script:component://mr-map/test/client/StarterAreas.spec.js"/>
     <description>Open the starter map on a fresh install without a server. Confirm its coverage before routing.</description>
@@ -13,4 +14,5 @@
     <step id="cvoice"><text>Hear the advance notice and turn once each. Mute speech. Test foreground and locked screen separately.</text><link type="tests" ref="story/FindAndRoute#ar7tn"/></step>
     <step id="cmiss"><text>Reject poor fixes. After repeated accurate off-route fixes, recalculate or show that no route exists.</text><link type="tests" ref="story/FindAndRoute#ar8rr"/></step>
     <step id="cfind"><text>Keep typing local. Choose online search explicitly. Route to a result and check destination history offline.</text><link type="tests" ref="story/FindAndRoute#ar1sr"/></step>
+    <step id="cjour"><text>Preview the walking route in perspective. Pause, switch to 2D and return without changing the actual GPS position.</text><link type="tests" ref="story/FindAndRoute#ar4pf"/></step>
 </test-scenario>

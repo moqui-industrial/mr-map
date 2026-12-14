@@ -20,3 +20,9 @@ Test both directions from Orem City Park to the library and its street address.
 
 The last two rows need more data and routing work. Do not label a path as a verified hike.
 Existing downloads without postal fields need a fresh download for postal checks. Keep saved places during updates.
+
+## Route preview
+
+Play an offline animation along the walking geometry. Use distance along the path to position the car.
+Turn the camera toward the next segment. Offer a top-down view, pause, replay and close.
+Label the simulation and keep it separate from GPS guidance. Use flat ground until elevation data is available.

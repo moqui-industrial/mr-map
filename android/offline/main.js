@@ -166,7 +166,7 @@
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
                 (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute"):button("guide","navigation","Start voice","primary"))+
-                button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
+                (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
         } else if(picked) {
             panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+coord(picked.point),
                 (from?button("walk","directions_walk","Walk here","primary"):(button("directions","directions_walk","Directions","primary")+button("start","flag","Start here")))+
@@ -543,6 +543,7 @@
         switch(key){
         case "stop-guide":stopGuide();return explore();
         case "guide":return startGuide();
+        case "preview-route":if(itinerary && !tracking)journey.preview(field,data,itinerary,picked.name);return;
         case "mute":muted=!muted;if(muted)walkGuide.silence();return explore();
         case "online":return online();
         case "history":return list("Destination history",history());
