@@ -38,10 +38,15 @@
             if (!words.length) return [];
             const aliases = new Map([["st","street"],["ave","avenue"],["rd","road"],["ln","lane"],["blvd","boulevard"],["dr","drive"],["pkwy","parkway"],["caffe","cafe"]]);
             const numbers = words.filter(w => /^\d+$/.test(w));
+            // Overture labels put the street before the house number. Accept house-first queries
+            // without treating a unit number as the street number on numbered streets.
+            const streetFirst=/^\d+$/.test(words[0]) ? [...words.slice(1),words[0]].join(" ") : "";
             const score = p => {
                 const address = p.kind === "Address" && numbers.length;
                 const digits = address ? p.key.split(" ").filter(w => /^\d+$/.test(w)) : [];
-                const wrongNumber = address && numbers.some((n,i) => digits[i] !== n);
+                if(address && (p.key===q || p.key===streetFirst))return distance(center,p.point)-40000;
+                const houseFirst=address && streetFirst && p.key.startsWith(streetFirst+" ");
+                const wrongNumber = address && !houseFirst && numbers.some((n,i) => digits[i] !== n);
                 const match = p.key === q ? 0 : p.key.startsWith(q) ? 1 : p.key.includes(q) ? 2 : 3;
                 return (wrongNumber ? 10 : address && digits.length > numbers.length ? 5 : match)*40000 + distance(center,p.point);
             };

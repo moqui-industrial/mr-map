@@ -34,15 +34,15 @@ Review the [source comparison and field checks](plans/reference-comparison.md) b
 
 ## Build from source
 
-Use the framework revision from [the companion change](https://github.com/moqui/mr-moqui/pull/299).
-Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/b9df4fcfe5a5456b89a93fa96c1c8bfeb1a07bb0/crates/moqui-mobile/README.md).
+Use the framework revision from [the companion change](https://github.com/moqui/mr-moqui/pull/300).
+Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/276b38c432d7df9649f266291b0eb57720466c88/crates/moqui-mobile/README.md).
 Run these commands from a clean directory. When reviewing a pull request, check out its head in the component directory before building.
 
 ```bash
 git clone https://github.com/moqui/mr-moqui.git
 cd mr-moqui
-git fetch origin refs/pull/299/head
-git checkout b9df4fcfe5a5456b89a93fa96c1c8bfeb1a07bb0
+git fetch origin refs/pull/300/head
+git checkout 276b38c432d7df9649f266291b0eb57720466c88
 git clone https://github.com/moqui/mr-mantle.git runtime/components/addon/mr-mantle
 git clone https://github.com/moqui/mr-map.git runtime/components/addon/mr-map
 ./moq build
@@ -55,7 +55,7 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.7` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.9` from the framework root.
 Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.

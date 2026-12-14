@@ -449,7 +449,14 @@ test("Find the nearby download, search a city and keep the installed map after c
         const input=get("#city");
         input.value="Salt Lake City";input.dispatchEvent(new Event("input"));
         assert.ok(get("#towns .item").textContent.includes("Salt Lake City"));
+        const ready=new Promise(resolve=>{
+            const observer=new MutationObserver(()=>{
+                if(get('[data-act="get-area"]')){observer.disconnect();resolve();}
+            });
+            observer.observe(field,{childList:true,subtree:true});
+        });
         get("#towns .item").click();
+        await ready;
         assert.ok(get(".content").textContent.includes("3 × 3 km"));
         click("get-area");
         assert.ok(get("progress"));
@@ -472,4 +479,11 @@ test("The phone compiler preserves walking access and turns named streets into s
     assert.equal(pack.edges.length,1);
     assert.equal(pack.edges[0][2],1);
     assert.equal(pack.places[0][0],"River Street");
+});
+test("Rank a building above apartment numbers on a numbered street",()=>{
+    const index=localMap.index({edges:[],places:[
+        ["East 400 South 7 210","Address",10,10],["East 400 South 210 1","Address",12,10],
+        ["East 400 South 210","Address",888,999]
+    ]});
+    assert.equal(index.search("210 East 400 South",[10,10])[0].name,"East 400 South 210");
 });

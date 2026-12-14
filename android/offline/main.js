@@ -273,6 +273,19 @@
                     }
                 }catch(_){incomplete=true;}
             }
+            if(target.isConnected && !areas.length && !results.length && !others.length && q.length>=3){
+                try{
+                    await locationOverview.load();
+                    if(!target.isConnected)return;
+                    for(const city of locationOverview.cities(text).slice(0,4)){
+                        const row=document.createElement("button");row.className="item";
+                        row.innerHTML=icon("download")+"<span>"+escape(city.name)+"<small>Download neighborhood · 3 × 3 km</small></span>";
+                        row.onclick=()=>offer(city);
+                        target.append(row);
+                    }
+                    if(target.childElementCount){$(".content small").textContent="Available to download";return;}
+                }catch(_){incomplete=true;}
+            }
             if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length?"Available offline":
                 incomplete?"Some maps could not be searched":"No matches in offline maps. Check coverage in Maps.";
         },160);
@@ -625,14 +638,32 @@
         };
         input.oninput();
     }
-    function offer(place){
+    async function offer(place){
         $(".notice").textContent="";
         if(job)return downloadStatus();
-        candidate=place;
         let id;
         try{id=JSON.stringify(areaDownload.create(place.name,place.lat,place.lon).pack.region.bounds);}
         catch(err){return toast(err.message);}
-        if(id===activeId||regionIds.includes(id))return chooseArea(id);
+        const ticket=locationRequest;
+        let saved=[];
+        try{saved=await regionFiles.list();}catch(_){return toast("Device storage unavailable.");}
+        if(ticket!==locationRequest||job)return;
+        const existing=saved.find(key=>{
+            const [w,s,e,n]=JSON.parse(key);
+            return place.lon>=w && place.lon<=e && place.lat>=s && place.lat<=n;
+        });
+        if(id===activeId||saved.includes(id))return chooseArea(id);
+        candidate=place;
+        if(existing){
+            panel("Already covered","An installed map includes this location.",
+                button("reuse","map","Open map","primary")+button("new-center","download","Download new area"));
+            $('[data-act="reuse"]').onclick=()=>chooseArea(existing);
+            $('[data-act="new-center"]').onclick=()=>confirmDownload(place);
+            return;
+        }
+        confirmDownload(place);
+    }
+    function confirmDownload(place){
         panel(place.name,"3 × 3 km · "+place.lat.toFixed(4)+", "+place.lon.toFixed(4),
             button("get-area","download","Download","primary")+button("browse","search","Change area"),
             "<p>Streets, walking routes, addresses and places where available. This covers one neighborhood.</p>"+
@@ -655,7 +686,11 @@
             const id=await regionFiles.install(new File([JSON.stringify(pack)],"area.json"));
             if(!regionIds.includes(id))regionIds.push(id);
             if($("#transfer") && !controller.signal.aborted){
-                await openRegion(id);
+                const here=outside?[outside.latitude,outside.longitude]:gps?degrees(gps):null;
+                if(!await openRegion(id))return;
+                if(here && inside(project(...here))){
+                    gps=project(...here);center=gps.slice();render();
+                }
                 toast("Available offline · "+pack.places.length+" searchable places and addresses");
             }else toast("Map saved. Open it in Maps.");
         }catch(error){
@@ -689,8 +724,10 @@
             const record=await regionFiles.read(id);
             if(!record)continue;
             const row=document.createElement("button");
-            row.dataset.act="region-"+i;row.className="item";row.textContent=record.name;
-            target.append(row);
+            row.dataset.act="region-"+i;row.className="item";
+            row.innerHTML=icon(id===activeId&&!outside?"check_circle":"offline_pin")+"<span>"+escape(record.name)+
+                "<small>"+(new Blob([record.raw]).size/1048576).toFixed(1)+" MB · On device</small></span>";
+            target.prepend(row);
         }
     }
     async function removeCurrent(){
