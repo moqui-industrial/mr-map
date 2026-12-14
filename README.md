@@ -24,7 +24,10 @@ Use **Maps → Map settings → Import file** for additional [region files](plan
 Tap **Trails** or type a path name. Select the result to highlight the mapped path.
 Choose **Trailheads** when available. Select an entrance, then **Directions** and **Start**.
 Use **Route from** to plan from another point. The distance on the place card is straight-line distance.
-Guidance uses connected walking paths to a point. It does not follow an entire recreational track.
+Choose **Follow trail** for a connected named section or loop. Review the highlighted route.
+Use **Reverse** when both directions are permitted. Tap **Start** near the green start marker.
+Guidance waits until you are within 20 m. It warns if you leave the trail and keeps the planned path.
+A section can end at a map boundary. For forks or gaps, choose a mapped point and use **Directions**.
 
 ## People
 

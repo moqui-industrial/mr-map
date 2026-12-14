@@ -42,6 +42,15 @@ test("Find nearby trails in Provo with GPS and open directions without a network
     get('[data-act="directions"]').click();
     window.startupFix.success(fix);
     assert.ok(get('[data-act="steps"]'),get(".panel").textContent);
+    get('[data-act="clear"]').click();
+    input.value="trails near me";input.dispatchEvent(new Event("input"));
+    const path=[...field.querySelectorAll(".item")].find(row=>row.textContent.includes("Provo River Parkway"));
+    assert.ok(path);path.click();
+    get('[data-act="follow-trail"]').click();
+    assert.ok(get('[data-act="guide"]'),field.textContent);
+    assert.ok(get('[data-act="reverse-trail"]'));
+    get('[data-act="reverse-trail"]').click();
+    assert.ok(get('[data-act="steps"]'));
     assert.ok(window.requests.slice(before).every(path=>path.startsWith("/shell/start/")));
 });
 
@@ -71,4 +80,31 @@ test("Search named paths without a place label and keep explicit entrances disti
     assert.equal(index.search("sample ridge",center,false,[100,100,150,150]).length,0);
     assert.deepEqual(localMap.index(pack,true).search("sample ridge",center,false,box)[0].point,[52,50]);
     assert.ok(!index.route(center,found[0].point),"A drawn line is not a permitted route");
+});
+
+test("Follow the selected loop in order, ignoring shortcuts and the coincident finish",()=>{
+    const name="Ridge",points=[[50,50],[110,50],[110,110],[50,110],[50,50]];
+    const pack={places:[],roads:[["path",name,points]],edges:points.slice(1).map((p,i)=>[i,(i+1)%4,3,name,[points[i],p]])};
+    pack.edges.push([0,2,3,"Shortcut",[points[0],points[2]]]);
+    const place={name,kind:"Path",point:points[0]};
+    const routes=()=>localMap.index(pack).trailRoutes(place,points[0]);
+    const [forward,reverse]=routes();
+    assert.ok(forward.loop && reverse.loop);
+    assert.equal(forward.metres,240);
+    assert.deepEqual(reverse.line[1],points[3]);
+    const middle=localMap.index(pack).trailRoutes(place,[85,48])[0];
+    assert.deepEqual(middle.line[0],[85,50]);
+    assert.deepEqual(middle.line.at(-1),[85,50]);
+    assert.equal(middle.metres,240);
+    const track=walkGuide.tracker(forward);
+    for(const p of points.slice(0,-1))assert.ok(track(p,5).status!=="end");
+    assert.equal(track(points[4],5).status,"end");
+    pack.edges[0][2]=1;
+    assert.equal(routes().length,1);
+    pack.edges[1][2]=2;
+    assert.equal(routes().length,0);
+    pack.edges[1][2]=3;
+    pack.roads.push(["path",name,[points[0],[20,20]]]);
+    pack.edges.push([0,5,3,name,[points[0],[20,20]]]);
+    assert.equal(routes().length,0);
 });

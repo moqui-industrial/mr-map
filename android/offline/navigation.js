@@ -36,14 +36,16 @@ window.walkGuide = (() => {
         }
         return steps;
     }
-    function progress(route,point) {
+    function progress(route,point,previous=0) {
         let along=0,best={gap:Infinity,at:0};
         for(let i=1;i<route.line.length;i++){
             const a=route.line[i-1], b=route.line[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
             if(!len)continue;
             const ratio=Math.max(0,Math.min(1,((point[0]-a[0])*dx+(point[1]-a[1])*dy)/(len*len)));
             const gap=distance(point,[a[0]+ratio*dx,a[1]+ratio*dy]);
-            if(gap<best.gap)best={gap,at:along+ratio*len};
+            const at=along+ratio*len;
+            // A loop shares its start and finish. Keep the fix on the current leg.
+            if((!route.trail || (at>=previous-30 && at<=previous+Math.min(80,route.metres*.4))) && gap<best.gap)best={gap,at};
             along+=len;
         }
         return best;
@@ -52,7 +54,7 @@ window.walkGuide = (() => {
         let cursor=1, warned=-1, misses=0, previous=0, jump=null;
         return (point,accuracy)=>{
             if(!Number.isFinite(accuracy)||accuracy>30)return {status:"pause"};
-            const {at,gap}=progress(route,point);
+            const {at,gap}=progress(route,point,previous);
             if(gap>Math.max(25,accuracy*1.5))return {status:++misses>=3?"lost":"uncertain"};
             misses=0;
             if(at>previous+100 && (jump===null || Math.abs(at-jump)>25)){

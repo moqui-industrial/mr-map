@@ -199,7 +199,8 @@
     ];
     function fit(path){
         overview=true;
-        const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]),lo=Math.min(...xs),hi=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+        let lo=Infinity,hi=-Infinity,top=Infinity,bottom=-Infinity;
+        for(const [x,y] of path){lo=Math.min(lo,x);hi=Math.max(hi,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
         zoom=Math.max(.001,Math.min(3,(width-80)/Math.max(10,hi-lo),height*.34/Math.max(10,bottom-top)));
         center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
     }
@@ -246,9 +247,11 @@
                 "<p>Choose a mapped pedestrian entrance. The missing stretch may cross a barrier or private property.</p>");
         }else if(itinerary) {
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
+                itinerary.trail?picked.name+(itinerary.loop?" · Loop":" · Mapped section")+" · "+distanceLabel(from.point)+" to start":
                 itinerary.approach?"To mapped path · "+metres(itinerary.approach)+" from "+picked.name:
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
                 (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute"):button("guide","navigation","Start","primary"))+
+                (!tracking && itinerary.reverse?button("reverse-trail","swap_horiz","Reverse"):"")+
                 (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
         } else if(picked) {
             panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+distanceLabel(picked.point),
@@ -338,7 +341,15 @@
         },()=>fallback("Could not get your location. Search or tap a start."),{enableHighAccuracy:true,timeout:10000});
     }
     function trailActions(p){
-        return api.trailheads(p).length?button("trailheads","hiking","Trailheads"):"";
+        return (api.trailLines(p).length?button("follow-trail","hiking","Follow trail"):"")+
+            (api.trailheads(p).length?button("trailheads","flag","Trailheads"):"");
+    }
+    function showTrail(route){
+        itinerary=route;
+        from={name:"Trail start",point:route.line[0]};
+        picked={name:route.steps[0].name,kind:"Path",point:route.line.at(-1)};
+        $("input").value="";
+        fit(route.line);explore();
     }
     function select(p){
         if(destination)return routeFrom(p);
@@ -848,26 +859,34 @@
         try{await walkGuide.enable();}catch(_){return toast("Could not start offline voice. Use Steps.");}
         if(id!==guideId)return;
         muted=false;tracking=true;
-        let track=walkGuide.tracker(itinerary),lastStatus="";
-        cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps);walkGuide.say("start",itinerary.steps[0]);
+        let track=walkGuide.tracker(itinerary),lastStatus="",waitingForStart=!!itinerary.trail;
+        cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps);if(!waitingForStart)walkGuide.say("start",itinerary.steps[0]);
         watch=navigator.geolocation.watchPosition(pos=>{
             if(id!==guideId)return;
             const {latitude,longitude,accuracy}=pos.coords;
             const p=project(latitude,longitude);
             if(accuracy<=30 && !inside(p)){stopGuide();explore();return toast("Outside this map. Guidance stopped.");}
+            if(waitingForStart && accuracy<=30){
+                gps=p;fixTime=Date.now();
+                const gap=distance(p,from.point);
+                if(gap>20){cueText=metres(gap)+" to trail start · Straight line";explore();return;}
+                waitingForStart=false;
+                if(!muted)walkGuide.say("start",itinerary.steps[0]);
+            }
             const result=track(p,accuracy);
             const say=(...cues)=>{if(!muted)walkGuide.say(...cues);};
             if(result.status==="pause"||result.status==="uncertain"){
                 cueText="Waiting for a reliable position";
                 if(result.status==="pause" && lastStatus!=="pause")say("pause");
             }else if(result.status==="lost"){
-                const updated=api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
+                const updated=!itinerary.trail && api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
                 if(updated && !updated.incomplete){
                     if(itinerary.approach)Object.assign(updated,{approach:itinerary.approach,accepted:true});
                     itinerary=updated;track=walkGuide.tracker(updated);walkGuide.prepare(updated.steps);say("reroute",updated.steps[0]);cueText="Route updated";
                 }else{
                     if(lastStatus!=="lost")say("lost");
-                    cueText="Off route · no connected path nearby";
+                    cueText=itinerary.trail?"Off trail · Check your position":"Off route · no connected path nearby";
+                    if(itinerary.trail){gps=p;fixTime=Date.now();render();}
                 }
             }else if(result.status==="end"){
                 stopGuide();say("end");explore();return toast("End of mapped route. Check the destination pin.");
@@ -932,6 +951,14 @@
         case "get-walk":return routeRequest?.();
         case "abort-walk":routeRequest?.();return action("cancel-start");
         case "use-path":if(itinerary?.approach){itinerary.accepted=true;return explore();}return;
+        case "follow-trail":{
+            if(!picked || itinerary)return;
+            const [route,reverse]=api.trailRoutes(picked,gps && Date.now()-fixTime<=60000?gps:picked.point);
+            if(!route)return toast("No continuous walking section here. Choose a trailhead or use Directions.");
+            if(reverse){route.reverse=reverse;reverse.reverse=route;}
+            return showTrail(route);
+        }
+        case "reverse-trail":if(!tracking && itinerary?.reverse)showTrail(itinerary.reverse);return;
         case "trailheads":
             if(picked)return list("Trailheads",api.trailheads(picked));
             return;

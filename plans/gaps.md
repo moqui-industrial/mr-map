@@ -44,6 +44,6 @@ and [place actions](https://github.com/organicmaps/organicmaps/blob/d62f5b00496b
 | Find a named path without a place label | Search path geometry, allow spelling errors and combine segments. Keep separate entrances. | StarterTrails |
 | Pick a destination | Highlight the path. Offer marked trailheads when available. Keep Directions and Save on the card. | StarterTrails and StarterMap |
 | Plan from a different point | Choose Route from, then select a destination on the same map. | StarterMap |
-| Follow a whole loop | Track progress along an ordered track and detect deviations. | Open. A route to a point cannot verify a loop. |
+| Follow a whole loop | Track progress along an ordered track and detect deviations. | StarterTrails covers connected named loops, coincident endpoints, direction limits and forks. Field checks and imported tracks remain open. |
 
 A matching entrance name does not establish public access. A drawn path alone cannot authorize a walking route.

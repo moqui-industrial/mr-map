@@ -373,7 +373,84 @@
             if(!trip || trip.incomplete)return null;
             return {...trip,approach:end.gap};
         }
-        return {search, nearby, route, points, pathApproach, trailLines, trailheads};
+        // Only traverse named walking edges present in the selected trail geometry.
+        // Stop at ambiguous branches. Never close a gap using a nearby road.
+        function trailRoutes(place,origin){
+            const lines=trailLines(place);
+            if(!lines.length)return [];
+            const segments=new Set();
+            for(const line of lines)for(let i=1;i<line.length;i++){
+                segments.add(line[i-1]+"|"+line[i]);
+                segments.add(line[i]+"|"+line[i-1]);
+            }
+            const joins=new Map(),key=fold(place.name);
+            let seed,nearest=16;
+            for(const edge of data.edges){
+                const [a,b,,name,line]=edge;
+                if(fold(name)!==key || !line.slice(1).every((p,i)=>segments.has(line[i]+"|"+p)))continue;
+                for(const id of [a,b]){
+                    if(!joins.has(id))joins.set(id,[]);
+                    joins.get(id).push(edge);
+                }
+                const gap=walkGuide.progress({line},place.point).gap;
+                if(gap<nearest){nearest=gap;seed=edge;}
+            }
+            if(!seed)return [];
+            const vertices=new Set(),queue=[seed[0]],ends=[];
+            let first=seed[0];
+            while(queue.length){
+                const id=queue.pop();
+                if(vertices.has(id))continue;
+                vertices.add(id);
+                const edges=joins.get(id);
+                if(edges.length>2)return [];
+                if(edges.length===1)ends.push(id);
+                if(distance(nodes[id],origin)<distance(nodes[first],origin))first=id;
+                for(const [a,b] of edges)queue.push(id===a?b:a);
+            }
+            const loop=!ends.length;
+            function traverse(start,edge,reverse){
+                let id=start;
+                const path=[],used=new Set();
+                while(edge && !used.has(edge)){
+                    const [a,b,mask,name,line]=edge;
+                    const forward=a===b?!reverse:id===a;
+                    if(!(mask & (forward?1:2)))return null;
+                    const shape=forward?line:line.slice().reverse();
+                    const cost=length(shape);
+                    if(!cost)return null;
+                    path.push({shape,cost,name});used.add(edge);
+                    id=forward?b:a;
+                    edge=joins.get(id).find(e=>!used.has(e));
+                }
+                const metres=path.reduce((sum,e)=>sum+e.cost,0);
+                if(metres<20 || (loop && id!==start))return null;
+                // Rotate a loop to the nearest point along its edges, even on a single long edge.
+                if(loop){
+                    let best=Infinity,cut;
+                    for(const [index,e] of path.entries()){
+                        for(let i=1;i<e.shape.length;i++){
+                            const a=e.shape[i-1],b=e.shape[i],dx=b[0]-a[0],dy=b[1]-a[1];
+                            if(!dx && !dy)continue;
+                            const t=Math.min(1,Math.max(0,((origin[0]-a[0])*dx+(origin[1]-a[1])*dy)/(dx*dx+dy*dy)));
+                            const point=[a[0]+t*dx,a[1]+t*dy],gap=distance(origin,point);
+                            if(gap<best){best=gap;cut={index,i,point};}
+                        }
+                    }
+                    const {index,i,point}=cut;
+                    const {name,shape}=path[index];
+                    const split=part=>({name,shape:part,cost:length(part)});
+                    const ordered=[split([point,...shape.slice(i)]),...path.slice(index+1),...path.slice(0,index),
+                        split([...shape.slice(0,i),point])].filter(e=>e.cost>0);
+                    return {trail:true,loop,line:ordered.flatMap(e=>e.shape),steps:walkGuide.maneuvers(ordered),metres,startGap:0,endGap:0};
+                }
+                return {trail:true,loop,line:path.flatMap(e=>e.shape),steps:walkGuide.maneuvers(path),metres,startGap:0,endGap:0};
+            }
+            const choices=loop?joins.get(first).map((e,i)=>traverse(first,e,i===1)):
+                ends.sort((a,b)=>distance(nodes[a],origin)-distance(nodes[b],origin)).map(id=>traverse(id,joins.get(id)[0]));
+            return choices.filter(Boolean);
+        }
+        return {search, nearby, route, points, pathApproach, trailLines, trailheads, trailRoutes};
     }
     window.localMap = {projection,distance,index,fold,category,states,placeMatcher,springMatcher};
 })();
