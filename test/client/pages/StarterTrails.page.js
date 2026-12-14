@@ -52,3 +52,23 @@ test("Combine Missouri MKT Trail path segments and the matching place",async()=>
     assert.ok(hits.some(p=>p.name==="MU Recreation Trail"));
     assert.ok(hits.every((p,i)=>!i || p.gap>=hits[i-1].gap));
 });
+
+test("Search named paths without a place label and keep explicit entrances distinct",()=>{
+    const pack={
+        places:[["Sample Ridge Trailhead","Trailhead",20,50],["Sample Ridge Trail Head","Trail head",80,50],
+            ["Other Trailhead","Trailhead",51,50],["Sample Ridge","Road",20,50]],
+        roads:[["path","Sample Ridge",[[20,50],[60,50]]],["steps","Sample Ridge",[[60,50],[80,50]]],
+            ["residential","Sample Ridge",[[0,0],[20,50]]]],edges:[]
+    };
+    const index=localMap.index(pack),center=[52,40],box=[47,45,58,55];
+    const found=index.search("sample rigde trail",center,false,box);
+    assert.deepEqual(found.map(p=>[p.name,p.kind,p.point]),[["Sample Ridge","Path",[52,50]]]);
+    assert.equal(index.trailLines(found[0]).length,2);
+    assert.deepEqual(index.trailheads(found[0]).map(p=>p.point),[[80,50],[20,50]]);
+    assert.equal(index.trailheads({name:"Sample Ridge",kind:"Road"}).length,0);
+    assert.equal(index.nearby("sample ridge near me",center,16,box).length,1);
+    assert.equal(index.nearby("trails",[76,46],6)[0].kind,"Path");
+    assert.equal(index.search("sample ridge",center,false,[100,100,150,150]).length,0);
+    assert.deepEqual(localMap.index(pack,true).search("sample ridge",center,false,box)[0].point,[52,50]);
+    assert.ok(!index.route(center,found[0].point),"A drawn line is not a permitted route");
+});

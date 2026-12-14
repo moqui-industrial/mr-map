@@ -18,7 +18,21 @@ Use **Maps → Map settings → Stream map** to disable network requests for bro
 The phone reads public Overture files directly. The file requests reveal the general area to the data hosts.
 Street names, addresses, places and walking routes depend on local coverage.
 Use **Maps → Map settings → Import file** for additional [region files](plans/android-release.md).
-The connected app adds shared maps and circles. Live updates require a network connection.
+
+## Trails and directions
+
+Tap **Trails** or type a path name. Select the result to highlight the mapped path.
+Choose **Trailheads** when available. Select an entrance, then **Directions** and **Start**.
+Use **Route from** to plan from another point. The distance on the place card is straight-line distance.
+Guidance uses connected walking paths to a point. It does not follow an entire recreational track.
+
+## People
+
+Open **People** on the map. Sign in to your server to see shared positions.
+Choose **Share my location**, select a person or circle, then choose duration and precision.
+Review who can see you and when sharing ends. Confirm in the app and in Android.
+Use **Stop** in People to end a share. Live updates require a network connection.
+Selecting a shared position keeps directions on the same map. Shared positions stay out of destination history.
 Emergency delivery, background tracking and driving navigation are unverified.
 See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
 

@@ -1,0 +1,9 @@
+spec({server:false})
+const base = "/files/component/mr-map/"
+browser.runInPage({
+    styles:[base+"android/offline/map.css"],
+    scripts:[base+"test/client/pages/StarterFiles.js",base+"android/offline/regions.js",base+"android/offline/engine.js",
+        base+"android/offline/navigation.js",base+"android/offline/reader.js",base+"android/offline/download.js",
+        base+"android/offline/overview.js",base+"android/offline/people.js"],
+    test:base+"test/client/pages/StarterPeople.page.js"
+})

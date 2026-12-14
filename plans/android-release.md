@@ -7,7 +7,7 @@ The release evidence must include an actual update on a device.
 
 Use the component directory. Keep the signing key outside the checkout.
 The ARM64 and x86-64 application ID is `org.moqui.map`.
-Use the same ID and certificate for later releases. The app opens central Florence without sign-in. The account shell starts at `/qapps/maps/Offline`.
+Use the same ID and certificate for later releases. The app opens the local map without sign-in. People and account sign-in stay on that map.
 
 1. Configure [Android release signing](../../../../../crates/moqui-mobile/README.md) in the build environment.
 2. Set `MAP_CERT_SHA256` to the trusted release certificate fingerprint from the signing record.

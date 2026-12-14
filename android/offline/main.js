@@ -61,6 +61,7 @@
         if(gesture){
             const [x,y]=pixel(gesture.center);
             const canvas=$("canvas");
+            if(field.classList.contains("people-open"))people?.draw((lat,lon)=>pixel(project(lat,lon)));
             canvas.style.transformOrigin="50% 44%";
             canvas.style.transform="translate3d("+(x-width/2)+"px,"+(y-height*.44)+"px,0) scale("+zoom/gesture.zoom+")";
             return;
@@ -138,6 +139,16 @@
             }
             ctx.restore();
         }
+        if(picked && !itinerary && !near && tab==="explore"){
+            const lines=api.trailLines(picked);
+            if(lines.length){
+                ctx.save();ctx.lineJoin=ctx.lineCap="round";
+                for(const path of lines)stroke(path,"#ffffff",7);
+                ctx.setLineDash([8,4]);
+                for(const path of lines)stroke(path,"#06654e",4);
+                ctx.restore();
+            }
+        }
         if(itinerary) {
             ctx.save();
             if(itinerary.incomplete)ctx.setLineDash([8,6]);
@@ -171,6 +182,7 @@
             ctx.fillRect(u-radius,v-radius,2*radius,2*radius);
             ctx.strokeRect(u-radius,v-radius,2*radius,2*radius);ctx.restore();
         }
+        people?.draw((lat,lon)=>pixel(project(lat,lon)));
         const scale=Math.max(1,10**Math.floor(Math.log10(94/zoom)));
         const step=scale*([5,2,1].find(n=>scale*n*zoom<=94)||1);
         const ruler=$(".ruler");
@@ -190,6 +202,9 @@
         center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
     }
     function panel(title,subtitle,actions="",body="",keepNearby=false){
+        if(field.classList.contains("people-open") && !body.includes('class="people-sheet"')){
+            people.leave();if(tab==="people")tab="explore";
+        }
         if(planning){planning=false;field.classList.remove("planning");render();}
         if(near && !keepNearby){near=null;render();}
         if(!keepNearby)expandResults(false);
@@ -202,6 +217,13 @@
             '</div>'+(actions?'<div class="actions">'+actions+'</div>':"")+body;
         $(".content").scrollTop=0;
         field.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.act===tab));
+    }
+    function distanceLabel(point){
+        if(!gps || Date.now()-fixTime>60000)return coord(point);
+        const rad=Math.PI/180;
+        const [a,b]=degrees(gps),[c,d]=degrees(point);
+        const h=Math.sin((c-a)*rad/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin((d-b)*rad/2)**2;
+        return metres(12742000*Math.asin(Math.sqrt(Math.min(1,h))))+" straight line";
     }
     function explore(){
         tab="explore";
@@ -227,9 +249,9 @@
                 (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute"):button("guide","navigation","Start","primary"))+
                 (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"));
         } else if(picked) {
-            panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+coord(picked.point),
+            panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+distanceLabel(picked.point),
                 (from?button("walk","directions_walk","Walk here","primary"):button("directions","directions_walk","Directions","primary"))+
-                button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))?"Remove":"Save")+button("share","share","Share"));
+                button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))?"Remove":"Save")+button("route-from","flag","Route from")+button("share","share","Share","",false)+trailActions(picked));
         } else if(from) panel("Choose a destination","From "+from.name,button("clear","close","Cancel"));
         else panel(regionName,"Available offline · "+metres(size[0])+" × "+metres(size[1]),
             button("gps","my_location","My location","primary")+button("data","map","Offline maps"));
@@ -313,8 +335,17 @@
             gps=point;fixTime=Date.now();routeFrom({point,name:"My location",kind:"GPS"});
         },()=>fallback("Could not get your location. Search or tap a start."),{enableHighAccuracy:true,timeout:10000});
     }
+    function trailActions(p){
+        return api.trailheads(p).length?button("trailheads","hiking","Trailheads"):"";
+    }
     function select(p){
         if(destination)return routeFrom(p);
+        if(from && !itinerary){
+            const origin=from;
+            from=null;destination=p;
+            $("input").blur();
+            return routeFrom(origin);
+        }
         if(p.original)return chooseArea(p.areaId,p.original);
         leaveOverview();
         if(!inside(p.point)){
@@ -682,10 +713,11 @@
         },160);
     }
     async function chooseArea(id,hit){
-        if(hit && destination){
+        if(hit && (destination || (from && !itinerary))){
+            const pending=destination||from;
             const pack=await loadRegion(id);
             const origin=projection(pack.region).degrees(hit.point);
-            if(destination)return routeFrom({...hit,point:project(...origin)});
+            if(pending===(destination||from))return select({...hit,point:project(...origin)});
             return;
         }
         if(id!==activeId && (tracking||from||itinerary||destination) && !confirm("Switch maps and end this route?"))return;
@@ -863,7 +895,9 @@
         if(key!=="mic") stopVoice();
         if(!tracking && key!=="voice-test" && !key.startsWith("play-"))walkGuide.silence();
         if(!["route-gps","get-walk"].includes(key))locationRequest++;
-        if(outside && ["saved","account"].includes(key))leaveOverview();
+        if(key.startsWith("person-"))return people?.handle(key.slice(7));
+        if(key==="close" && field.classList.contains("people-open"))return explore();
+        if(outside && key==="saved")leaveOverview();
         if(key==="near-name" || key==="near-center"){
             $("input").blur();
             return nearbyPlaces(near?.text||$("input").value);
@@ -896,10 +930,21 @@
         case "get-walk":return routeRequest?.();
         case "abort-walk":routeRequest?.();return action("cancel-start");
         case "use-path":if(itinerary?.approach){itinerary.accepted=true;return explore();}return;
+        case "trailheads":
+            if(picked)return list("Trailheads",api.trailheads(picked));
+            return;
+        case "route-from":
+            from=picked;picked=null;$("input").value="";explore();render();return;
         case "directions":
             destination=picked;picked=null;$("input").value="";explore();return routeGPS();
         case "route-gps":return routeGPS();
-        case "cancel-start":locationRequest++;picked=destination;destination=null;$(".notice").textContent="";return explore();
+        case "cancel-start":{
+            locationRequest++;$(".notice").textContent="";
+            const shared=destination?.kind==="Last shared position";
+            picked=shared?null:destination;destination=null;routeRequest=null;
+            if(shared && people)return openAccount();
+            return explore();
+        }
         case "close":
             if(outside && $(".content h2").textContent==="My location")return panel("Explore","Tap the map to drop a pin");
             if(field.classList.contains("searching")){
@@ -908,14 +953,7 @@
         case "clear": stopGuide();locationRequest++;destination=picked=from=itinerary=null; $("input").value=""; return explore();
         case "explore":return explore();
         case "saved":tab=key;return list("Saved on this device",pins);
-        case "people":
-            tab=key;
-            return panel("People","Choose what to share.","",
-                button("gps","my_location","Find my location","item")+
-                '<small>Review your position before sharing a one-time pin.</small>'+
-                button("account","group","Manage live sharing","item")+
-                '<small>Open your account to manage who can see updates.</small>');
-
+        case "people":return openAccount();
         case "voice-model":return voiceModel();
         case "voice-test":
             toast("Preparing a sample direction…");
@@ -952,6 +990,7 @@
         case "steps":if(itinerary?.incomplete)return explore();return panel("Walking directions",metres(itinerary.metres)+" · Tap a step to hear it",button("explore","map","Map","primary"),
             itinerary.steps.map((s,i)=>'<button class="item" data-act="play-'+i+'">'+icon("volume_up")+(i+1)+". "+escape(s.label+" · "+s.name)+" · "+metres(s.metres)+"</button>").join(""));
         case "save":{
+            if(!picked || picked.kind==="Last shared position")return;
             const next=pins.filter(p=>coord(p.point)!==coord(picked.point));
             if(next.length===pins.length) {
                 if(!confirm("Save this pin on this device? Anyone who opens this app can see it."))return;
@@ -961,11 +1000,15 @@
             return;
         }
         case "share":{
+            if(!outside && (!picked || picked.kind==="Last shared position"))return;
             const text=outside?outside.latitude.toFixed(5)+", "+outside.longitude.toFixed(5):coord(picked.point);
             if(navigator.share)return navigator.share({text}).catch(err=>{if(err.name!=="AbortError")toast(text);});
             if(navigator.clipboard)return navigator.clipboard.writeText(text).then(()=>toast("Coordinates copied"),()=>toast(text));
             return toast(text);
         }
+        case "issue-report":
+            $(".issue-menu").open=false;
+            return window.moquiIssueReport.postMessage("open");
         case "account":return openAccount();
         case "mic":return listen().catch(()=>{stopVoice();toast("Voice input unavailable.");});
         case "gps":return destination?routeGPS():locate();
@@ -983,23 +1026,15 @@
         const point=project(lat,lon);
         picked=from=destination=itinerary=null;
         const goal={point,name:String(label||"Shared location"),kind:"Last shared position",usedAt:true};
-        if(!inside(point)){
-            center=point;zoom=.18;moved=true;picked=goal;render();
-            return panel(goal.name,"No walking route here. Check walking coverage in Maps.",button("data","map","Maps"));
-        }
         destination=goal;center=point;explore();routeGPS();
     };
+    const people=window.mapPeople?.({field,panel,escape,button,render,
+        focus(lat,lon){leaveOverview();center=project(lat,lon);zoom=.38;moved=true;render();},
+        directions(lat,lon,label){window.walkToSharedPoint({lat,lon,label});}
+    });
     function openAccount(){
-        stopGuide();
-        field.hidden=true;
-        if(!document.getElementById("field-back")){
-            const back=document.createElement("button");
-            back.id="field-back";back.textContent="‹ Offline map";
-            back.style.cssText="position:fixed;bottom:12px;left:12px;z-index:2000;border:0;border-radius:22px;background:#124e4a;color:white;padding:12px";
-            back.onclick=()=>{field.hidden=false;render();};
-            document.body.append(back);
-            const js=document.createElement("script");js.src="/shell/js/shell.js";document.body.append(js);
-        }
+        if(!people || !$(".content"))return toast("People is unavailable.");
+        tab="people";$("input")?.blur();return people.open();
     }
     function expandResults(open){
         field.classList.toggle("expanded",open);
@@ -1327,7 +1362,7 @@
             '<small>Streaming saves recent tiles and sends visible map areas to Overture on AWS.</small>'+
             '<input id="map-file" type="file" accept=".json,application/json" hidden>'+
             button("credits","info","Data licenses")+
-            button("clear-stream","delete_sweep","Clear browsing cache")+button("import","file_open","Import file")+button("account","person","Account maps")+"</details>");
+            button("clear-stream","delete_sweep","Clear browsing cache")+button("import","file_open","Import file")+button("account","person","Sharing account")+"</details>");
         const target=$("#installed");
         const input=$("#region-query"),matches=$("#region-options");
         input.oninput=async()=>{
@@ -1435,13 +1470,15 @@
             const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]);
             item.box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
         }
-        field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div class="top"><form>'+icon("search")+
-            '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+'</form>'+
+        field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div id="people-pins"></div><div class="top"><form>'+icon("search")+
+            '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+
+            (window.moquiIssueReport?.postMessage?'<details class="issue-menu"><summary aria-label="More options">⋮</summary>'+
+             button("issue-report","feedback","Report an issue")+'</details>':'')+'</form>'+
             '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
             '<section class="panel"><div class="ruler"></div><span class="tile-state" hidden></span><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><button type="button" class="sheet-grip" aria-label="Show list" aria-expanded="false"><span></span></button><div class="content"></div><nav>'+
-            button("explore","explore","Explore")+button("saved","bookmarks","Saved")+button("people","group","People")+'</nav></section>';
+            button("explore","explore","Explore")+button("saved","bookmarks","Saved")+'<button type="button" data-act="people">'+icon("group")+'<span id="people-status">People</span></button></nav></section>';
         $("canvas").setAttribute("aria-label","Street map of "+regionName);
         $("input").placeholder="Search places, addresses or maps";
         $("input").setAttribute("aria-label","Search places, addresses or maps");
@@ -1459,7 +1496,9 @@
             try {await openRegion(id);}
             catch(_){await openRegion("");toast("Could not restore the selected map.");}
         } else await openRegion("");
-        locate(true);
+        if(people && sessionStorage.getItem("map.return.people")==="yes")tab="people";
+        else locate(true);
+        people?.boot();
         document.addEventListener("visibilitychange",()=>{if(document.hidden){if(!recorder?.pending)stopVoice();if(tracking){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}});
         window.addEventListener("resize",render);
     }

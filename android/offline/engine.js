@@ -118,34 +118,19 @@
             if(fields)p.postal=postalRecord(fields);
             return p;
         });
-        if(searchOnly)return {search};
-        const places=points.filter(p=>!["address","road","street"].includes(p.category));
-        // A long path can cross the search circle even when its stored label is outside.
-        const paths=(data.roads||[]).filter(([kind,name])=>name && ["path","footway","cycleway"].includes(kind));
-        function nearby(text,origin,radius,box=null){
-            const visible=p=>!box || (p[0]>=box[0] && p[1]>=box[1] && p[0]<=box[2] && p[1]<=box[3]);
-            const group=category(text),approx=placeMatcher(fold(text).replace(/ near me$/,""));
-            const words=fold(text).replace(/ near me$/,"").split(" ").filter(Boolean);
-            if(!words.length || !Number.isFinite(radius) || radius<=0)return [];
-            const hits=new Map(),trails=group?.title==="Trails";
-            function include(p){
-                const gap=distance(origin,p.point);
-                if(gap>radius || !visible(p.point))return;
-                // Keep one nearest point per named path. Separate entrances remain distinct.
-                const id=trails && !/^trail ?head$/.test(p.category)?p.key:p.key+"|"+p.point.join(",");
-                if(!hits.has(id)||gap<hits.get(id).gap)hits.set(id,{...p,gap});
-            }
-            for(const p of places){
-                if(group?!group.kind.test(p.category) && !(group.named?.test(p.key) && /^(place|spring|natural feature|spa|nature preserve|park|attraction|tourist attraction)$/.test(p.category)):!words.every(w=>p.key.includes(w)||p.category.includes(w)||
-                    (w==="gym" && /fitness|health club|gymnasium/.test(p.key+" "+p.category))))continue;
-                include(p);
-            }
-            if(!group && !hits.size)for(const p of places){
-                if(visible(p.point) && Number.isFinite(approx(p.key,p.category)))include(p);
-            }
-            if(trails)for(const [,name,line] of paths){
-                const key=fold(name);
-                for(let i=1;i<line.length;i++){
+        // A path may have no point label. Index its geometry by name, independently
+        // of the permitted routing graph. A point on the line is never a trailhead.
+        const paths=new Map(),isPath=p=>/^(path|trail|hiking trail|recreational trail or path)$/.test(fold(p.kind||""));
+        for(const [kind,name,line] of data.roads||[]){
+            if(!name || !["path","footway","cycleway","steps"].includes(kind) || line.length<2)continue;
+            const key=fold(name);
+            if(!paths.has(key))paths.set(key,{name,lines:[]});
+            paths.get(key).lines.push(line);
+        }
+        function pathHits(origin,box,match,include){
+            for(const [key,{name,lines}] of paths){
+                if(match && !Number.isFinite(match(key,"trail path")))continue;
+                for(const line of lines)for(let i=1;i<line.length;i++){
                     const a=line[i-1],b=line[i],dx=b[0]-a[0],dy=b[1]-a[1];
                     const squared=dx*dx+dy*dy;
                     if(!squared)continue;
@@ -163,6 +148,43 @@
                     if(inside(point))include({name,key,point,kind:"Path",category:"path"});
                 }
             }
+        }
+        if(searchOnly)return {search};
+        const places=points.filter(p=>!["address","road","street"].includes(p.category));
+        const heads=places.filter(p=>/^trail ?head$/.test(p.category));
+        function trailLines(p){
+            return isPath(p)?paths.get(fold(p.name))?.lines||[]:[];
+        }
+        function trailheads(p){
+            if(!isPath(p))return [];
+            const stem=key=>key.replace(/(?:^| )trail ?head$/,"").replace(/(?:^| )(?:trail|path)$/,"").trim();
+            const name=stem(fold(p.name));
+            if(!name)return [];
+            return heads.filter(h=>stem(h.key)===name).sort((a,b)=>distance(p.point,a.point)-distance(p.point,b.point));
+        }
+        function nearby(text,origin,radius,box=null){
+            const visible=p=>!box || (p[0]>=box[0] && p[1]>=box[1] && p[0]<=box[2] && p[1]<=box[3]);
+            const group=category(text),approx=placeMatcher(fold(text).replace(/ near me$/,""));
+            const words=fold(text).replace(/ near me$/,"").split(" ").filter(Boolean);
+            if(!words.length || !Number.isFinite(radius) || radius<=0)return [];
+            const hits=new Map(),trails=group?.title==="Trails";
+            function include(p){
+                const gap=distance(origin,p.point);
+                if(gap>radius || !visible(p.point))return;
+                // Keep one nearest point per named path. Separate entrances remain distinct.
+                const id=isPath(p)?p.key:p.key+"|"+p.point.join(",");
+                if(!hits.has(id)||gap<hits.get(id).gap)hits.set(id,{...p,gap});
+            }
+            for(const p of places){
+                if(group?!group.kind.test(p.category) && !(group.named?.test(p.key) && /^(place|spring|natural feature|spa|nature preserve|park|attraction|tourist attraction)$/.test(p.category)):!words.every(w=>p.key.includes(w)||p.category.includes(w)||
+                    (w==="gym" && /fitness|health club|gymnasium/.test(p.key+" "+p.category))))continue;
+                include(p);
+            }
+            if(!group && !hits.size)for(const p of places){
+                if(visible(p.point) && Number.isFinite(approx(p.key,p.category)))include(p);
+            }
+            if(trails || (!group && words.join("").length>=3))
+                pathHits(origin,box,trails?null:approx,include);
             const sorted=[...hits.values()].sort((a,b)=>a.gap-b.gap||a.name.localeCompare(b.name));
             return group?.title==="Hot springs"?sorted:sorted.slice(0,24);
         }
@@ -211,6 +233,15 @@
                 return rank*40000+distance(center,p.point);
             }
             let hits=points.filter(p=>(!box || (p.point[0]>=box[0] && p.point[1]>=box[1] && p.point[0]<=box[2] && p.point[1]<=box[3])) && match(p));
+            if(q.length>=3 && paths.size && !/^\d+ /.test(q)){
+                const nearest=new Map();
+                pathHits(center,box,placeMatcher(q),p=>{
+                    const prev=nearest.get(p.key);
+                    if(!prev || distance(center,p.point)<distance(center,prev.point))nearest.set(p.key,p);
+                });
+                hits=hits.filter(p=>!nearest.has(p.key) || (!isPath(p) && !["road","street"].includes(p.category)));
+                hits.push(...nearest.values());
+            }
             // Typed and spoken place names share a fallback. Never relax an address.
             if(!hits.length && !numbered && q.length>=3){
                 const approximate=placeMatcher(q);
@@ -342,7 +373,7 @@
             if(!trip || trip.incomplete)return null;
             return {...trip,approach:end.gap};
         }
-        return {search, nearby, route, points, pathApproach};
+        return {search, nearby, route, points, pathApproach, trailLines, trailheads};
     }
     window.localMap = {projection,distance,index,fold,category,states,placeMatcher,springMatcher};
 })();

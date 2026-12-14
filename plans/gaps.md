@@ -33,3 +33,17 @@ Download only packages whose coverage matches the trip. A country outline alone 
 Show missing data before departure. Keep the last usable revision during replacement.
 Use a network for initial downloads, fresh traffic and synchronization. A disconnected phone cannot obtain a friend's current position.
 Show the age of the last report. Never imply that another person received a message without confirmation.
+
+## Trail search and the place card
+
+Compare the [Organic Maps search categories](https://github.com/organicmaps/organicmaps/blob/d62f5b00496b7739591c6029013254de50036437/data/categories.txt)
+and [place actions](https://github.com/organicmaps/organicmaps/blob/d62f5b00496b7739591c6029013254de50036437/android/app/src/main/java/app/organicmaps/widget/placepage/PlacePageButtons.java).
+
+| User task | Expected result | Check |
+| --- | --- | --- |
+| Find a named path without a place label | Search path geometry, allow spelling errors and combine segments. Keep separate entrances. | StarterTrails |
+| Pick a destination | Highlight the path. Offer marked trailheads when available. Keep Directions and Save on the card. | StarterTrails and StarterMap |
+| Plan from a different point | Choose Route from, then select a destination on the same map. | StarterMap |
+| Follow a whole loop | Track progress along an ordered track and detect deviations. | Open. A route to a point cannot verify a loop. |
+
+A matching entrance name does not establish public access. A drawn path alone cannot authorize a walking route.

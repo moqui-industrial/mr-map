@@ -24,6 +24,11 @@ test("Start offline, find an address and walk to a café on the real Florence st
     assert.ok(get(".item").textContent.includes("Gilli"));
     click("pick0");click("directions");find("Via dei Fossi 51");click("pick0");
     assert.ok(get('[data-act="steps"]'),field.textContent);
+    click("clear");
+    find("Via dei Fossi 51");click("pick0");
+    assert.ok(get(".content").textContent.includes("straight line"));
+    click("route-from");find("Caffè Gilli");click("pick0");
+    assert.ok(get('[data-act="guide"]'),field.textContent);
     click("steps");
     assert.ok(field.querySelectorAll(".item").length>1);
     assert.deepEqual(window.requests,["/shell/start/florence.json"]);
@@ -299,7 +304,10 @@ test("Open a shared point inside the walking map without saving the other person
     assert.ok(field.querySelector(".content").textContent.includes("Example person"))
     window.startupFix.error({code:1})
     assert.ok(!field.querySelector('[data-act="start"]'))
-    window.walkToSharedPoint({lat:40.3,lon:-111.7,label:"Another point"})
-    assert.ok(field.querySelector(".content").textContent.includes("No walking route"))
+    window.walkToSharedPoint({lat:0,lon:0,label:"Another point"})
+    assert.ok(field.querySelector(".content").textContent.includes("Another point"))
+    assert.ok(field.querySelector('[data-act="route-gps"]'))
+    window.startupFix.error({code:1})
+    assert.ok(!field.querySelector('[data-act="guide"]'))
     assert.equal(localStorage.getItem(historyKey),before)
 })
