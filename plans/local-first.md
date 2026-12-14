@@ -4,13 +4,13 @@
 
 Show usable local results immediately. Read installed data and the browsing cache before requesting missing data.
 Keep search text, microphone audio, history and saved pins on the phone. Tile requests disclose the general map area.
-Use the streaming switch for automatic map requests. Leave explicit server search and sharing under the traveler's control.
+Use the streaming switch for automatic map requests. Keep sharing under the traveler’s control.
 
 | Task | Local source | Network fallback |
 | --- | --- | --- |
 | Browse | Installed map, overview and cached tiles | Load missing visible land and road tiles. Cache successful reads. |
 | Search this area | Visible places, addresses and paths in installed sections and cached tiles | Fetch missing visible Overture tiles. Filter on the phone. |
-| Find a destination | Search installed maps and saved locations first | Try visible tiles on submission. Keep wider server search explicit. |
+| Find a destination | Search installed maps and saved locations first | Read missing tiles automatically. Keep the query on the device. |
 | Walk | Use the installed walking graph and local voice | Offer a route area download when coverage ends. Never infer connectivity from display tiles. |
 | Voice input | Embedded English recognizer | Keep typing available. Never upload sound. |
 | People | Show last available information with its age | Refresh authorized connections when online. Never claim delivery without confirmation. |
@@ -43,3 +43,13 @@ Display tiles do not prove a walking connection. Only use a service road with ex
 Check both endpoint gaps. Above 15 m, mark the route incomplete and disable turn guidance.
 This threshold is a conservative product choice. A shorter gap does not prove that a crossing or entrance is safe.
 Use the same check when rerouting. Never fabricate a connection across a parking area or a barrier.
+
+## Separate search and downloads
+
+- Search for places in the visible map. Show cities and regions on the map when selected.
+- Tap outside a saved section to drop a pin. Keep download controls in Maps.
+- Open Maps and choose a state. Offer the whole state before its individual sections.
+- Keep custom walking sections in their own expandable group.
+- Search for hot springs with the [GeoNames extract](https://download.geonames.org/export/dump/) and [NOAA archive](https://data.caltech.edu/records/421cf-rah98).
+- Run `python android/regions/springs.py allCountries.zip NCEI-thermal-springs.xlsx` to refresh the index.
+- Include every indexed spring in view. Supplement it with available place tiles. Locations can be approximate or historic.

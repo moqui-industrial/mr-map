@@ -246,3 +246,9 @@ Made with Natural Earth. Public domain, version 5.1.2.
 https://www.naturalearthdata.com/
 US place centers from the U.S. Census Bureau, 2024 Gazetteer Files.
 https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2024.html
+
+Thermal spring index
+GeoNames https://download.geonames.org/export/dump/ (CC BY 4.0 https://creativecommons.org/licenses/by/4.0/).
+Filtered thermal features and spring names, shortened fields and combined records.
+NOAA NCEI, Thermal Springs List for the United States (1980), archived at https://data.caltech.edu/records/421cf-rah98
+Locations are approximate. A listing does not establish current conditions or public access.

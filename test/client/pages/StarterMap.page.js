@@ -107,7 +107,7 @@ test("Decode the offline voice bank and check every cue",async()=>{
         assert.ok(audio.duration>0.25 && audio.getChannelData(0).some(n=>Math.abs(n)>0.05),key);
     }
 });
-test("A used destination stays in history until cleared. Online search requires an explicit action",async()=>{
+test("A used destination stays in history until cleared. Search keeps the query on the device",async()=>{
     const field=document.getElementById("field");
     const get=s=>field.querySelector(s);
     const click=key=>get('[data-act="'+key+'"]').click();
@@ -127,19 +127,13 @@ test("A used destination stays in history until cleared. Online search requires 
         click("close");
         let calls=0;
         window.moquiDesktop={state:async()=>({signedIn:true})};
-        window.moqui={request:async(path,options)=>{
-            calls++;
-            assert.equal(path,"/apps/maps/Browse/search");
-            assert.equal(options.params.q,"Example address");
-            return {json:{results:[{kind:"geocoder",label:"Example address result",lat:43.77,lon:11.25}]}};
-        }};
-        const input=get("input");
-        input.value="Example address";input.dispatchEvent(new Event("input"));
-        assert.equal(calls,0);
-        click("server-search");
+        window.moqui={request:async()=>{calls++;}};
+        find("Example address");
+        assert.ok(!get('[data-act="server-search"],[data-act="online"]'));
+        get("form").dispatchEvent(new Event("submit",{cancelable:true}));
+        click("close");
         await new Promise(requestAnimationFrame);
-        assert.equal(calls,1);
-        assert.ok(get(".item").textContent.includes("Example address result"));
+        assert.equal(calls,0);
     }finally{
         window.moquiDesktop=oldHost;window.moqui=oldMoqui;window.confirm=oldConfirm;
     }
@@ -278,9 +272,18 @@ test("A local speech model reads street names, drops cancelled previews and neve
         await walkGuide.say("preview", step)
         assert.equal(played.length, 3)
         assert.ok(played[2] !== played[0], "A missing model uses the packaged cue")
+        let message
+        window.localDirections={postMessage(value){
+            message=value
+            this.onmessage({data:value.split(":")[0]+":"+clips.start})
+        }}
+        await walkGuide.enable()
+        assert.equal(await walkGuide.say("preview", {...step,metres:120}),"generated")
+        assert.ok(message.endsWith(":Turn left onto Main Street. Continue for one hundred twenty meters."),message)
         assert.deepEqual(external, [])
     } finally {
         walkGuide.reset()
+        delete window.localDirections
         Object.assign(window, {fetch, moquiDesktop, moqui})
         AudioContext.prototype.resume = resume
         Object.assign(AudioBufferSourceNode.prototype, {start, stop})

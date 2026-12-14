@@ -48,12 +48,21 @@ internal class ShellExtension(private val activity: MainActivity) : DefaultLifec
     private var synthesizer: OfflineTts? = null
     private var speaking = false
 
+    // Open the model and its auxiliary dictionary together from private storage.
+    private fun speechFile(name: String): String {
+        val file = java.io.File(activity.cacheDir, name)
+        activity.assets.open("directions/$name").use { source ->
+            file.outputStream().use { sink -> source.copyTo(sink) }
+        }
+        return file.absolutePath
+    }
+
     private fun synthesize(text: String): String {
-        val engine = synthesizer ?: OfflineTts(activity.assets, OfflineTtsConfig(
+        val engine = synthesizer ?: OfflineTts(null, OfflineTtsConfig(
             model = OfflineTtsModelConfig(vits = OfflineTtsVitsModelConfig(
-                model = "directions/en_US-ljspeech-medium.onnx",
-                tokens = "directions/tokens.txt",
-                lexicon = "directions/lexicon.txt"
+                model = speechFile("en_US-ljspeech-medium.onnx"),
+                tokens = speechFile("tokens.txt"),
+                lexicon = speechFile("lexicon.txt")
             ), numThreads = 2)
         )).also { synthesizer = it }
         val audio = engine.generate(text, 0, 1f)
@@ -85,8 +94,8 @@ internal class ShellExtension(private val activity: MainActivity) : DefaultLifec
             speaking = true
             directions.execute {
                 val wav = try { synthesize(text) }
-                    catch (_: Exception) { "" }
-                    catch (_: LinkageError) { "" }
+                    catch (e: Exception) { android.util.Log.w("Directions", "Synthesis failed: "+e.javaClass.simpleName); "" }
+                    catch (e: LinkageError) { android.util.Log.w("Directions", "Native voice unavailable: "+e.javaClass.simpleName); "" }
                 main.post {
                     speaking = false
                     if (!activity.isDestroyed) reply.postMessage("$id:$wav")

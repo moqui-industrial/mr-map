@@ -125,3 +125,36 @@ test("Find a complete venue address and do not substitute a different ZIP or str
     assert.equal(index.search("123 E 400 N Lake City UT 84001",[1,1]).length,0);
     assert.equal(index.search("124 E 400 N Lake City UT 84000",[1,1]).length,0);
 });
+
+test("Drop pins and search for springs without starting a download outside walking coverage",async()=>{
+    const field=document.getElementById("field"),get=s=>field.querySelector(s);
+    get('.rail [data-act="gps"]').click();
+    await window.startupFix.success({coords:{latitude:40.35,longitude:-111.905,accuracy:8}});
+    await new Promise(requestAnimationFrame);
+    const canvas=get("canvas"),capture=canvas.setPointerCapture;
+    const event={pointerId:1,clientX:195,clientY:342};
+    canvas.setPointerCapture=()=>{};
+    try{canvas.onpointerdown(event);canvas.onpointerup(event);}finally{canvas.setPointerCapture=capture;}
+    assert.equal(get("h2").textContent,"Dropped pin");
+    assert.ok(!field.classList.contains("planning"));
+    const input=get("input");
+    input.value="hot springs";
+    input.dispatchEvent(new Event("input"));
+    const found=()=>get(".content").textContent.includes("Saratoga Hot Springs");
+    if(!found())await new Promise(resolve=>{
+        const watch=new MutationObserver(()=>{
+            if(found()||get(".content").textContent.includes("Zoom in")||get(".content").textContent.includes("Spring index unavailable")){
+                watch.disconnect();resolve();
+            }
+        });
+        watch.observe(get(".content"),{childList:true,subtree:true});
+    });
+    assert.ok(found(),get(".content").textContent);
+    assert.ok(!get(".content").textContent.match(/Download|Search online|Search server/));
+    get('[data-act="close"]').click();
+    get('[data-act="data"]').click();
+    assert.equal(get('[data-act="plan-center"]').closest("details").open,false);
+    const query=get("#region-query");
+    query.value="Tasmania";await query.oninput();
+    assert.ok(get("#region-options").textContent.includes("Australia"));
+});

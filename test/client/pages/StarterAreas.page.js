@@ -42,7 +42,7 @@ test("From Florence, search utah offline, open Provo and find a Missouri address
     });
     find("unmapped999xyz");
     assert.ok(get('.content [data-act="close"]'));
-    assert.ok(get('.content [data-act="data"]'));
+    assert.ok(!get('.content [data-act="online"],.content [data-act="server-search"]'));
     find("utah");
     const result=get('[data-act="area-0"]');
     assert.ok(result && result.textContent.includes("Provo River Parkway"),get(".content").textContent);
@@ -152,7 +152,7 @@ test("Denied GPS, a late fix and out-of-coverage GPS leave search usable",async(
     await new Promise(requestAnimationFrame);
     assert.ok(get("canvas").getAttribute("aria-label").includes("overview"));
     assert.ok(get(".content").textContent.includes("40.76000, -111.89000"));
-    assert.ok(get(".content").textContent.includes("No street map"));
+    assert.ok(!get(".content").textContent.includes("Download"));
     assert.ok(!get('[data-act="directions"]'));
     locate();
     await window.startupFix.success({coords:{latitude:40.27564,longitude:-111.66519,accuracy:6}});

@@ -76,3 +76,18 @@ test("Search the corners of a rectangular view and exclude points below its shee
     const found=map.nearby("eos gym",[0,0],Number.MAX_VALUE,[-1500,-900,1500,900]);
     assert.deepEqual(found.map(p=>p.point),[[1500,900]]);
 });
+
+test("Search thermal features across the viewport without city or download results",async()=>{
+    const sites=await (await fetch("/shell/start/springs.json")).json();
+    assert.ok(sites.some(([x,y,name])=>name==="Saratoga Hot Springs" && x< -111 && y>40));
+    const places=Array.from({length:31},(_,i)=>["Spring "+i,"hot_spring",i,0]);
+    places.push(["Hot Springs","City",3,2],["Hot Springs Hotel","Hotel",1,1],
+        ["Mineral Hot Springs","Place",3,3],["Outside","thermal spring",80,0]);
+    for(const term of ["hot springs","hot spring","thermal springs","onsen"]){
+        assert.equal(localMap.index({places,edges:[]}).nearby(term,[0,0],100,[0,0,40,20]).length,32);
+    }
+    const field=document.getElementById("field"),input=field.querySelector("input");
+    input.value="hot springs";input.dispatchEvent(new Event("input"));
+    assert.equal(field.querySelector("h2").textContent,"Hot springs");
+    assert.ok(!field.querySelector(".content").textContent.match(/Download|Search online|Search server/));
+});

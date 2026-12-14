@@ -13,6 +13,9 @@
     const length = line => line.slice(1).reduce((sum, point, i) => sum + distance(point, line[i]), 0);
     const fold = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const categories=[
+        {title:"Hot springs",query:/^(?:(?:natural )?(?:hot|thermal|geothermal|mineral hot) springs?|onsens?)$/,
+            kind:/^(?:(?:natural )?(?:hot|thermal|geothermal|mineral hot) springs?|onsens?)$/,
+            named:/\b(?:(?:hot|thermal|geothermal) springs?|onsen)\b/},
         {title:"Coffee",query:/^(coffee( shops?| houses?)?|cafes?|caffe|espresso)$/,kind:/^(cafe|coffee shop|coffee house|espresso bar|coffee roaster|coffee and tea)$/},
         {title:"Restaurants",query:/^(restaurants?|food|places to eat|dining)$/,kind:/(^| )restaurant$|^(diner|pizzeria|food truck|food court|fast food|pizza)$/},
         {title:"Trails",query:/^(?:(?:hiking|walking|bike|biking|running|nature) )?(?:trails?|paths?)$|^hikes?$/,
@@ -91,7 +94,7 @@
                 if(!hits.has(id)||gap<hits.get(id).gap)hits.set(id,{...p,gap});
             }
             for(const p of places){
-                if(group?!group.kind.test(p.category):p.category==="path" || !words.every(w=>p.key.includes(w)||p.category.includes(w)||
+                if(group?!group.kind.test(p.category) && !(group.named?.test(p.key) && /^(place|spring|natural feature|spa|nature preserve|park|attraction|tourist attraction)$/.test(p.category)):p.category==="path" || !words.every(w=>p.key.includes(w)||p.category.includes(w)||
                     (w==="gym" && /fitness|health club|gymnasium/.test(p.key+" "+p.category))))continue;
                 include(p);
             }
@@ -115,7 +118,8 @@
                     if(inside(point))include({name,key,point,kind:"Path",category:"path"});
                 }
             }
-            return [...hits.values()].sort((a,b)=>a.gap-b.gap||a.name.localeCompare(b.name)).slice(0,24);
+            const sorted=[...hits.values()].sort((a,b)=>a.gap-b.gap||a.name.localeCompare(b.name));
+            return group?.title==="Hot springs"?sorted:sorted.slice(0,24);
         }
         const nodes = [], links = [];
         function add(a, b, name, shape) {
