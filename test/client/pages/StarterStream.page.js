@@ -170,20 +170,28 @@ test("Find a business outside the visible walking map by name and city with stre
         input.value=text;input.dispatchEvent(new Event("input"));
         await new Promise(resolve=>{
             const watch=new MutationObserver(()=>{
-                if(get("#other .item") || /No matches|No matching|Partial offline|No results/.test(get(".content").textContent)){
+                if(get("#business .item") || /No matches|No matching|Partial offline|No results/.test(get(".content").textContent)){
                     watch.disconnect();resolve();
                 }
             });
             watch.observe(get(".content"),{childList:true,subtree:true,characterData:true});
         });
-        return get("#other .item")?.textContent||get(".content").textContent;
+        return get("#business .item")?.textContent||get(".content").textContent;
     };
-    const store=await search("Walmart orem");
+    const {list,read}=regionFiles;
+    regionFiles.list=async()=>["[0,0,1,1]"];
+    regionFiles.read=async()=>({name:"Repair shops",raw:JSON.stringify({places:[["Orem Walmart Repairs","Store",1,1]]})});
+    let store;
+    try{
+        store=await search("Walmart orem");
+        assert.ok(get("#other").textContent.includes("Repairs"));
+        assert.equal(get(".content .item").textContent,store);
+    }finally{Object.assign(regionFiles,{list,read});}
     assert.ok(store.includes("Walmart1355 Sandhill Rd, Orem, UT"),store);
     const other=await search("Best Buy in Columbia, MO");
     assert.ok(other.includes("2001 W Worley St, Columbia, MO"),other);
     assert.ok(!get(".content").textContent.includes("Orem"));
-    get("#other .item").click();
+    get("#business .item").click();
     assert.equal(get("h2").textContent,"Best Buy");
     assert.ok(!window.requests.some(path=>/walmart|best.buy/i.test(path)));
 });

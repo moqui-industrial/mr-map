@@ -427,6 +427,8 @@
         await locationOverview.load();
         if(!current())return;
         const fold=localMap.fold,city=locationOverview.businessCity(text,...degrees(center));
+        const existing=results.length || others.length;
+        if(existing && !city)return false;
         const query=city?.query||fold(text),words=query.split(" ");
         const origin=city?project(city.lat,city.lon):center.slice();
         const hits=[],group=localMap.category(query);
@@ -459,11 +461,16 @@
             });
         }
         if(!current())return;
+        if(existing){
+            const exact=hits.filter(hit=>hit.rank===0);
+            if(!exact.length)return false;
+            hits.splice(0,hits.length,...exact);
+        }
         if(!hits.length && !city)return false;
         hits.sort((a,b)=>a.rank-b.rank||a.gap-b.gap);
         $(".content small").textContent=hits.length?"Places":status||"No matching places near the city center";
         for(const hit of hits.slice(0,24)){
-            target.append(sectionRow(hit.name,hit.kind,()=>select(hit)));
+            $("#business").append(sectionRow(hit.name,hit.kind,()=>select(hit)));
         }
         return true;
     }
@@ -484,7 +491,7 @@
             '<span>'+escape(p.name)+'<small>'+escape(p.postal?.locality||p.kind)+' · '+escape(regionName)+'</small></span></button>').join("");
         panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
             (!areas.length && q?button("near-name","travel_explore","Search this area","near-name"):"")+
-            '<div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>');
+            '<div id="business"></div><div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>');
         const target=$("#other");
         if(!q){
             if(!results.length)$(".content small").textContent="Enter a place or address";
@@ -571,7 +578,7 @@
                     if(target.childElementCount){$(".content small").textContent="Places";return;}
                 }catch(_){incomplete=true;}
             }
-            if(target.isConnected && stream && q.length>=3 && !/^\d/.test(q) && !target.childElementCount && !areas.length && !others.length && !results.length){
+            if(target.isConnected && stream && q.length>=3 && !/^\d/.test(q) && !areas.length && ((!results.length && !target.childElementCount) || (q.includes(" ") && (results.length || others.length)))){
                 try{if(await businessResults(text,target))return;}catch(_){incomplete=true;}
             }
             if(target.isConnected && (submitted || q.length>=3 && !/\d/.test(q)) && !target.childElementCount && !areas.length && !others.length && !results.length && stream){
