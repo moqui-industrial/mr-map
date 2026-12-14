@@ -153,3 +153,131 @@ test("Find Utah and Missouri house numbers from the bundled offline data",async(
         assert.equal(api.search("999999999 "+query,[1000,1000]).length,0);
     }
 });
+test("A one-way path accepts intermediate stops only in its permitted direction", () => {
+    const shape = [[100, 100], [400, 100], [400, 500]]
+    const a = [200, 103], b = [404, 300]
+    for (const [mask, origin, destination, firstGap, lastGap] of [[1, a, b, 3, 4], [2, b, a, 4, 3]]) {
+        const api = localMap.index({places: [], edges: [[0, 1, mask, "Bend", shape]]})
+        const trip = api.route(origin, destination)
+        assert.ok(trip, "Both pins are beside the path but far from its endpoints")
+        assert.ok(Math.abs(trip.metres - 400) < 0.01, "Keep the bend and exclude the two gaps")
+        assert.ok(Math.abs(trip.startGap - firstGap) < 0.01)
+        assert.ok(Math.abs(trip.endGap - lastGap) < 0.01)
+        assert.equal(api.route(destination, origin), null)
+    }
+})
+test("A walk can enter and leave different paths between junctions", () => {
+    const api = localMap.index({places: [], edges: [
+        [0, 1, 3, "West", [[100, 100], [400, 100]]],
+        [1, 2, 3, "North", [[400, 100], [400, 500]]]
+    ]})
+    for (const [a, b, cue] of [[[200, 100], [400, 300], "right"], [[400, 300], [200, 100], "left"]]) {
+        const trip = api.route(a, b)
+        assert.ok(trip, "The two partial paths meet at a junction")
+        assert.ok(Math.abs(trip.metres - 400) < 0.01)
+        assert.equal(trip.steps[1].cue, cue)
+        assert.ok(localMap.distance(trip.line[0], a) < 0.01)
+        assert.ok(localMap.distance(trip.line.at(-1), b) < 0.01)
+    }
+})
+test("One GPS jump to a parallel return leg cannot skip the first turn", () => {
+    const api = localMap.index({places: [], edges: [
+        [0, 1, 3, "Outbound", [[100, 100], [400, 100]]],
+        [1, 2, 3, "Bridge", [[400, 100], [400, 130]]],
+        [2, 3, 3, "Return", [[400, 130], [100, 130]]]
+    ]})
+    const trip = api.route([100, 100], [100, 130])
+    const track = walkGuide.tracker(trip)
+    track([130, 100], 4)
+    track([135, 130], 4)
+    for (let x = 150; x < 350; x += 20) track([x, 100], 4)
+    const notice = track([350, 100], 4)
+    assert.equal(notice.status, "ahead")
+    assert.equal(notice.step.name, "Bridge")
+    assert.equal(notice.step.cue, "right")
+})
+for (const [fault, shape] of [
+    ["a disconnected junction", [[600, 100], [700, 100]]],
+    ["a detour outside the region", [[300, 100], [400, -100], [700, 100]]]
+]) test("Reject a replacement with " + fault + " and retain the installed map", async () => {
+    const pack = {
+        region: {name: "Sample", bounds: [0, 0, 0.01, 0.01], scale: 111320 * Math.cos(0.005 * Math.PI / 180), credits: "Test"},
+        release: "first", places: [["Park", "Garden", 100, 100]], land: [], roads: [],
+        edges: [[0, 1, 3, "A", [[100, 100], [300, 100]]], [1, 2, 3, "B", [[300, 100], [700, 100]]]]
+    }
+    const original = JSON.stringify(pack)
+    const id = await regionFiles.install(new File([original], "region.json"))
+    try {
+        pack.release = "replacement"
+        pack.edges[1][4] = shape
+        let rejected = false
+        try {
+            await regionFiles.install(new File([JSON.stringify(pack)], "region.json"))
+        } catch (_) {
+            rejected = true
+        }
+        assert.equal((await regionFiles.read(id)).raw, original)
+        assert.ok(rejected, fault)
+    } finally {
+        await regionFiles.remove(id)
+    }
+})
+test("A local speech model reads street names, drops cancelled previews and never calls the server", async () => {
+    const step = {cue: "left", name: "Main Street", metres: 123}
+    const instruction = "Turn left onto Main Street. Continue for 123 meters."
+    assert.equal(walkGuide.instruction("turn", step), instruction)
+    assert.equal(walkGuide.instruction("ahead", step, 43), "In 43 meters, turn left onto Main Street.")
+
+    const {fetch, moquiDesktop, moqui} = window
+    const {resume} = AudioContext.prototype
+    const {start, stop} = AudioBufferSourceNode.prototype
+    const calls = [], played = [], external = []
+    const clips = await (await loadAsset("/files/component/mr-map/android/offline/voice.json")).json()
+    // The real WAV decoder handles both the simulated model response and the bundled cues.
+    const rejectServer = path => {
+        external.push(path)
+        throw Error("Unexpected speech request")
+    }
+    try {
+        window.fetch = async path => path === "/shell/start/voice.json" ? {json: async () => clips} : rejectServer(path)
+        window.moqui = {request: rejectServer, speech: {speak: rejectServer}}
+        AudioContext.prototype.resume = async () => {}
+        AudioBufferSourceNode.prototype.start = function () { played.push(this.buffer) }
+        AudioBufferSourceNode.prototype.stop = () => {}
+        const speech = {
+            models: async () => ({built: true, models: [{mode: "tts", state: "present"}]}),
+            speak: async text => {
+                calls.push(text)
+                return {audio: clips.start}
+            }
+        }
+        window.moquiDesktop = {speech}
+        await walkGuide.enable()
+        await walkGuide.say("preview", step)
+        await walkGuide.say("turn", step)
+        assert.deepEqual(calls, [instruction])
+        assert.equal(played.length, 2)
+        assert.ok(played[0] === played[1], "The live turn reuses the local recording")
+
+        let complete
+        speech.speak = () => new Promise(resolve => { complete = resolve })
+        const pending = walkGuide.say("preview", {...step, name: "Old route"})
+        walkGuide.reset()
+        complete({audio: clips.start})
+        await pending
+        assert.equal(played.length, 2)
+
+        speech.models = async () => ({built: true, models: [{mode: "tts", state: "missing"}]})
+        speech.speak = rejectServer
+        await walkGuide.enable()
+        await walkGuide.say("preview", step)
+        assert.equal(played.length, 3)
+        assert.ok(played[2] !== played[0], "A missing model uses the packaged cue")
+        assert.deepEqual(external, [])
+    } finally {
+        walkGuide.reset()
+        Object.assign(window, {fetch, moquiDesktop, moqui})
+        AudioContext.prototype.resume = resume
+        Object.assign(AudioBufferSourceNode.prototype, {start, stop})
+    }
+})

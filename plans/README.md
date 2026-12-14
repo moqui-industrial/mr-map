@@ -2,6 +2,7 @@
 
 | File | What |
 | --- | --- |
+| [voice.md](voice.md) | Local speech model and packaged walking cues |
 | [reference-comparison.md](reference-comparison.md) | Source comparison, release gaps and field checks |
 | [android-release.md](android-release.md) | Signed APK, Obtainium upgrade and Overture test regions |
 | [gaps.md](gaps.md) | Offline release test, evidence and remaining work by story |

@@ -22,6 +22,14 @@ window.regionFiles = (() => {
             !pack.places.every(a => Array.isArray(a) && text(a[0]) && text(a[1]) && point(a.slice(2))) ||
             !pack.edges.every(a => Array.isArray(a) && node(a[0]) && node(a[1]) &&
                 [1,2,3].includes(a[2]) && text(a[3]) && line(a[4]))) bad();
+        const nodes=new Map(), {inside}=localMap.projection(r);
+        for(const [a,b,,,shape] of pack.edges){
+            if(!shape.every(inside))bad();
+            for(const [id,p] of [[a,shape[0]],[b,shape.at(-1)]]){
+                if(nodes.has(id) && localMap.distance(nodes.get(id),p)>0.01)bad();
+                nodes.set(id,p);
+            }
+        }
         return JSON.stringify(r.bounds);
     }
     function transaction(mode,run) {

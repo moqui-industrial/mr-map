@@ -49,12 +49,16 @@ window.walkGuide = (() => {
         return best;
     }
     function tracker(route){
-        let cursor=1, warned=-1, misses=0, previous=0;
+        let cursor=1, warned=-1, misses=0, previous=0, jump=null;
         return (point,accuracy)=>{
             if(!Number.isFinite(accuracy)||accuracy>30)return {status:"pause"};
             const {at,gap}=progress(route,point);
             if(gap>Math.max(25,accuracy*1.5))return {status:++misses>=3?"lost":"uncertain"};
             misses=0;
+            if(at>previous+100 && (jump===null || Math.abs(at-jump)>25)){
+                jump=at;return {status:"uncertain"};
+            }
+            jump=null;
             const pos=Math.max(previous,at);
             previous=pos;
             if(route.metres-pos<10 && distance(point,route.line.at(-1))<18)return {status:"end"};
@@ -67,31 +71,134 @@ window.walkGuide = (() => {
             return {status:"on",step,remaining};
         };
     }
-    let ctx, sounds, playing=[];
+    let ctx, sounds, playing=[], device=null;
+    let epoch=0, playback=0, steps=[], busy=false;
+    const generated=new Map();
+    const waiting=new Map();
+
+    function meters(n){
+        const value=Math.max(1,Math.round(n));
+        return value+(value===1?" meter":" meters");
+    }
+    function instruction(kind,step,remaining){
+        if(!step || !Object.hasOwn(labels,step.cue))return "";
+        const name=String(step.name || "").replace(/[<>\x00-\x1F]/g," ").replace(/\s+/g," ").trim().slice(0,100);
+        const street=/^(footway|path|pedestrian|residential|unclassified|tertiary|cycleway)$/i.test(name)
+            ? "" : name.toLowerCase()==="steps" ? "the steps" : name;
+        const onto=step.cue==="straight" || step.cue==="start" ? " on " : " onto ";
+        const action=labels[step.cue]+(street?onto+street:"");
+        if(kind==="ahead")return "In "+meters(remaining)+", "+action[0].toLowerCase()+action.slice(1)+".";
+        return action+"."+(step.metres>=10?" Continue for "+meters(step.metres)+".":"");
+    }
+    function decode(b64){
+        const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+        return ctx.decodeAudioData(bytes.buffer);
+    }
     async function enable(){
         ctx ||= new AudioContext();
         await ctx.resume();
         if(!sounds){
             const bank=await (await fetch("/shell/start/voice.json")).json();
-            const pairs=await Promise.all(Object.entries(bank).map(async ([id,b64])=>{
-                const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
-                return [id,await ctx.decodeAudioData(bytes.buffer)];
-            }));
-            sounds=Object.fromEntries(pairs);
+            sounds=Object.fromEntries(await Promise.all(Object.entries(bank).map(async ([id,b64])=>[id,await decode(b64)])));
         }
+        // The general speech picker can choose a server. Keep navigation on the device bridge.
+        const host=window.moquiDesktop?.speech;
+        let next=null;
+        try{
+            const list=await host?.models();
+            if(list?.built && list.models.some(m=>m.mode==="tts" && m.state==="present") && host.speak)next=host;
+        }catch(_){ /* The packaged voice remains available. */ }
+        if(next!==device){reset();device=next;}
     }
     function silence(){
+        playback++;
         for(const source of playing)source.stop();
         playing=[];
     }
-    function say(...keys){
+    function reset(){
         silence();
+        epoch++;
+        generated.clear();
+        for(const pending of waiting.values())pending.resolve(null);
+        waiting.clear();
+        steps=[];
+    }
+    function play(buffers){
         let at=ctx.currentTime;
-        for(const key of keys){
+        for(const buffer of buffers){
             const source=ctx.createBufferSource();
-            source.buffer=sounds[key];source.connect(ctx.destination);source.start(at);
-            at+=source.buffer.duration;playing.push(source);
+            source.buffer=buffer;source.connect(ctx.destination);source.start(at);
+            at+=buffer.duration;playing.push(source);
         }
     }
-    return {turn,maneuvers,progress,tracker,enable,say,silence};
+    // The Android bridge delivers a complete WAV per request. Limit CPU and memory use to one
+    // outstanding inference and a small in-memory cache. Never play a result after route replacement.
+    async function runQueue(){
+        if(busy)return;
+        busy=true;
+        while(waiting.size){
+            const [text,pending]=waiting.entries().next().value;
+            const generation=epoch;
+            let audio=null;
+            try{
+                const response=await device.speak(text,null);
+                if(response?.audio && generation===epoch)audio=await decode(response.audio);
+            }catch(_){ /* Missing weights, low memory or a backgrounded app. */ }
+            if(generation!==epoch)continue;
+            waiting.delete(text);
+            if(audio){
+                generated.set(text,audio);
+                if(generated.size>8)generated.delete(generated.keys().next().value);
+            }
+            pending.resolve(audio);
+        }
+        busy=false;
+    }
+    function request(text){
+        if(!device || !text)return Promise.resolve(null);
+        if(generated.has(text))return Promise.resolve(generated.get(text));
+        if(waiting.has(text))return waiting.get(text).promise;
+        if(waiting.size>=5)return Promise.resolve(null);
+        let resolve;
+        const promise=new Promise(done=>{resolve=done;});
+        waiting.set(text,{resolve,promise});
+        runQueue();
+        return promise;
+    }
+    function aheadOf(index){
+        if(!device)return;
+        for(const step of steps.slice(index,index+2)){
+            request(instruction("turn",step));
+            request(instruction("ahead",step,50));
+        }
+    }
+    function prepare(routeSteps){
+        reset();
+        steps=routeSteps;
+        aheadOf(1);
+    }
+    async function say(kind,step,remaining){
+        silence();
+        const current=playback;
+        const text=instruction(kind,step,remaining);
+        if(!text){play([sounds[kind]]);return;}
+        if(kind==="preview"){
+            const audio=await request(text);
+            if(current===playback)play([audio || sounds[step.cue]]);
+            return;
+        }
+        const turn=generated.get(instruction("turn",step));
+        if(kind==="ahead"){
+            // Prefetch for the nominal 50 m warning. Only use its distance if it still rounds to 50 m.
+            const audio=generated.get(text) || (Math.round(remaining/10)===5 && generated.get(instruction(kind,step,50)));
+            play(audio?[audio]:[sounds.ahead,turn || sounds[step.cue]]);
+        }else if(kind==="turn"){
+            play([turn || sounds[step.cue]]);
+            const i=steps.indexOf(step);
+            if(i>=0)aheadOf(i+1);
+        }else{
+            play([sounds[kind]]);
+        }
+    }
+    return {turn,maneuvers,progress,tracker,enable,say,silence,reset,prepare,instruction};
 })();

@@ -197,7 +197,7 @@
     function stopGuide(){
         guideId++;
         if(watch!==null)navigator.geolocation.clearWatch(watch);
-        watch=null;tracking=false;cueText="";walkGuide.silence();
+        watch=null;tracking=false;cueText="";walkGuide.reset();
     }
     async function startGuide(){
         if(!itinerary)return;
@@ -208,12 +208,12 @@
         if(id!==guideId)return;
         muted=false;tracking=true;
         let track=walkGuide.tracker(itinerary),lastStatus="";
-        cueText="Finding your location…";explore();walkGuide.say("start");
+        cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps);walkGuide.say("start",itinerary.steps[0]);
         watch=navigator.geolocation.watchPosition(pos=>{
             if(id!==guideId)return;
             const {latitude,longitude,accuracy}=pos.coords;
             const p=project(latitude,longitude);
-            if(!inside(p)){stopGuide();explore();return toast("Outside this map. Guidance stopped.");}
+            if(accuracy<=30 && !inside(p)){stopGuide();explore();return toast("Outside this map. Guidance stopped.");}
             const result=track(p,accuracy);
             const say=(...cues)=>{if(!muted)walkGuide.say(...cues);};
             if(result.status==="pause"||result.status==="uncertain"){
@@ -222,7 +222,7 @@
             }else if(result.status==="lost"){
                 const updated=api.route(p,picked.point);
                 if(updated && updated.startGap<35){
-                    itinerary=updated;track=walkGuide.tracker(updated);say("reroute");cueText="Route updated";
+                    itinerary=updated;track=walkGuide.tracker(updated);walkGuide.prepare(updated.steps);say("reroute",updated.steps[0]);cueText="Route updated";
                 }else{
                     if(lastStatus!=="lost")say("lost");
                     cueText="Off route · no connected path nearby";
@@ -233,8 +233,8 @@
                 gps=p;center=p.slice();zoom=Math.max(zoom,1.6);
                 const step=result.step;
                 cueText=metres(Math.max(0,result.remaining))+" · "+(step?step.label+" · "+step.name:"End of mapped route");
-                if(result.status==="ahead")say("ahead",step.cue);
-                if(result.status==="turn")say(step.cue);
+                if(result.status==="ahead")say("ahead",step,result.remaining);
+                if(result.status==="turn")say("turn",step);
             }
             lastStatus=result.status;
             if(tab==="explore" && $('[data-act="stop-guide"]'))explore();else render();
@@ -273,8 +273,8 @@
     function action(key) {
         if(key!=="mic") stopVoice();
         if(key.startsWith("play-")){
-            const cue=itinerary?.steps[Number(key.slice(5))]?.cue;
-            if(cue)return walkGuide.enable().then(()=>walkGuide.say(cue)).catch(()=>toast("Audio unavailable."));
+            const cue=itinerary?.steps[Number(key.slice(5))];
+            if(cue)return walkGuide.enable().then(()=>walkGuide.say("preview",cue)).catch(()=>toast("Audio unavailable."));
         }
         if(key.startsWith("region-"))return switchRegion(regionIds[Number(key.slice(7))]);
         if(key.startsWith("pick"))return select(results[+key.slice(4)]);
@@ -290,6 +290,8 @@
         case "explore":return explore();
         case "saved":tab=key;return list("Saved on this device",pins);
         case "people":tab=key;return panel("People","Sign in to manage live sharing. Sharing a pin sends only a fixed point.",button("account","person","Open account","primary"));
+        case "voice-model":return voiceModel();
+        case "voice-install":return voiceModel(true);
         case "data":return regions().catch(()=>toast("Could not access device storage."));
         case "import":return $("#map-file").click();
         case "starter":return switchRegion("");
@@ -366,6 +368,22 @@
             select(found||{point:p,name:"Dropped pin",kind:"Coordinates"});
         };
     }
+    async function voiceModel(download=false){
+        const speech=window.moquiDesktop?.speech;
+        try{
+            const catalog=await speech.models();
+            const model=catalog.models.find(m=>m.mode==="tts");
+            if(!model || !catalog.built)throw Error();
+            if(download && model.state!=="present"){
+                await speech.download(model.id,true);
+                return voiceModel();
+            }
+            const status=model.state==="present"?"Ready for offline street names":model.state;
+            panel("Offline voice",model.id+" · "+status,button("voice-model","refresh","Refresh"),
+                "<p>One download for all maps. Allow about 2.5 GB on Wi-Fi. Short spoken cues work without the model.</p>"+
+                (model.state==="present"?"":button("voice-install","download","Download on Wi-Fi","primary")));
+        }catch(_){toast("Model unavailable. The bundled direction clips still work.");}
+    }
     async function regions(){
         tab="explore";
         panel("Offline maps",regionName+" · Overture "+data.release,
@@ -373,7 +391,7 @@
             '<input id="map-file" type="file" accept=".json,application/json" hidden>'+
             '<div id="installed"></div>'+
             (activeId.startsWith("[")?button("remove-region","delete","Remove current map"):"")+
-            button("credits","info","Data licenses")+
+            button("voice-model","volume_up","Offline voice")+button("credits","info","Data licenses")+
             "<p>Import an MR Map region file from a trusted source. Walking routes stay within one map. Check posted access signs.</p>");
         const target=$("#installed");
         $("#map-file").onchange=async e=>{

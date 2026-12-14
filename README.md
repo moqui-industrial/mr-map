@@ -24,14 +24,15 @@ Review the [source comparison and field checks](plans/reference-comparison.md) b
 
 ## Build from source
 
-Use the framework revision from [the companion change](https://github.com/moqui/mr-moqui/pull/298).
-Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/1159ef9cc7d89d488f2a2e78ef6521bf9cf04d36/crates/moqui-mobile/README.md).
+Use the framework revision from [the companion change](https://github.com/moqui/mr-moqui/pull/299).
+Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/b9df4fcfe5a5456b89a93fa96c1c8bfeb1a07bb0/crates/moqui-mobile/README.md).
 Run these commands from a clean directory. When reviewing a pull request, check out its head in the component directory before building.
 
 ```bash
 git clone https://github.com/moqui/mr-moqui.git
 cd mr-moqui
-git checkout 1159ef9cc7d89d488f2a2e78ef6521bf9cf04d36
+git fetch origin refs/pull/299/head
+git checkout b9df4fcfe5a5456b89a93fa96c1c8bfeb1a07bb0
 git clone https://github.com/moqui/mr-mantle.git runtime/components/addon/mr-mantle
 git clone https://github.com/moqui/mr-map.git runtime/components/addon/mr-map
 ./moq build
@@ -44,7 +45,13 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.0` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.4` from the framework root.
+The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
+See [offline voice](plans/voice.md) for the optional model and bundled fallback.
+The [Parquet reader source](android/vendor/reader.js) and [rebuild script](android/vendor/rebuild) accompany the bundled library.
+Run `android/vendor/rebuild` with npm to regenerate it. The Android build uses the checked-in bundle.
+Direct area downloads are still in development. Use [the region compiler](android/regions/region.py) and **Import map**.
+
 Follow the [release and offline checks](plans/android-release.md).
 The [map data notices](android/offline/credits.txt) apply separately from the [source license](LICENSE.md).
 

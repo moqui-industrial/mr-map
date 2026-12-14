@@ -47,35 +47,64 @@
             return points.filter(p => words.every(w => /^\d+$/.test(w) ? p.key.split(" ").includes(w) :
                 p.key.includes(w) || p.category.includes(w) || (aliases.has(w) && (p.key.includes(aliases.get(w)) || p.category.includes(aliases.get(w)))))).sort((a,b) => score(a)-score(b)).slice(0,24);
         }
-        // Dijkstra from nearby entrances. Retain the distance to each entrance separately from network length.
-        function route(from, to) {
-            if (!inside(from) || !inside(to)) return null;
-            const best = new Float64Array(nodes.length).fill(Infinity);
-            const previous = [], queue = new Set();
-            const nearby = point => nodes.map((p,id) => ({id, gap:distance(p,point)}))
-                .filter(n => n.gap < 65).sort((a,b) => a.gap-b.gap).slice(0,4);
-            const entrances = p => { const list = nearby(p); return list[0]?.gap < 0.1 ? list.filter(n=>n.gap < 0.1) : list; };
-            for (const {id,gap} of entrances(from)) { best[id] = gap * 4; queue.add(id); }
-            const goals = entrances(to);
-            if (!goals.length) return null;
-            let end = -1, cost = Infinity;
-            while (queue.size) {
-                let a = -1;
-                for (const n of queue) if (a < 0 || best[n] < best[a]) a = n;
-                if (best[a] >= cost) break;
-                queue.delete(a);
-                const goal = goals.find(g => g.id === a);
-                if (goal && best[a] + goal.gap * 4 < cost) { end = a; cost = best[a] + goal.gap * 4; }
-                for (const edge of links[a] || []) {
-                    const next = best[a] + edge.cost;
-                    if (next >= best[edge.b]) continue;
-                    previous[edge.b] = {a,edge};
-                    best[edge.b] = next;
-                    queue.add(edge.b);
+        // Project onto permitted edges, keeping the distance from each pin separate.
+        // Split selected edges in this route only. The original graph remains reusable.
+        function closest(pin) {
+            let best=null;
+            for(const edge of data.edges){
+                const line=edge[4];
+                for(let i=1;i<line.length;i++){
+                    const a=line[i-1],b=line[i],dx=b[0]-a[0],dy=b[1]-a[1];
+                    const squared=dx*dx+dy*dy;
+                    if(!squared)continue;
+                    const t=Math.min(1,Math.max(0,((pin[0]-a[0])*dx+(pin[1]-a[1])*dy)/squared));
+                    const point=[a[0]+t*dx,a[1]+t*dy],gap=distance(pin,point);
+                    if(gap>=65 || best && gap>=best.gap)continue;
+                    best={edge,pos:i-1+t,point,gap};
                 }
             }
-            if (end < 0) return null;
-            let start = end;
+            return best;
+        }
+        function route(from,to){
+            if(!inside(from)||!inside(to))return null;
+            const origin=closest(from),dest=closest(to);
+            if(!origin||!dest)return null;
+            const graph=links.slice();
+            let count=nodes.length;
+            function link(a,b,name,shape){
+                const cost=length(shape);
+                if(cost>0)graph[a]=[...(graph[a]||[]),{b,name,shape,cost}];
+            }
+            for(const edge of new Set([origin.edge,dest.edge])){
+                const [a,b,mask,name,shape]=edge;
+                const cuts=[{id:a,pos:0,point:shape[0]}];
+                for(const cut of [origin,dest].filter(p=>p.edge===edge).sort((x,y)=>x.pos-y.pos)){
+                    if(cut.pos===shape.length-1)cut.id=b;
+                    else if(cut.pos===cuts.at(-1).pos)cut.id=cuts.at(-1).id;
+                    else{cut.id=count++;cuts.push(cut);}
+                }
+                cuts.push({id:b,pos:shape.length-1,point:shape.at(-1)});
+                for(let i=1;i<cuts.length;i++){
+                    const x=cuts[i-1],y=cuts[i];
+                    const part=[x.point,...shape.slice(Math.floor(x.pos)+1,Math.ceil(y.pos)),y.point];
+                    if(mask&1)link(x.id,y.id,name,part);
+                    if(mask&2)link(y.id,x.id,name,part.slice().reverse());
+                }
+            }
+            const best=new Float64Array(count).fill(Infinity),previous=[],queue=new Set([origin.id]);
+            best[origin.id]=0;
+            while(queue.size){
+                let a=-1;
+                for(const id of queue)if(a<0||best[id]<best[a])a=id;
+                if(a===dest.id)break;
+                queue.delete(a);
+                for(const edge of graph[a]||[]){
+                    const next=best[a]+edge.cost;
+                    if(next>=best[edge.b])continue;
+                    previous[edge.b]={a,edge};best[edge.b]=next;queue.add(edge.b);
+                }
+            }
+            let start=dest.id;
             const path = [];
             while (previous[start]) {
                 const {a, edge} = previous[start];
@@ -86,7 +115,7 @@
             path.reverse();
             const steps = window.walkGuide.maneuvers(path);
             return {line:path.flatMap(e=>e.shape), steps, metres:path.reduce((s,e)=>s+e.cost,0),
-                startGap:distance(nodes[start],from), endGap:distance(nodes[end],to)};
+                startGap:origin.gap, endGap:dest.gap};
         }
         return {search, route, points};
     }
