@@ -44,20 +44,20 @@ This simulation uses flat ground. It does not give driving directions or change 
 The app saves routed destinations on this device without automatic expiry. Other users of this installation can see them.
 Removing a map keeps its pins and history. Clearing app storage removes both.
 Typing searches locally. **Search online** sends the query to your signed-in server and its configured search provider.
-Offline guidance includes English clips. Voice input needs a separate speech model.
+Offline guidance includes English clips. English voice search works offline with the bundled model. Tap the microphone, allow access and speak. Pause to search or tap again to cancel.
 Review the [source comparison and field checks](plans/reference-comparison.md) before relying on a trip.
 
 ## Build from source
 
 Use the framework revision from [the companion change](https://github.com/moqui/mr-moqui/pull/300).
-Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/4c56e1da34bbead74a7dca81fa28fbf1fb4464aa/crates/moqui-mobile/README.md).
+Install the [mobile build prerequisites](https://github.com/moqui/mr-moqui/blob/cd9b3187e67d05612c98bad957d43b6036911715/crates/moqui-mobile/README.md).
 Run these commands from a clean directory. When reviewing a pull request, check out its head in the component directory before building.
 
 ```bash
 git clone https://github.com/moqui/mr-moqui.git
 cd mr-moqui
 git fetch origin refs/pull/300/head
-git checkout 4c56e1da34bbead74a7dca81fa28fbf1fb4464aa
+git checkout cd9b3187e67d05612c98bad957d43b6036911715
 git clone https://github.com/moqui/mr-mantle.git runtime/components/addon/mr-mantle
 git clone https://github.com/moqui/mr-map.git runtime/components/addon/mr-map
 ./moq build
@@ -75,7 +75,7 @@ Use [the component configuration](MoquiConf.xml) for a normal installation.
 The optional [compatibility script](deploy/stage) stages a limited Explore screen for older servers without room audiences.
 
 For Android, set `MOQUI_ANDROID_KEYSTORE`, `MOQUI_ANDROID_KEY_ALIAS` and `MOQUI_ANDROID_KEYSTORE_PASSWORD_FILE` outside the checkout.
-Run `runtime/components/addon/mr-map/android/build 0.1.13` from the framework root.
+Run `runtime/components/addon/mr-map/android/build 0.1.14` from the framework root.
 Run `python3 android/regions/overview.py ~/.cache/map-overview` from the app repository to rebuild the Natural Earth overview with US Census place centers.
 The [Field Atlas artwork](android/res/drawable/chart_map.xml) and [adaptive icon](android/res/mipmap-anydpi-v26/ic_launcher.xml) are editable Android resources.
 See [offline voice](plans/voice.md) for the optional model and bundled fallback.

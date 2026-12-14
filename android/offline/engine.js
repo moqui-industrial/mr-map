@@ -116,7 +116,7 @@
             if (direction & 1) add(a, b, name, shape);
             if (direction & 2) add(b, a, name, shape.slice().reverse());
         }
-        function search(query, center) {
+        function search(query, center, spoken=false) {
             const pair = /^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/.exec(query.trim());
             if (pair) {
                 const point = project(+pair[1], +pair[2]);
@@ -141,7 +141,20 @@
                 const rank=p.key===q?0:p.key.startsWith(q)?1:p.key.includes(q)?2:3;
                 return rank*40000+distance(center,p.point);
             }
-            return points.filter(match).sort((a,b)=>score(a)-score(b)).slice(0,24);
+            let hits=points.filter(match);
+            // Accept one substituted letter in a spoken name only when another word matches.
+            // Keep the transcript visible and require the traveler to select the result.
+            if(spoken && !hits.length && !numbered && words.length>=2){
+                hits=points.filter(p=>{
+                    if(p.kind==="Address")return false;
+                    const tokens=p.key.split(" ");
+                    const missing=words.filter(w=>!tokens.includes(w));
+                    if(missing.length!==1 || missing[0].length<4)return false;
+                    const w=missing[0];
+                    return tokens.some(t=>t.length===w.length && [...w].filter((ch,i)=>ch!==t[i]).length===1);
+                });
+            }
+            return hits.sort((a,b)=>score(a)-score(b)).slice(0,24);
         }
         // Project onto permitted edges, keeping the distance from each pin separate.
         // Split selected edges in this route only. The original graph remains reusable.

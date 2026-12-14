@@ -290,7 +290,7 @@
             (rows||'<p>No matching places here. Widen the radius or move the map.</p>'+button("data","map","Offline maps")),true);
         render();
     }
-    function search(text,submitted=true){
+    function search(text,submitted=true,spoken=false){
         clearTimeout(searchTimer);locationRequest++;$(".notice").textContent="";
         tab="explore"; if($("input").value!==text)$("input").value=text;
         const q=window.localMap.fold(text);
@@ -302,7 +302,7 @@
         areas=bundled.filter(matches);others=[];
         const active=bundled.find(a=>a.id===activeId);
         const query=localQuery(text,active);
-        results=api.search(query,center);
+        results=api.search(query,center,spoken);
         const local=results.map((p,i)=>'<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+
             '<span>'+escape(p.name)+'<small>'+escape(p.postal?.locality||p.kind)+' · '+escape(regionName)+'</small></span></button>').join("");
         panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
@@ -339,7 +339,7 @@
                         index=window.localMap.index(pack,true);
                         if(!area.id.startsWith("["))searchIndexes.set(area.id,index);
                     }
-                    const hits=index.search(localQuery(text,area),[0,0]);
+                    const hits=index.search(localQuery(text,area),[0,0],spoken);
                     for(const hit of hits.slice(0,5)){
                         const i=others.push({area,hit})-1;
                         target.insertAdjacentHTML("beforeend",'<button class="item" data-act="other-'+i+'">'+icon("location_on")+
@@ -448,25 +448,33 @@
         },failed,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
     }
     function stopVoice(){
-        voiceSeq++;recorder?.stop();recorder=null;clearTimeout(speech);
+        voiceSeq++;if(!recorder)return;recorder.stop();recorder=null;clearTimeout(speech);
         $('[data-act="mic"] .icon').textContent="mic";
+        $('[data-act="mic"]').setAttribute("aria-label","Voice search");
     }
     async function listen(){
         if(recorder) {stopVoice();toast("Voice search stopped");return;}
-        const voice=window.moqui?.speech, id=++voiceSeq;
-        const local=await window.moquiDesktop?.speech?.models();
-        if(!voice || !local?.models?.some(m=>m.mode==="stt"&&m.state==="present")) return toast("Download dictation in the account’s Speech settings first.");
-        if(id!==voiceSeq)return;
-        const handle=await voice.hear({onTurn:async samples=>{
-            if(id!==voiceSeq)return;
+        const bridge=window.localVoice, id=++voiceSeq;
+        if(!bridge) return toast("Voice search requires Android WebView. Type a place instead.");
+        recorder={stop(){bridge.onmessage=null;bridge.postMessage("cancel:"+id);}};
+        bridge.onmessage=event=>{
+            const {id:request,state,text}=JSON.parse(event.data);
+            if(id!==voiceSeq || request!==id)return;
+            if(state==="listening")return toast("Listening offline… Pause to search.");
+            if(state==="partial")return toast(text);
             stopVoice();
-            const seq=voiceSeq;
-            try {const text=await voice.transcribeSamples(samples); if(seq===voiceSeq) search(text.trim().replace(/^(find|search for)\s+/i,""));}
-            catch(_){toast("Could not recognize a place.");}
-        }});
-        if(id!==voiceSeq){handle.stop();return;}
-        recorder=handle;speech=setTimeout(stopVoice,15000);
-        $('[data-act="mic"] .icon').textContent="stop_circle";toast("Listening on this device…");
+            if(state==="cancelled")return;
+            if(state==="denied")return toast("Allow microphone access in Android app settings to search by voice.");
+            if(state==="busy" || state==="microphone")return toast("Microphone unavailable. Try again.");
+            const query=(text||"").trim().replace(/^(find|search for)\s+/i,"").replace(/[.?!]+$/,"").trim();
+            if(state!=="done" || !query)return toast("Could not recognize a place. Try again or type it.");
+            search(query,true,true);
+        };
+        speech=setTimeout(()=>{stopVoice();toast("Voice search timed out. Try again.");},45000);
+        $('[data-act="mic"] .icon').textContent="stop_circle";
+        $('[data-act="mic"]').setAttribute("aria-label","Cancel voice search");
+        toast("Starting offline voice search…");
+        bridge.postMessage("start:"+id);
     }
     let watch=null,guideId=0,tracking=false,cueText="",muted=false;
     function stopGuide(){

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+cache=${1:?Specify a cache directory}
+name=nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25
+mkdir -p "$cache/$name" "$cache/assets/voice" "$cache/assets/licenses"
+cp licenses/* "$cache/assets/licenses/"
+fetch_verified() {
+    if [[ ! -f $1 ]]; then
+        curl -fsSL --retry 2 "$2" -o "$1.part"
+        mv "$1.part" "$1"
+    fi
+    printf '%s  %s\n' "$3" "$1" | sha256sum --check
+}
+source_url=https://github.com/k2-fsa/sherpa-onnx/releases/download
+fetch_verified "$cache/sherpa.aar" "$source_url/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar" 0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087
+digest=78e2b79fcf7271553a74402a76b771b09ea40117a39566a79f52235b23db6358
+fetch_verified "$cache/$name/model.tar.bz2" "$source_url/asr-models/sherpa-onnx-$name.tar.bz2" "$digest"
+if ! (cd "$cache/assets" && sha256sum -c --status -) < SHA256SUMS; then
+tar -xjf "$cache/$name/model.tar.bz2" -C "$cache/assets/voice" --strip-components=1 \
+    sherpa-onnx-"$name"/{encoder.int8.onnx,decoder.int8.onnx,joiner.int8.onnx,tokens.txt}
+(cd "$cache/assets" && sha256sum -c -) < SHA256SUMS
+fi
+mkdir -p "$cache/java"
+cp ShellExtension.kt "$cache/java/"
+cp rules.pro "$cache/"

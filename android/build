@@ -16,6 +16,8 @@ awk '/MemAvailable:/ {avail=$2} /SwapTotal:/ {total=$2} /SwapFree:/ {left=$2}
 : "${MOQUI_ANDROID_KEYSTORE:?Configure Android release signing before building.}"
 export MOQUI_ANDROID_APP_ID=org.moqui.map MOQUI_ANDROID_APP_LABEL="MR Map"
 export MOQUI_ANDROID_RES="$directory/res"
+export MOQUI_ANDROID_EXTENSION="$HOME/.cache/mr-map-android/voice"
+"$directory/voice/prepare" "$MOQUI_ANDROID_EXTENSION"
 export MOQUI_ANDROID_SHELL="$PWD/target/map-shell"
 "$directory/stage" "$MOQUI_ANDROID_SHELL"
 export MOQUI_CLIENT_CONF="$directory/map.xml" CARGO_BUILD_JOBS=4

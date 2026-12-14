@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import zipfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("candidate", type=Path)
@@ -52,6 +53,17 @@ def inspect(path):
 
 
 code, version = inspect(args.candidate)
+voice = Path(__file__).resolve().parent / "voice"
+with zipfile.ZipFile(args.candidate) as archive:
+    for line in (voice / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split()
+        with archive.open("assets/" + name) as model:
+            if hashlib.file_digest(model, "sha256").hexdigest() != digest:
+                parser.error(f"Wrong voice asset {name}")
+    for notice in (voice / "licenses").iterdir():
+        if archive.read("assets/licenses/" + notice.name) != notice.read_bytes():
+            parser.error(f"Wrong voice notice {notice.name}")
+    archive.getinfo("lib/arm64-v8a/libsherpa-onnx-jni.so")
 if args.previous:
     previous_code, previous_version = inspect(args.previous)
     if code <= previous_code or version <= previous_version:
