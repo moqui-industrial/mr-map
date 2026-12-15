@@ -141,11 +141,12 @@ window.demReader = (() => {
         const headers = [], tiles = [];
         for (let lat = Math.floor(south); lat < north; lat++) for (let lon = Math.floor(west); lon < east; lon++) {
             const cell = (lat < 0 ? "S" : "N") + Math.abs(lat) + (lon < 0 ? "W" : "E") + Math.abs(lon);
+            // Only a real header is kept. "No file" is asked again: a refused or failed read must not count as open sea.
             let h = await known(cell);
-            if (h === undefined || h === null) {
+            if (!h || h.sea) {
                 const full = await header(read, name(lat, lon));
                 h = full ? {...full, cell} : {cell, sea: true};
-                await keep(cell, h);
+                if (full) await keep(cell, h);
             }
             if (h.sea) continue;
             headers.push(h);
