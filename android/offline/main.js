@@ -28,7 +28,7 @@
     let overview=false,near=null,fixTime=0;
     let moved=false,atlasLoad,planning=false;
     let hike=null,hikeMode=false,dragging=null,waterPoints=[],contourIndex=null;
-    let recording=null,activeTrack=[],shownTrack=null,savedTracks=[],trackNotice=null;
+    let trackGap=true,recording=null,activeTrack=[],shownTrack=null,savedTracks=[],trackNotice=null;
     const waterPoint=kind=>/^(?:seasonal )?spring$|^hot spring$|^drinking water$|^waterfall$/i.test(kind||"");
     const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$/i.test(kind||"");
     let streaming=localStorage.getItem("map.stream")!=="off";
@@ -216,8 +216,10 @@
         for(const [points,color] of [[shownTrack?.points,"#b3261e"],[recording?activeTrack:null,"#e8590c"]]){
             if(!points || points.length<2)continue;
             ctx.save();ctx.lineJoin=ctx.lineCap="round";
-            const line=points.map(p=>project(p[0],p[1]));
-            stroke(line,"white",7);stroke(line,color,3.5);
+            // A pause starts a new part. The jump between parts is never drawn.
+            const parts=[];
+            for(const p of points){if(p[5] || !parts.length)parts.push([]);parts.at(-1).push(project(p[0],p[1]));}
+            for(const line of parts)if(line.length>1){stroke(line,"white",7);stroke(line,color,3.5);}
             ctx.restore();
         }
         if(hikeMode && hike){
@@ -358,9 +360,9 @@
     }
     // Private track recording. Points stay on this device until the track is deleted.
     function trackUpdate(m){
-        if(m.type==="status")recording=m.recording?m:null;
+        if(m.type==="status"){if(recording?.paused || !recording)trackGap=true;recording=m.recording?m:null;}
         if(m.type==="fix" && recording && !recording.paused){
-            activeTrack.push([m.lat,m.lon]);recording.points=(recording.points||0)+1;
+            activeTrack.push([m.lat,m.lon,null,0,0,trackGap]);trackGap=false;recording.points=(recording.points||0)+1;
             // Refresh the recording panel only. Another panel on the Record tab (an explanation) stays.
             if(tab==="track" && $(".content h2")?.textContent==="Track recording")trackPanel(false);else render();
         }
@@ -370,7 +372,7 @@
         try{
             recording=await trackRecorder.status();
             if(!recording.recording){recording=null;return;}
-            activeTrack=(await trackRecorder.active()).map(p=>[p[0],p[1]]);
+            activeTrack=(await trackRecorder.active()).map(p=>[p[0],p[1],null,0,0,!!p[5]]);
             const restart=recording.restart;
             if(restart)trackRecorder.restartRead?.().catch(()=>{});
             // A restart note stays on screen until the user opens Record or closes it.
@@ -392,7 +394,8 @@
         box.hidden=false;
     }
     function trackLength(points){
-        return trackRecorder.metres(points.map(p=>[p[0],p[1],null,0,0,false]));
+        // Keep the pause marks: a pause (or a phone restart) starts a new part, and the jump between parts is no distance.
+        return trackRecorder.metres(points.map(p=>[p[0],p[1],null,0,0,!!p[5]]));
     }
     async function trackPanel(reload=true){
         tab="track";
@@ -400,7 +403,7 @@
             try{
                 const status=await trackRecorder.status();
                 recording=status.recording?status:null;
-                if(recording)activeTrack=(await trackRecorder.active()).map(p=>[p[0],p[1]]);
+                if(recording)activeTrack=(await trackRecorder.active()).map(p=>[p[0],p[1],null,0,0,!!p[5]]);
                 savedTracks=await trackRecorder.list();
             }catch(_){toast("Device storage unavailable.");}
         }
