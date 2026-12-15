@@ -90,6 +90,29 @@
         ct:"court",pl:"place",cir:"circle",hwy:"highway",ter:"terrace",trl:"trail"
     }));
     const canonical=s=>fold(s).split(" ").map(w=>expansions.get(w)||w).join(" ");
+    // Short address forms: "454n 1325w" and "n454 w1325" become "454 n 1325 w". US grid streets then read
+    // "454 north 1325 west", as the street "North 1325 West" with house number 454.
+    const spaced=s=>String(s).replace(/(\d)(north|south|east|west|n|s|e|w)\b/gi,"$1 $2").replace(/\b(n|s|e|w)(\d)/gi,"$1 $2")
+        .replace(/^\s*(north|south|east|west|n|s|e|w) (\d+) (north|south|east|west|n|s|e|w) (\d+)\b/i,"$2 $1 $4 $3");
+    const directions=new Set(["north","south","east","west"]);
+    // When no address matches, the closest house number on the same street. A grid street can lack its last direction.
+    function nearestOnStreet(points,q){
+        const parts=/^(\d+)\s+(.+)$/.exec(q);
+        if(!parts)return [];
+        // Only the street itself: a city, ZIP or unit that did not match never widens the search.
+        const number=+parts[1],road=parts[2],found=new Map();
+        {
+            for(const p of points){
+                const r=p.postal?.road,n=parseInt(p.postal?.number,10);
+                if(!r || !Number.isFinite(n))continue;
+                const extra=r===road?"":r.startsWith(road+" ")?r.slice(road.length+1):null;
+                if(extra===null || (extra && !directions.has(extra)))continue;
+                const gap=Math.abs(n-number),best=found.get(r);
+                if(!best || gap<best.gap)found.set(r,{...p,gap,note:n===number?"Matching number on "+p.postal.road:"Nearest match on this street"});
+            }
+        }
+        return [...found.values()].sort((a,b)=>a.gap-b.gap).slice(0,3).map(({gap,...p})=>p);
+    }
     const states=Object.fromEntries("al Alabama|ak Alaska|az Arizona|ar Arkansas|ca California|co Colorado|ct Connecticut|de Delaware|dc District of Columbia|fl Florida|ga Georgia|hi Hawaii|id Idaho|il Illinois|in Indiana|ia Iowa|ks Kansas|ky Kentucky|la Louisiana|me Maine|md Maryland|ma Massachusetts|mi Michigan|mn Minnesota|ms Mississippi|mo Missouri|mt Montana|ne Nebraska|nv Nevada|nh New Hampshire|nj New Jersey|nm New Mexico|ny New York|nc North Carolina|nd North Dakota|oh Ohio|ok Oklahoma|or Oregon|pa Pennsylvania|ri Rhode Island|sc South Carolina|sd South Dakota|tn Tennessee|tx Texas|ut Utah|vt Vermont|va Virginia|wa Washington|wv West Virginia|wi Wisconsin|wy Wyoming|pr Puerto Rico".split("|").map(v=>[v.slice(0,2),fold(v.slice(3))]));
     function postalRecord(fields){
         const [street,house,unit,city,state,zip,country]=fields;
@@ -239,7 +262,7 @@
             const q = data.region ? fold(query) : fold(query).replace(/\s+(firenze|florence)$/, "");
             if (!q) return [];
             const numbered=/\d/.test(q);
-            const postalQuery=numbered?canonical(query.replace(/#/g," unit ").replace(/\s+Firenze$|\s+Florence$/i,s=>data.region?s:"")):"";
+            const postalQuery=numbered?canonical(spaced(query).replace(/#/g," unit ").replace(/\s+Firenze$|\s+Florence$/i,s=>data.region?s:"")):"";
             const words = q.split(" ").filter(w => !["apt","unit","apartment"].includes(w));
             if (!words.length) return [];
             const aliases = new Map([["st","street"],["ave","avenue"],["rd","road"],["ln","lane"],["blvd","boulevard"],["dr","drive"],["pkwy","parkway"],["caffe","cafe"]]);
@@ -281,6 +304,9 @@
                     p.point[0]<=box[2] && p.point[1]<=box[3])) && Number.isFinite(approximate(p.key,p.category)));
                 return hits.sort((a,b)=>approximate(a.key,a.category)-approximate(b.key,b.category)||score(a)-score(b)).slice(0,24);
             }
+            if(!hits.length && numbered && !spoken)
+                hits=nearestOnStreet(points.filter(p=>p.kind==="Address" && (!box || (p.point[0]>=box[0] && p.point[1]>=box[1] &&
+                    p.point[0]<=box[2] && p.point[1]<=box[3]))),postalQuery);
             return hits.sort((a,b)=>score(a)-score(b)).slice(0,24);
         }
         // Project onto permitted edges, keeping the distance from each pin separate.
