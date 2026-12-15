@@ -116,3 +116,18 @@ Return to Maps, pause and resume the region. Check the saved region after relaun
 Force-stop, Android time limits, storage limits and network failures can interrupt a download.
 The service logs each saved batch under the `MapTransfer` tag. Check that the log continues with the screen off.
 Regions start the world base layer at zoom 6. Lower base tiles exceed 8 MB. The overview draws those zooms.
+
+## Wilderness field check on the emulator
+
+Use synthetic positions only. Never use a real person's location or track.
+
+1. Download two adjacent 3 km walking sections from **Maps → City or coordinates**. Lock the screen during each download.
+2. Enable airplane mode. Restart the app. Check that the map name says **+ 1 joined** and shows contours.
+3. Plan a hike from a trail in one section to a trail in the other. Check distance, time, climb and the profile.
+4. Start **Record**, then **Use route** and **Start**. Lock the screen.
+5. Replay fixes along the route with `adb emu geo fix`, one per second, with a 70 m detour.
+6. Check the `MapGuide` log: turn cues, "Off route", "Back on route" and "End of the route".
+7. Kill the app process. Check that the service restarts and the recording continues.
+8. Finish the track. Check its profile, **Export GPX** to Downloads and **Import GPX** of that file.
+
+The emulator check does not cover a real GPS receiver, battery saver, vendor background limits, Bluetooth audio or a phone restart.

@@ -376,7 +376,7 @@
             button("gpx-import","upload_file","Import GPX")+button("close","close","Close"),
             "<p>"+(trackRecorder.native?"Recording goes on with the screen locked. ":"Keep the map open while recording. ")+
             "Saved tracks never leave the device unless you export them.</p>"+(rows?'<div id="tracks">'+rows+"</div>":"")+
-            '<input id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>');
+            '<input id="gpx-file" type="file" hidden>');
         $("#gpx-file").onchange=e=>importGpx(e.target.files[0]);
         render();
     }
