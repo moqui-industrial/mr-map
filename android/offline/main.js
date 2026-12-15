@@ -1460,7 +1460,13 @@
             }
             lastStatus=result.status;
             if(tab==="explore" && $('[data-act="stop-guide"]'))explore();else render();
-        },()=>{if(id===guideId){stopGuide();explore();toast("Guidance stopped. Check GPS permission and signal.");}},
+        },error=>{
+            if(id!==guideId)return;
+            // Only a refused permission ends guidance. A slow fix (a tunnel, a canyon, a locked screen) waits for the next one.
+            if(error?.code===1){stopGuide();explore();return toast("Guidance stopped. Allow location access to go on.");}
+            cueText="Waiting for GPS…";
+            if(tab==="explore" && $('[data-act="stop-guide"]'))explore();else render();
+        },
         {enableHighAccuracy:true,maximumAge:0,timeout:20000});
     }
     function history(){
@@ -1602,7 +1608,7 @@
         case "credits":return (data.region ? Promise.resolve(data.region.credits) : fetch("/shell/start/credits.txt").then(r=>r.text()))
             .then(s=>panel("Map credits",regionName,"","<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>"+escape(s)+"</pre>"));
         case "walk":itinerary=api.route(from.point,picked.point);if(!itinerary)return toast("No connected walk found. Try a nearby entrance.");if(picked.kind!=="Last shared position")remember(picked);fit(itinerary.line);return explore();
-        case "steps":if(itinerary?.incomplete)return explore();return panel("Walking directions",metres(itinerary.metres)+" · Tap a step to hear it",button("explore","map","Map","primary"),
+        case "steps":if(itinerary?.incomplete)return explore();return panel(({drive:"Driving",bike:"Cycling"}[itinerary.mode]||"Walking")+" directions",metres(itinerary.metres)+" · Tap a step to hear it",button("explore","map","Map","primary"),
             itinerary.steps.map((s,i)=>'<button class="item" data-act="play-'+i+'">'+icon(turnIcons[s.cue]||"straight")+'<span>'+escape(s.label+(s.name?" · "+s.name:""))+
                 '<small>'+metres(s.metres)+'</small></span></button>').join(""));
         case "save":{
@@ -1842,8 +1848,12 @@
                 confirmSection(pending,()=>sectionMenu(node,path));
             }));
             if(!node.children && byId.has(node.id))list.append(sectionRow("Remove download",label,async()=>{
-                if(sectionJob || !confirm("Remove "+label+" from this device?"))return;
-                await streetStream.removeSection(node.id);sectionMenu(node,path);
+                if(sectionJob){toast("Wait for the current download to end or pause it first.");return;}
+                if(!confirm("Remove "+label+" from this device?"))return;
+                panel(node.name,"Removing "+label+"…","",'<p role="status">Removing the map from this device…</p>');
+                try{await streetStream.removeSection(node.id);toast("Removed "+label+".");}
+                catch(error){console.warn("Remove section failed",error);toast("Could not remove "+label+". Try again.");}
+                sectionMenu(node,path);
             }));
         }
         for(const child of node.children||[])list.append(sectionRow(child.name,child.children?child.children.length+" areas":state(child),

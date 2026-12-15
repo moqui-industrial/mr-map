@@ -186,7 +186,9 @@ window.streetStream=(()=>{
         }));
     }
     const sections=()=>offline("sections","readonly",s=>s.getAll());
-    const permanent=key=>offline("tiles","readonly",s=>s.get(key));
+    // A record Chromium cannot read back (a large value whose file is gone) counts as missing, so a download
+    // fetches it again and overwrites it, and the map streams it.
+    const permanent=key=>offline("tiles","readonly",s=>s.get(key)).catch(()=>undefined);
     async function stored(key){
         const local=await permanent(key);
         if(!local)return store("readonly",t=>t.get(key));
@@ -356,6 +358,14 @@ window.streetStream=(()=>{
             if(i===0 || i===p.keys.length-1)uses.set(k,(uses.get(k)||0)+2);
             else uses.set(k,(uses.get(k)||0)+1);
         }
+        // The two pieces of a segment cut at a tile edge share one key, but each tile computes its own cut point.
+        // Each junction key keeps one position, so the nodes of the route map agree (regionFiles.validate).
+        const placed=new Map();
+        for(const p of pieces)p.keys.forEach((k,i)=>{
+            if(uses.get(k)<2)return;
+            const c=placed.get(k);
+            if(c)p.coords[i]=c;else placed.set(k,p.coords[i]);
+        });
         const parse=v=>{if(typeof v!=="string")return v;try{return JSON.parse(v);}catch(_){return undefined;}};
         for(const p of area?pieces:[]){
             const coords=p.coords,props=p.props;
@@ -423,20 +433,25 @@ window.streetStream=(()=>{
         const d=s.dem||{done:0,total:0,bytes:0},percent=d.total?100*d.done/d.total:100;
         return {label:"Elevation · "+percent.toFixed(1)+"% · "+(d.bytes/1048576).toFixed(1)+" of "+((d.size||0)/1048576).toFixed(0)+" MB",percent};
     }
+    // Each tile is read alone, in batches. An unreadable record (a large value whose file is gone) is deleted,
+    // because nothing can show it, and the removal goes on: one bad record never keeps a section on the device.
     async function removeSection(id){
-        await offline("tiles","readwrite",table=>{
-            const request=table.openCursor();
-            request.onsuccess=()=>{
-                const cursor=request.result;
-                if(!cursor)return;
-                const item=cursor.value;
-                if(item.owners.includes(id)){
-                    item.owners=item.owners.filter(owner=>owner!==id);
-                    if(item.owners.length)cursor.update(item);else cursor.delete();
+        const keys=await offline("tiles","readonly",s=>s.getAllKeys());
+        for(let i=0;i<keys.length;i+=256){
+            const batch=keys.slice(i,i+256);
+            await offline("tiles","readwrite",table=>{
+                for(const key of batch){
+                    const read=table.get(key);
+                    read.onerror=event=>{event.preventDefault();event.stopPropagation();table.delete(key);};
+                    read.onsuccess=()=>{
+                        const item=read.result;
+                        if(!Array.isArray(item?.owners) || !item.owners.includes(id))return;
+                        item.owners=item.owners.filter(owner=>owner!==id);
+                        if(item.owners.length)table.put(item,key);else table.delete(key);
+                    };
                 }
-                cursor.continue();
-            };
-        });
+            });
+        }
         await offline("sections","readwrite",s=>s.delete(id));
     }
     function create(read,redraw){

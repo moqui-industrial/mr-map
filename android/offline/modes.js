@@ -83,10 +83,12 @@ window.modeRouter = (() => {
         return Math.atan2(Math.sin(d), Math.cos(d)) * 180 / Math.PI;
     }
     // The closest point of a usable edge: the edge, its segment index, the fraction and the gap in metres.
-    function snap(graph, mode, pin, limit) {
+    function snap(graph, mode, pin, limit, root = null) {
+        const parts = root === null ? null : components(graph, mode);
         let best = null;
         for (const e of graph.edges) {
             if (!e.rules[mode].mask) continue;
+            if (parts && parts.of(e) !== root) continue;
             for (let i = 1; i < e.shape.length; i++) {
                 const a = e.shape[i - 1], b = e.shape[i], dx = b[0] - a[0], dy = b[1] - a[1], q = dx * dx + dy * dy;
                 if (!q) continue;
@@ -97,6 +99,38 @@ window.modeRouter = (() => {
         }
         return best;
     }
+    // The connected parts of a mode's network (undirected), each with its length in metres. Street tiles hold many
+    // fragments that join nothing: a lone sidewalk, a parking aisle, a driveway.
+    function components(graph, mode) {
+        graph.parts ??= {};
+        if (graph.parts[mode]) return graph.parts[mode];
+        const parent = graph.points.map((_, i) => i);
+        const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+        const used = graph.edges.filter(e => e.rules[mode].mask);
+        for (const e of used) parent[find(e.a)] = find(e.b);
+        const size = new Map();
+        let main = null;
+        for (const e of used) {
+            const r = find(e.a), s = (size.get(r) || 0) + e.length;
+            size.set(r, s);
+            if (main === null || s > size.get(main)) main = r;
+        }
+        return graph.parts[mode] = {of: e => find(e.a), size: r => size.get(r) || 0, main};
+    }
+    // The start and end on one connected network. When the closest ways are on two parts that do not meet, both
+    // ends move to the larger part, then to the main network, so a pin beside a fragment still gets a route.
+    function ends(graph, mode, from, to, limit) {
+        const start = snap(graph, mode, from, limit), end = snap(graph, mode, to, limit);
+        if (!start || !end) return [start, end];
+        const parts = components(graph, mode), a = parts.of(start.e), b = parts.of(end.e);
+        if (a === b) return [start, end];
+        for (const root of new Set([parts.size(a) >= parts.size(b) ? a : b, parts.main])) {
+            const s = parts.of(start.e) === root ? start : snap(graph, mode, from, limit, root);
+            const e = parts.of(end.e) === root ? end : snap(graph, mode, to, limit, root);
+            if (s && e) return [s, e];
+        }
+        return [start, end];
+    }
     // Split the shape of an edge at a snapped point: the part before and the part after it.
     function split(s) {
         const before = [...s.e.shape.slice(0, s.i), s.point], after = [s.point, ...s.e.shape.slice(s.i)];
@@ -105,8 +139,33 @@ window.modeRouter = (() => {
     }
     // Edge-based Dijkstra on travel time. A state is a directed edge, so turn restrictions and turn costs apply.
     function route(graph, mode, from, to, {limit = mode === "drive" ? 250 : 175} = {}) {
-        const start = snap(graph, mode, from, limit), end = snap(graph, mode, to, limit);
+        const [start, end] = ends(graph, mode, from, to, limit);
         if (!start || !end) return null;
+        const first = search(graph, mode, start, end);
+        if (first) return first;
+        // A one-way way or a fragment can make the closest way unreachable. Try the next closest ways at each end.
+        const root = components(graph, mode).of(end.e);
+        const starts = [start, ...nearby(graph, mode, from, limit, start.e, root)];
+        const finishes = [end, ...nearby(graph, mode, to, limit, end.e, root)];
+        for (const s of starts) for (const e of finishes) {
+            if (s === start && e === end) continue;
+            const found = search(graph, mode, s, e);
+            if (found) return found;
+        }
+        return null;
+    }
+    // The closest points of up to two other usable edges of one network part, closest first.
+    function nearby(graph, mode, pin, limit, skip, root) {
+        const parts = components(graph, mode), found = [];
+        for (const e of graph.edges) {
+            if (e === skip || !e.rules[mode].mask || parts.of(e) !== root) continue;
+            const s = snap({edges: [e]}, mode, pin, limit);
+            if (s) found.push(s);
+        }
+        return found.sort((x, y) => x.gap - y.gap).slice(0, 2);
+    }
+    // Edge-based Dijkstra from one snapped point to another.
+    function search(graph, mode, start, end) {
         const out = new Map();
         const directed = [];
         function add(edge, forward) {

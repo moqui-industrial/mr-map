@@ -50,6 +50,8 @@ window.areaDownload=(()=>{
             if(r.access_type!=="denied" || (when.mode?.length && !when.mode.includes("foot")))continue;
             // Like access=destination: a walker may use it to reach a place on it.
             if(when.using?.some(u=>["at_destination","as_customer"].includes(u)))continue;
+            // A one-way street binds vehicles. A walker goes both ways unless the rule names foot (oneway:foot).
+            if(when.heading && !when.mode?.includes("foot"))continue;
             mask &= when.heading==="forward"?2:when.heading==="backward"?1:0;
         }
         return mask;

@@ -560,7 +560,10 @@
         if (ew && (b.startsWith("-") || b.startsWith("+"))) return null;
         if (ns === "S") lat = -lat;
         if (ew === "W") lon = -lon;
-        return {lat, lon, valid: Math.abs(lat) <= 90 && Math.abs(lon) <= 180};
+        const valid = Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+        // Whole numbers out of range, such as the grid address "454n 400w", are an address search.
+        if (!valid && !a.includes(".") && !b.includes(".")) return null;
+        return {lat, lon, valid};
     }
     window.localMap = {coordinates,retailMatches,projection,distance,index,fold,category,states,placeMatcher,springMatcher};
 })();
