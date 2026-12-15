@@ -35,3 +35,6 @@ cp ShellExtension.kt MapTransfer.kt MapGuide.kt "$cache/java/"
 cp rules.pro "$cache/"
 mkdir -p "$cache/assets/transfer"
 cp ../offline/{tiles,regions,stream,reader,engine,download,dem}.js transfer.js "$cache/assets/transfer/"
+# Offline cues for the guidance service when the phone has no system speech.
+mkdir -p "$cache/assets/cues"
+cp ../offline/voice.json "$cache/assets/cues/"

@@ -121,6 +121,7 @@ window.trackRecorder = (() => {
         onUpdate(f) { listeners.add(f); return () => listeners.delete(f); },
         guide(route) { port?.postMessage(JSON.stringify({type: "guide", route})); },
         stopGuide() { port?.postMessage(JSON.stringify({type: "stop-guide"})); },
+        mute(value) { port?.postMessage(JSON.stringify({type: "mute", value: !!value})); },
         visible(value) {
             port?.postMessage(JSON.stringify({type: "visible", value}));
             if (!native) { if (value) follow(); }

@@ -1266,7 +1266,8 @@
     let watch=null,guideId=0,tracking=false,cueText="",muted=false;
     // The same route for the background guidance service, in degrees.
     function guideService(route){
-        trackRecorder.guide({line:route.line.map(p=>degrees(p)),metres:route.metres,
+        trackRecorder.mute?.(muted);
+        trackRecorder.guide({line:route.line.map(p=>degrees(p)),metres:route.metres,mode:route.mode||"walk",
             steps:route.steps.map(s=>({offset:s.offset,label:s.label,name:String(s.name||""),cue:s.cue}))});
     }
     function stopGuide(){
@@ -1375,7 +1376,7 @@
         case "stop-guide":stopGuide();return explore();
         case "guide":return startGuide();
         case "preview-route":if(itinerary && !tracking)journey.preview(field,data,itinerary,picked.name);return;
-        case "mute":muted=!muted;if(muted)walkGuide.silence();return explore();
+        case "mute":muted=!muted;if(muted)walkGuide.silence();trackRecorder.mute?.(muted);return explore();
         case "history":return list("Destination history",history());
         case "erase":if(confirm("Clear destination history for this map on this device?"))localStorage.removeItem(personalKey+".destinations");return action("saved");
         case "get-walk":return routeRequest?.();

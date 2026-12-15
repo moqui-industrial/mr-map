@@ -107,7 +107,7 @@ test("Guide a left turn once and distinguish loss of GPS from a missed turn",()=
 test("Decode the offline voice bank and check every cue",async()=>{
     const clips=await (await loadAsset("/files/component/mr-map/android/offline/voice.json")).json();
     const ctx=new OfflineAudioContext(1,22050,22050);
-    for(const key of ["start","ahead","left","right","slightLeft","slightRight","back","straight","end","pause","lost","reroute"]){
+    for(const key of ["start","ahead","left","right","slightLeft","slightRight","back","straight","end","pause","lost","reroute","onRoute","ahead100","ahead200","ahead300","ahead500","ahead1000"]){
         const audio=await ctx.decodeAudioData(Uint8Array.from(atob(clips[key]),c=>c.charCodeAt(0)).buffer);
         assert.ok(audio.duration>0.25 && audio.getChannelData(0).some(n=>Math.abs(n)>0.05),key);
     }

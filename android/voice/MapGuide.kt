@@ -10,8 +10,13 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.ToneGenerator
+import android.speech.tts.UtteranceProgressListener
 import android.os.*
 import android.speech.tts.TextToSpeech
 import android.webkit.WebView
@@ -28,7 +33,7 @@ private const val GUIDE_CHANNEL = "walking-guidance"
 private const val GUIDE_NOTICE = 8244
 
 /** A route to follow, in degrees, with its spoken steps. */
-internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps: List<JSONObject>, val metres: Double) {
+internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps: List<JSONObject>, val metres: Double, val mode: String = "walk") {
     // Local metres around the first point; good to well under 1 % over a day's walk.
     private val lat0 = lat[0]
     private val kx = 111320.0 * cos(lat0 * PI / 180)
@@ -60,7 +65,8 @@ internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps:
                 if (abs(la[i]) > 90 || abs(lo[i]) > 180) return null
             }
             val steps = o.optJSONArray("steps") ?: JSONArray()
-            return GuideRoute(la, lo, (0 until min(steps.length(), 5000)).map { steps.getJSONObject(it) }, o.optDouble("metres", 0.0))
+            val mode = o.optString("mode").takeIf { it == "drive" || it == "bike" } ?: "walk"
+            return GuideRoute(la, lo, (0 until min(steps.length(), 5000)).map { steps.getJSONObject(it) }, o.optDouble("metres", 0.0), mode)
         }
     }
 }
@@ -146,6 +152,7 @@ internal object TrackStore {
 internal object GuideControl {
     var listener: JavaScriptReplyProxy? = null
     @Volatile var visible = true
+    @Volatile var muted = false
     var pending: GuideRoute? = null
     fun send(value: JSONObject) { runCatching { listener?.postMessage(value.toString()) } }
     private fun launch(activity: MainActivity, action: String) {
@@ -210,6 +217,7 @@ internal object GuideControl {
                     else { pending = route; if (service != null) service.guide(route) else launch(activity, "guide") }
                 }
                 "stop-guide" -> { pending = null; service?.stopGuide() }
+                "mute" -> { muted = m.optBoolean("value"); service?.voice?.muted = muted }
                 "record" -> if (service != null) service.record(true) else launch(activity, "record")
                 "pause" -> service?.record(false) ?: TrackStore.pause(activity)
                 "restart-read" -> { TrackStore.restart(activity, null); send(TrackStore.status(activity)) }
@@ -231,12 +239,108 @@ internal object GuideControl {
     }
 }
 
-class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
+/** When to speak a turn, by travel mode and speed: the advance warnings in metres and the "now" distance. */
+internal object CueDistances {
+    fun advance(mode: String, speed: Double): List<Int> = when (mode) {
+        "drive" -> if (speed > 22) listOf(1000, 300) else if (speed > 14) listOf(500, 200) else listOf(300, 100)
+        "bike" -> listOf(200, 50)
+        else -> listOf(50)
+    }
+    fun now(mode: String, speed: Double) = when (mode) { "drive" -> max(25.0, speed * 2.5); "bike" -> 15.0; else -> 10.0 }
+    fun words(metres: Int) = if (metres >= 1000) "In ${metres / 1000} kilometer${if (metres >= 2000) "s" else ""}" else "In $metres meters"
+    /** The bundled clip for a distance; 50 m is the original "ahead" cue. */
+    fun clip(metres: Int) = if (metres == 50) "ahead" else "ahead$metres"
+}
+
+/**
+ * Spoken guidance from the service, with the screen locked. The phone's system voice speaks full sentences with
+ * street names when it is present. Without it, the bundled offline clips (assets/cues/voice.json) speak the cue.
+ * Audio uses the navigation guidance stream and asks for transient, ducking audio focus, so it plays over
+ * Bluetooth and lowers music while it speaks.
+ */
+internal class GuideVoice(private val context: Context) : TextToSpeech.OnInitListener {
+    @Volatile var muted = false
+    @Volatile private var system = false
+    private val tts = TextToSpeech(context, this)
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attributes).build()
+    private val main = Handler(Looper.getMainLooper())
+    private var track: AudioTrack? = null
+    private val clips: JSONObject? by lazy {
+        runCatching { JSONObject(context.assets.open("cues/voice.json").bufferedReader().use { it.readText() }) }
+            .onFailure { android.util.Log.w("MapGuide", "Offline clips unavailable: " + it.javaClass.simpleName) }.getOrNull()
+    }
+    override fun onInit(status: Int) {
+        system = status == TextToSpeech.SUCCESS && (tts.setLanguage(Locale.getDefault()) >= 0 || tts.setLanguage(Locale.US) >= 0)
+        if (system) {
+            tts.setAudioAttributes(attributes)
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { audio.abandonAudioFocusRequest(focus) }
+                @Deprecated("Deprecated in Java") override fun onError(id: String?) { audio.abandonAudioFocusRequest(focus) }
+            })
+        }
+        android.util.Log.i("MapGuide", if (system) "Voice: system speech" else "Voice: offline clips")
+    }
+    /** Speak `text`, or play the clips `keys` in order without system speech. Answers what spoke. */
+    fun say(text: String, keys: List<String>): String {
+        if (muted) return "muted"
+        if (system) {
+            audio.requestAudioFocus(focus)
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "guide")
+            return "system"
+        }
+        val pcm = keys.map { clip(it) ?: return tone() }
+        if (pcm.isEmpty()) return tone()
+        return if (play(pcm)) "clips" else tone()
+    }
+    private fun tone(): String {
+        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90).startTone(ToneGenerator.TONE_PROP_BEEP2, 400) }
+        return "tone"
+    }
+    // A 16-bit mono PCM WAV clip: its sample rate and samples.
+    private fun clip(key: String): Pair<Int, ByteArray>? = runCatching {
+        val wav = android.util.Base64.decode(clips?.optString(key).orEmpty(), android.util.Base64.DEFAULT)
+        val b = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        require(wav.size > 44 && String(wav, 0, 4) == "RIFF" && String(wav, 8, 4) == "WAVE")
+        var at = 12; var rate = 0; var data: ByteArray? = null
+        while (at + 8 <= wav.size) {
+            val id = String(wav, at, 4); val size = b.getInt(at + 4)
+            if (id == "fmt ") { require(b.getShort(at + 8).toInt() == 1 && b.getShort(at + 10).toInt() == 1 && b.getShort(at + 22).toInt() == 16); rate = b.getInt(at + 12) }
+            if (id == "data") data = wav.copyOfRange(at + 8, min(wav.size, at + 8 + size))
+            at += 8 + size + (size and 1)
+        }
+        require(rate in 8000..48000 && data != null)
+        rate to data!!
+    }.getOrNull()
+    private fun play(parts: List<Pair<Int, ByteArray>>): Boolean = runCatching {
+        val rate = parts[0].first
+        val out = java.io.ByteArrayOutputStream()
+        for ((r, d) in parts) if (r == rate) out.write(d)
+        val bytes = out.toByteArray()
+        track?.release()
+        val t = AudioTrack.Builder().setAudioAttributes(attributes)
+            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(bytes.size).build()
+        t.write(bytes, 0, bytes.size)
+        audio.requestAudioFocus(focus)
+        t.play()
+        track = t
+        main.postDelayed({ audio.abandonAudioFocusRequest(focus) }, bytes.size * 1000L / (rate * 2) + 300)
+        true
+    }.getOrDefault(false)
+    fun shutdown() { tts.shutdown(); track?.release(); track = null; audio.abandonAudioFocusRequest(focus) }
+}
+
+class MapGuide : Service(), LocationListener {
     companion object { @Volatile var instance: MapGuide? = null }
     @Volatile internal var route: GuideRoute? = null
     @Volatile var recording = false
-    private var speech: TextToSpeech? = null
-    private var speechReady = false
+    internal var voice: GuideVoice? = null
+    private var warnedAt = Int.MAX_VALUE
     private var lock: PowerManager.WakeLock? = null
     private var along = 0.0
     private var misses = 0
@@ -274,7 +378,7 @@ class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
             if (intent?.action == "boot") MapBoot.paused(this)
             stopSelf(); return START_NOT_STICKY
         }
-        if (speech == null) speech = TextToSpeech(this, this)
+        if (voice == null) voice = GuideVoice(this).also { it.muted = GuideControl.muted }
         if (lock == null) lock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Map:Guide").apply { acquire(12 * 60 * 60 * 1000L) }
         try {
@@ -297,7 +401,7 @@ class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
     }
 
     internal fun guide(next: GuideRoute) {
-        route = next; along = 0.0; misses = 0; off = false; cursor = 1; warned = -1
+        route = next; along = 0.0; misses = 0; off = false; cursor = 1; warned = -1; warnedAt = Int.MAX_VALUE
         android.util.Log.i("MapGuide", "Guidance started, ${next.lat.size} points")
         notifications.notify(GUIDE_NOTICE, notice("Guidance on"))
     }
@@ -324,16 +428,12 @@ class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
         stopSelf()
     }
 
-    override fun onInit(status: Int) {
-        speechReady = status == TextToSpeech.SUCCESS && speech?.setLanguage(Locale.US)?.let { it >= 0 } == true
-    }
-    private fun alert(text: String, pattern: LongArray) {
+    private fun alert(text: String, keys: List<String>, pattern: LongArray) {
         val vibrator = if (Build.VERSION.SDK_INT >= 31) (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
             else @Suppress("DEPRECATION") (getSystemService(VIBRATOR_SERVICE) as Vibrator)
         runCatching { vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1)) }
-        if (speechReady) speech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "guide")
-        else runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90).startTone(ToneGenerator.TONE_PROP_BEEP2, 400) }
-        android.util.Log.i("MapGuide", "Cue: $text")
+        val by = voice?.say(text, keys) ?: "none"
+        android.util.Log.i("MapGuide", "Cue ($by): $text")
     }
 
     override fun onLocationChanged(fix: Location) {
@@ -357,25 +457,35 @@ class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
                 misses++
                 if (misses >= 3 && (!off || System.currentTimeMillis() - lastWarning > 60_000)) {
                     off = true; lastWarning = System.currentTimeMillis()
-                    if (speak) alert("Off route. Check the map.", longArrayOf(0, 500, 250, 500, 250, 500))
+                    if (speak) alert("Off route. Check the map.", listOf("lost"), longArrayOf(0, 500, 250, 500, 250, 500))
                 }
             } else {
                 misses = 0
-                if (off) { off = false; if (speak) alert("Back on route.", longArrayOf(0, 150)) }
+                if (off) { off = false; if (speak) alert("Back on route.", listOf("onRoute"), longArrayOf(0, 150)) }
                 along = max(along, at)
                 if (r.metres - along < 10 && hypot(r.local(fix.latitude, fix.longitude)[0] - r.x.last(),
                         r.local(fix.latitude, fix.longitude)[1] - r.y.last()) < 18) {
-                    if (speak) alert("End of the route.", longArrayOf(0, 300, 150, 300))
+                    if (speak) alert("End of the route.", listOf("end"), longArrayOf(0, 300, 150, 300))
                     route = null; update.put("ended", true)
                 } else {
                     while (cursor < r.steps.size && r.steps[cursor].optDouble("offset") < along - 15) cursor++
                     val step = r.steps.getOrNull(cursor)
                     if (step != null) {
+                        // Advance warnings at distances for the travel mode and speed, then the turn itself.
                         val remaining = step.optDouble("offset") - along
+                        val speed = if (fix.hasSpeed()) fix.speed.toDouble() else 1.4
                         val action = step.optString("label").take(60) + street(step.optString("name"))
-                        if (remaining <= 10) { cursor++; if (speak) alert("$action.", longArrayOf(0, 200, 100, 200)) }
-                        else if (remaining in 40.0..55.0 && warned != cursor) {
-                            warned = cursor; if (speak) alert("In ${remaining.roundToInt()} meters, ${action.lowercase()}.", longArrayOf(0, 120))
+                        val turn = step.optString("cue").takeIf { it.matches(Regex("[A-Za-z]{2,20}")) } ?: "straight"
+                        if (warned != cursor) { warned = cursor; warnedAt = Int.MAX_VALUE }
+                        if (remaining <= CueDistances.now(r.mode, speed)) {
+                            cursor++; if (speak) alert("$action now.", listOf(turn), longArrayOf(0, 200, 100, 200))
+                        } else {
+                            val due = CueDistances.advance(r.mode, speed).filter { it < warnedAt && remaining <= it * 1.1 && remaining >= it * .6 }.maxOrNull()
+                            if (due != null) {
+                                warnedAt = due
+                                if (speak) alert("${CueDistances.words(due)}, ${action.replaceFirstChar { it.lowercase() }}.",
+                                    listOf(CueDistances.clip(due), turn), longArrayOf(0, 120))
+                            }
                         }
                     }
                 }
@@ -392,13 +502,13 @@ class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
     }
     @Deprecated("Deprecated in Java") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     override fun onProviderDisabled(provider: String) {
-        if (route != null && !GuideControl.visible) alert("GPS is off. Guidance paused.", longArrayOf(0, 600))
+        if (route != null && !GuideControl.visible) alert("GPS is off. Guidance paused.", listOf("pause"), longArrayOf(0, 600))
     }
     override fun onProviderEnabled(provider: String) {}
     override fun onDestroy() {
         if (instance === this) instance = null
         runCatching { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(this) }
-        speech?.shutdown()
+        voice?.shutdown(); voice = null
         lock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
     }

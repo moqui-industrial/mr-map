@@ -43,7 +43,10 @@ It discards route recordings when guidance stops or the route changes.
 Android delivers one complete WAV per request. The first request can take several seconds.
 Live turns use a packaged English cue if synthesis is late, unavailable or fails.
 Packaged cues omit street names. A step preview can wait for synthesis.
-Foreground guidance cannot guarantee announcements with the screen locked.
+With the screen locked, the guidance service speaks. It uses the phone's system voice with street names when the phone has one.
+Without a system voice it plays the bundled clips: the turn, off route, back on route and the end of the route.
+Advance warnings depend on the travel mode and speed: 50 m when walking, 200 and 50 m by bike, and up to 1 km and 300 m by car.
+**Mute** in navigation silences the page and the service.
 
 ## Device checks
 
