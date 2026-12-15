@@ -433,22 +433,33 @@ window.streetStream=(()=>{
         const d=s.dem||{done:0,total:0,bytes:0},percent=d.total?100*d.done/d.total:100;
         return {label:"Elevation · "+percent.toFixed(1)+"% · "+(d.bytes/1048576).toFixed(1)+" of "+((d.size||0)/1048576).toFixed(0)+" MB",percent};
     }
-    // Each tile is read alone, in batches. An unreadable record (a large value whose file is gone) is deleted,
-    // because nothing can show it, and the removal goes on: one bad record never keeps a section on the device.
+    // Tiles are read in batches and written without reads. A record Chromium cannot read back (a large value whose
+    // file is gone) aborts its whole read with UnknownError, so that batch is read again one tile at a time and the
+    // unreadable records are deleted: nothing can show them, and one bad record never keeps a section on the device.
+    const unreadable=Symbol("unreadable");
+    async function readTiles(keys){
+        try{
+            return await offline("tiles","readonly",s=>{
+                const out=new Map();
+                for(const key of keys){const read=s.get(key);read.onsuccess=()=>out.set(key,read.result);}
+                return {result:out};
+            });
+        }catch(_){
+            const out=new Map();
+            for(const key of keys)out.set(key,await offline("tiles","readonly",s=>s.get(key)).catch(()=>unreadable));
+            return out;
+        }
+    }
     async function removeSection(id){
         const keys=await offline("tiles","readonly",s=>s.getAllKeys());
         for(let i=0;i<keys.length;i+=256){
-            const batch=keys.slice(i,i+256);
+            const found=await readTiles(keys.slice(i,i+256));
             await offline("tiles","readwrite",table=>{
-                for(const key of batch){
-                    const read=table.get(key);
-                    read.onerror=event=>{event.preventDefault();event.stopPropagation();table.delete(key);};
-                    read.onsuccess=()=>{
-                        const item=read.result;
-                        if(!Array.isArray(item?.owners) || !item.owners.includes(id))return;
-                        item.owners=item.owners.filter(owner=>owner!==id);
-                        if(item.owners.length)table.put(item,key);else table.delete(key);
-                    };
+                for(const [key,item] of found){
+                    if(item===unreadable){table.delete(key);continue;}
+                    if(!Array.isArray(item?.owners) || !item.owners.includes(id))continue;
+                    item.owners=item.owners.filter(owner=>owner!==id);
+                    if(item.owners.length)table.put(item,key);else table.delete(key);
                 }
             });
         }

@@ -56,6 +56,9 @@ test("Grid and short address forms, with the nearest house number as a labelled 
     const near=api.search("452 N 1300 W",[0,0])[0];
     assert.equal(near.name,"North 1300 West 460");
     assert.equal(near.note,"Nearest match on this street");
+    // Out-of-range whole numbers with directions are an address, never coordinates "out of range".
+    for(const q of ["440n 1300w","454n 400w","452 N 1300 W"])assert.equal(localMap.coordinates(q),null,q);
+    assert.ok(localMap.coordinates("40 N 111 W").valid && localMap.coordinates("37.74 N 119.57 W").valid);
     // A wrong city never gives a nearest match.
     assert.equal(api.search("452 N 1300 W Elsewhere",[0,0]).length,0);
 });
@@ -110,6 +113,15 @@ test("Keep disconnected paths separate and never invent an entrance",()=>{
     assert.equal(trip.endGap,25);
     assert.deepEqual(trip.line.at(-1),[425,100]);
     assert.equal(api.route([425,125],[100,100]).startGap,25);
+    // A pin beside a lone parking aisle that joins nothing moves to the street, up to 65 m, and keeps the gap.
+    const lot=localMap.index({places:[],edges:[
+        [0,1,3,"Main",[[100,100],[500,100]]],
+        [2,3,3,"service",[[400,145],[450,145]],["service","",""]]
+    ]});
+    const parked=lot.route([100,100],[425,150]);
+    assert.ok(parked,"no route beside the aisle");
+    assert.equal(parked.endGap,50);
+    assert.deepEqual(parked.line.at(-1),[425,100]);
 });
 test("A missing final connection cannot start walking guidance",()=>{
     const graph=localMap.index({places:[],edges:[[0,1,3,"Street",[[10,10],[150,10]]]]});

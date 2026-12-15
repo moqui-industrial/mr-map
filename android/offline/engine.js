@@ -321,6 +321,8 @@
             return i;
         }
         for(const [a,b] of data.edges)parent[component(a)]=component(b);
+        const groupSize=new Map();
+        for(const [a] of data.edges){const g=component(a);groupSize.set(g,(groupSize.get(g)||0)+1);}
         function closest(pin,required,limit=65) {
             let best=null;
             for(const edge of data.edges){
@@ -349,7 +351,17 @@
                 const b=dest.gap>1?closest(to,startGroup):null;
                 if(a && a.gap<=35 && (!b || b.gap>35 || a.gap+dest.gap<origin.gap+b.gap))origin=a;
                 else if(b && b.gap<=35)dest=b;
-                else return null;
+                else{
+                    // An end beside a lone service way that joins nothing (a parking aisle, a driveway) moves to the
+                    // larger network, within the usual 65 m. The gap stays in the result and shows as a straight line.
+                    // An end on or beside a detached path stays: a trail never gets an invented entrance.
+                    const big=(groupSize.get(startGroup)||0)>=(groupSize.get(endGroup)||0)?startGroup:endGroup;
+                    const service=end=>end.gap>1 && end.edge[5]?.[0]==="service";
+                    const a2=startGroup===big?origin:service(origin)?closest(from,big):null;
+                    const b2=endGroup===big?dest:service(dest)?closest(to,big):null;
+                    if(!a2 || !b2)return null;
+                    origin=a2;dest=b2;
+                }
             }
             const graph=links.slice();
             let count=nodes.length;

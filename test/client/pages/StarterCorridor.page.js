@@ -22,6 +22,16 @@ function syntheticTiles(){
             loadGeometry:()=>[points.map(([la,lo])=>local(la,lo))]});
         line("main","Synthetic Avenue","residential",[[LAT,20.49],[LAT,20.54]]);
         for(let k=0;k<5;k++){const lo=20.495+k*.01;line("side"+k,"Side Street "+k,"residential",[[LAT-.01,lo],[LAT,lo],[LAT+.01,lo]]);}
+        // A slanted street that joins nothing, clipped to each tile's 64-unit buffer as tile generators do. Each tile
+        // then holds its own end points, so the two tiles compute different points where it crosses their edge.
+        const exact=(lat,lon)=>({x:(tileX(lon)-x)*e,y:(tileY(lat)-y)*e}),[p0,p1]=[exact(LAT+.004,20.49),exact(LAT+.012,20.54)];
+        let t0=0,t1=1;const dx=p1.x-p0.x,dy=p1.y-p0.y;
+        for(const [pp,qq] of [[-dx,p0.x+64],[dx,e+64-p0.x],[-dy,p0.y+64],[dy,e+64-p0.y]]){
+            if(!pp){if(qq<0)t0=2;continue;}
+            const r=qq/pp;if(pp<0)t0=Math.max(t0,r);else t1=Math.min(t1,r);
+        }
+        if(t0<t1)features.push({type:2,extent:e,properties:{id:"slant","@name":"Slant Road",class:"residential",subtype:"road"},
+            loadGeometry:()=>[[t0,t1].map(t=>({x:Math.round(p0.x+t*dx),y:Math.round(p0.y+t*dy)}))]});
         return {segment:{length:features.length,feature:i=>features[i]}};
     };
     return {reads,PM,decode};
@@ -39,6 +49,8 @@ test("Build a routing map from the street tiles along a trip, joined across tile
         assert.equal(built.missing,0);
         const pack=built.area.pack;
         pack.places.push(["Start","Route point",10,10]);
+        // Both pieces of a street cut at a tile edge end at one node position, so the map passes validation.
+        regionFiles.validate(pack);
         const {project}=localMap.projection(pack.region),api=localMap.index(pack);
         const route=api.route(project(...start),project(...end));
         assert.ok(route && !route.incomplete,"no route across tile edges");
@@ -124,4 +136,12 @@ test("Car rules: no footways, one-way streets, turn restrictions and speed limit
     assert.equal(modeRouter.route(banned,"drive",at(A),at(D))?.steps.some(s=>s.name==="North Street" && s.offset<120),false);
     // A bike may use the footway, slowly; no motorway for bikes.
     assert.ok(modeRouter.access({class:"motorway"},"bike").mask===0 && modeRouter.access({class:"footway"},"bike").mask===3);
+    // A one-way street binds vehicles, not walkers, unless the rule names foot.
+    assert.equal(areaDownload.directions({class:"residential",access_restrictions:[{access_type:"denied",when:{heading:"backward"}}]}),3);
+    assert.equal(areaDownload.directions({class:"residential",access_restrictions:[{access_type:"denied",when:{heading:"backward",mode:["foot"]}}]}),1);
+    // A pin beside a lone parking aisle that joins nothing still gets a route on the street network, by car and bike.
+    const F=P(-.0002,2*d+.0002),G=P(-.0002,2*d+.0006);
+    const aisle=modeRouter.build([...pieces.slice(0,2),...pieces.slice(3),piece("aisle",{class:"service"},F,G)],project);
+    const pin=at(P(-.0003,2*d+.0003));
+    for(const m of ["drive","bike","walk"])assert.ok(modeRouter.route(aisle,m,at(A),pin),m+": no route beside the aisle");
 });
