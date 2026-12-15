@@ -60,6 +60,19 @@ test("The region download names its elevation size before it starts",async()=>{
         assert.ok(row("Download").disabled);
         await waitFor(()=>/Elevation .*: [0-9.]+ MB/.test(get("#dem-size")?.textContent||""));
         assert.ok(!row("Download").disabled);
-        row("Cancel").click();
-    }finally{window.moquiDesktop=old;}
+        // The background service never answers: "Preparing" ends with a message and Retry.
+        window.mapPrepareLimit=150;
+        const sent=mapTransfer.commands.length;
+        row("Download").click();
+        assert.equal(get("h2").textContent,"Downloading offline");
+        assert.ok(get(".content").textContent.includes("goes on in the background"));
+        assert.ok(!get(".content").textContent.includes("Keep the map open"));
+        await waitFor(()=>get("h2").textContent==="Download did not start");
+        get('[data-act="retry-section"]').click();
+        assert.equal(mapTransfer.commands.filter(c=>c.startsWith("{")).length-mapTransfer.commands.slice(0,sent).filter(c=>c.startsWith("{")).length,2);
+        // Now it answers: the status moves on.
+        mapTransfer.report("running","Andorra · Map · 1.0% · 0.1 MB");
+        assert.equal(get(".content small").textContent,"Andorra · Map · 1.0% · 0.1 MB");
+        mapTransfer.report("done","Region available offline");
+    }finally{window.moquiDesktop=old;delete window.mapPrepareLimit;}
 });

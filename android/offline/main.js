@@ -525,7 +525,7 @@
         return (k.startsWith("seasonal")?"Seasonal: it can be dry. ":"")+source+
             (/drinking/.test(k)?"":" Treat or filter the water before you drink it.");
     }
-    let routeRequest;
+    let routeRequest,retryWalk;
     async function routeFrom(p){
         const request=++locationRequest;
         const goal=destination;
@@ -556,29 +556,40 @@
         const extent=Math.max(Math.abs(start[0]-end[0])*111110,Math.abs(start[1]-end[1])*111320*Math.cos(lat*Math.PI/180));
         const km=[3,6,12,24].find(k=>k*1000>=extent+1000);
         const cancel=button("cancel-start","close","Cancel");
-        if(!km || !streaming || !window.moquiDesktop?.packages?.overture){
-            return panel("Walking route unavailable",!km?"This walk exceeds the 24 km map limit.":
-                "No saved walking map covers both points. Check streaming in Maps.",button("data","map","Maps")+cancel);
-        }
+        if(!km)return panel("Walking route unavailable","This walk exceeds the 24 km map limit.",button("data","map","Maps")+cancel);
+        // Route on the device first. Read only the street tiles along the trip, with progress and a time limit.
         routeRequest=async()=>{
             const controller=new AbortController();
             routeRequest=()=>controller.abort();
-            panel("Getting walking directions","Reading streets…",button("abort-walk","close","Cancel"));
+            panel("Getting walking directions","Reading streets on this device…",button("abort-walk","close","Cancel"));
+            let wait;
             try{
-                const pack=await areaDownload.download({name:"Walking map · "+km+" km",lat,lon,km,streetsOnly:true,
-                    signal:controller.signal,progress:(label,count)=>{
-                        if(!valid())controller.abort();
-                        else $(".content small").textContent=label+" · "+(count/1048576).toFixed(1)+" MB";
-                    }});
+                const limit=new Promise((_,reject)=>{wait=setTimeout(()=>{controller.abort();reject(Error("Directions took too long. Check the connection and retry."));},window.mapRouteLimit||45000);});
+                const read=window.moquiDesktop?.packages?.overture;
+                const built=await Promise.race([limit,streetStream.corridor(start,end,{km,read,online:streaming && !!read,signal:controller.signal,
+                    progress:(done,total,fetched)=>{
+                        if(!valid())return controller.abort();
+                        $(".content small").textContent="Reading streets · "+done+" of "+total+" tiles"+(fetched?" · "+fetched+" from the network":"");
+                    }})]);
                 if(!valid())return;
-                const id=await regionFiles.install(new File([JSON.stringify(pack)],"walk.json"));
+                const area=built.area;
+                for(const [label,q] of [[p.name||"Start",start],[goal.name||"Destination",end]]){
+                    const local=localMap.projection(area.pack.region).project(...q);
+                    area.pack.places.push([label.slice(0,80),"Route point",...local.map(v=>Math.round(v*10)/10)]);
+                }
+                if(!area.pack.edges.length)throw Error(built.missing?"The streets here are not on this device. Turn on Stream map in Maps → Map settings, or download this area.":
+                    "No mapped streets here.");
+                const pack=area.finish();
+                const id=await regionFiles.install(new File([JSON.stringify(pack)],"route.json"));
                 if(valid())await use(id);
             }catch(error){
-                if(valid())panel("Could not load this walk",String(error.message).slice(0,160),button("route-gps","refresh","Retry")+cancel);
-            }
+                if(valid()){
+                    retryWalk=()=>routeFrom(p);
+                    panel("Could not get directions",String(error.message).slice(0,200),button("retry-walk","refresh","Retry","primary")+cancel);
+                }
+            }finally{clearTimeout(wait);}
         };
-        panel("Walking directions",p.name+" → "+goal.name,button("get-walk","directions_walk","Get walking route","primary")+cancel,
-            "<p>Save streets for this trip offline. Requests to Overture on AWS reveal the area and can exceed 100 MB.</p>");
+        return routeRequest();
     }
     function showWalk(p){
         const direct=api.route(p.point,destination.point);
@@ -714,7 +725,7 @@
             title==="Destination history"?button("erase","delete","Clear history"):"";
         panel(title,title==="Destination history"?"On this device · "+regionName:items.length?"Choose a point to see it on the map":"No matches in "+regionName,controls,items.map((p,i)=>
             '<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+'<span>'+escape(p.name)+
-            '<small>'+escape(p.kind)+" · "+coord(p.point)+(p.usedAt?" · "+new Date(p.usedAt).toLocaleString():"")+'</small></span></button>').join(""));
+            '<small>'+escape((p.note?p.note+" · ":"")+p.kind)+" · "+coord(p.point)+(p.usedAt?" · "+new Date(p.usedAt).toLocaleString():"")+'</small></span></button>').join(""));
     }
     const bundled=[
         {id:"",name:"Central Florence",bounds:[11.245,43.765,11.265,43.78],aliases:["florence","firenze","central florence","italy","italia"]},
@@ -1036,7 +1047,7 @@
         const query=localQuery(text,active);
         results=api.search(query,center,spoken);
         const local=results.map((p,i)=>'<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+
-            '<span>'+escape(p.name)+'<small>'+escape(p.postal?.locality||p.kind)+' · '+escape(regionName)+'</small></span></button>').join("");
+            '<span>'+escape(p.name)+'<small>'+escape((p.note?p.note+" · ":"")+(p.postal?.locality||p.kind))+' · '+escape(regionName)+'</small></span></button>').join("");
         panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
             (!areas.length && q?button("near-name","travel_explore","Search this area","near-name"):"")+
             '<div id="business"></div><div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>');
@@ -1373,6 +1384,7 @@
         if(key==="alert-close"){$(".alert").hidden=true;return;}
         if(key==="hike")return openHike();
         switch(key){
+        case "retry-section":if(lastJob){const job=lastJob;lastJob=null;return backgroundJob(job);}return regions();
         case "stop-guide":stopGuide();return explore();
         case "guide":return startGuide();
         case "preview-route":if(itinerary && !tracking)journey.preview(field,data,itinerary,picked.name);return;
@@ -1380,6 +1392,7 @@
         case "history":return list("Destination history",history());
         case "erase":if(confirm("Clear destination history for this map on this device?"))localStorage.removeItem(personalKey+".destinations");return action("saved");
         case "get-walk":return routeRequest?.();
+        case "retry-walk":return retryWalk?.();
         case "abort-walk":routeRequest?.();return action("cancel-start");
         case "use-path":if(itinerary?.approach){itinerary.accepted=true;return explore();}return;
         case "follow-trail":{
@@ -1607,13 +1620,25 @@
     }
     let catalog,sectionJob;
     const transferPort=window.mapTransfer;
+    // "Preparing…" lasts until the service answers. Without an answer the job ends with a message and Retry.
     function backgroundJob(payload){
         if(!sectionJob){
-            sectionJob={status:"Preparing…",control:{abort:()=>transferPort.postMessage("pause")}};
+            const job=sectionJob={status:"Preparing…",payload,control:{abort:()=>transferPort.postMessage("pause")}};
             transferPort.postMessage(JSON.stringify(payload));
+            setTimeout(()=>{
+                if(sectionJob!==job || job.status!=="Preparing…")return;
+                sectionJob=null;
+                try{transferPort.postMessage("pause");}catch(_){}
+                const shown=$('[data-act="pause-section"]');
+                if(shown)panel("Download did not start","The background download did not answer in 20 seconds. Check the connection and storage, then retry.",
+                    button("retry-section","refresh","Retry","primary")+button("data","map","Maps"));
+                else toast("Download did not start. Open Maps to retry.");
+                lastJob=payload;
+            },window.mapPrepareLimit||20000);
         }
         sectionProgress();
     }
+    let lastJob=null;
     function connectTransfers(){
         if(!transferPort)return;
         transferPort.onmessage=event=>{
@@ -1710,7 +1735,10 @@
     }
     function sectionProgress(){
         if(!sectionJob)return regions();
-        panel("Downloading offline",sectionJob.status,"",(transferPort?"<p>Downloading in the background. You can close the map or lock your phone.</p>":"<p>Keep this window open during the transfer.</p>")+button("pause-section","pause","Pause"));
+        const starting=sectionJob.status==="Preparing…";
+        panel("Downloading offline",starting?"Starting the background download…":sectionJob.status,"",
+            (transferPort?"<p>The download goes on in the background. You can leave the app or lock the phone. Pause and resume it here.</p>":
+                "<p>This device cannot download in the background. Keep this window open during the transfer.</p>")+button("pause-section","pause","Pause"));
     }
     async function installSections(parts,back){
         if(sectionJob)return sectionProgress();

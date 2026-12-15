@@ -297,6 +297,123 @@ window.streetStream=(()=>{
             progress(state);
         }
     }
+    // A routing map for one trip from z14 transportation tiles along the straight line between its ends.
+    // Tiles come from the device first (regions, then the browsing cache), then from the network when allowed.
+    // The tiles keep Overture's attributes: class, names, access, flags and connectors. Clipped pieces of one
+    // segment meet at the same tile-grid points, so a shared grid point is a junction.
+    function corridorTiles(start,end,km){
+        const n=16384,[la1,lo1]=start,[la2,lo2]=end;
+        const midLat=(la1+la2)/2,kx=111320*Math.cos(midLat*Math.PI/180);
+        const length=Math.hypot((lo2-lo1)*kx,(la2-la1)*111110);
+        const width=Math.max(900,length*.35);
+        const half=km*500,cx=(lo1+lo2)/2,cy=midLat;
+        const west=cx-half/kx,east=cx+half/kx,south=cy-half/111110,north=cy+half/111110;
+        const l=Math.floor((west+180)*n/360),r=Math.floor((east+180)*n/360),t=Math.floor(tileY(north,n)),b=Math.floor(tileY(south,n));
+        const tiles=[];
+        for(let x=l;x<=r;x++)for(let y=t;y<=b;y++){
+            // Distance from the tile centre to the segment start–end, in metres, against the corridor and tile size.
+            const clon=lon(x+.5,n),clat=lat(y+.5,n),px=(clon-lo1)*kx,py=(clat-la1)*111110;
+            const dx=(lo2-lo1)*kx,dy=(la2-la1)*111110,len2=dx*dx+dy*dy;
+            const u=len2?Math.max(0,Math.min(1,(px*dx+py*dy)/len2)):0;
+            const gap=Math.hypot(px-u*dx,py-u*dy),size=40075016*Math.cos(clat*Math.PI/180)/n;
+            if(gap<=width+size*.75)tiles.push({x,y,n,key:[areaDownload.release,"transportation",14,x,y].join("/")});
+        }
+        return tiles;
+    }
+    async function corridor(start,end,{km,read,online=true,progress=()=>{},signal,limit=10000}={}){
+        const tiles=corridorTiles(start,end,km),pieces=[];
+        const area=areaDownload.create("Route map",(start[0]+end[0])/2,(start[1]+end[1])/2,km);
+        let pm=null,done=0,missing=0,fetched=0;
+        const queue=tiles.slice();
+        async function worker(){
+          while(queue.length){
+            const tile=queue.shift();
+            if(signal?.aborted)throw Error("Cancelled");
+            let bytes=null;
+            try{bytes=(await stored(tile.key))?.bytes||null;}catch(_){}
+            if(!bytes && online && read){
+                pm??=archive("transportation",read);
+                let wait;
+                try{
+                    const result=await Promise.race([pm.getZxy(14,tile.x,tile.y),
+                        new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("timeout")),limit);})]);
+                    bytes=result?.data||new ArrayBuffer(0);
+                    fetched++;
+                    try{await save(tile.key,bytes);}catch(_){}
+                }catch(_){bytes=null;}finally{clearTimeout(wait);}
+            }
+            if(!bytes)missing++;
+            else if(bytes.byteLength)try{pieces.push(...segmentPieces(bytes,tile));}catch(_){missing++;}
+            progress(++done,tiles.length,fetched);
+          }
+        }
+        await Promise.all([worker(),worker(),worker(),worker()]);
+        // A vertex used by two pieces, or a piece end, is a junction.
+        const uses=new Map();
+        for(const p of pieces)for(const [i,k] of p.keys.entries()){
+            if(i===0 || i===p.keys.length-1)uses.set(k,(uses.get(k)||0)+2);
+            else uses.set(k,(uses.get(k)||0)+1);
+        }
+        const parse=v=>{if(typeof v!=="string")return v;try{return JSON.parse(v);}catch(_){return undefined;}};
+        for(const p of pieces){
+            const coords=p.coords,props=p.props;
+            let total=0;
+            const at=coords.map((c,i)=>i?total+=areaDownload.length(coords[i-1],c):0);
+            if(!total)continue;
+            const connectors=[];
+            p.keys.forEach((k,i)=>{if(uses.get(k)>=2)connectors.push({connector_id:"t"+k,at:at[i]/total});});
+            const xs=coords.map(c=>c[0]),ys=coords.map(c=>c[1]);
+            try{
+                area.accept("transportation/segment",{subtype:props.subtype||"road",class:props.class,subclass:props.subclass,
+                    names:parse(props.names)||{primary:props["@name"]||""},access_restrictions:parse(props.access_restrictions),
+                    road_surface:parse(props.road_surface),road_flags:parse(props.road_flags),
+                    speed_limits:parse(props.speed_limits),prohibited_transitions:parse(props.prohibited_transitions),
+                    geometry:{type:"LineString",coordinates:coords},connectors,
+                    bbox:{xmin:Math.min(...xs),xmax:Math.max(...xs),ymin:Math.min(...ys),ymax:Math.max(...ys)}});
+            }catch(error){if(/too dense/.test(error.message))throw error;}
+        }
+        return {area,tiles:tiles.length,missing,fetched};
+    }
+    // Road pieces of one tile, as degrees with their global tile-grid keys. Each line is cut at the tile edge, so
+    // that the two pieces of a segment that crosses it end at one shared key: the segment ID and the edge.
+    function segmentPieces(bytes,tile){
+        const layer=vectorMaps.decode(bytes).segment,out=[];
+        for(let i=0;i<(layer?.length||0);i++){
+            const f=layer.feature(i),p=f.properties;
+            if(f.type!==2 || (p.subtype && p.subtype!=="road"))continue;
+            const e=f.extent,ox=tile.x*e,oy=tile.y*e;
+            const edgeKey=(x,y)=>{
+                const id=p.id||"";
+                if(x===0 || x===e)return "e:"+id+":x"+(ox+x)+":"+Math.round((oy+y)/256);
+                return "e:"+id+":y"+(oy+y)+":"+Math.round((ox+x)/256);
+            };
+            for(const line of f.loadGeometry()){
+                let run=null;
+                const finish=()=>{if(run && run.keys.length>=2)out.push(run);run=null;};
+                const add=(x,y,key)=>{
+                    run??={props:p,keys:[],coords:[]};
+                    if(run.keys.at(-1)===key)return;
+                    run.keys.push(key);run.coords.push([lon((ox+x)/e,tile.n),lat((oy+y)/e,tile.n)]);
+                };
+                const inside=q=>q.x>=0 && q.x<=e && q.y>=0 && q.y<=e;
+                for(let j=0;j<line.length;j++){
+                    const a=line[j-1],b=line[j];
+                    if(!a){if(inside(b))add(b.x,b.y,(ox+b.x)+":"+(oy+b.y));continue;}
+                    // Liang–Barsky: the part of a→b inside the tile.
+                    let t0=0,t1=1;const dx=b.x-a.x,dy=b.y-a.y;
+                    const clip=(pp,qq)=>{if(pp===0)return qq>=0;const r=qq/pp;if(pp<0){if(r>t1)return false;if(r>t0)t0=r;}else{if(r<t0)return false;if(r<t1)t1=r;}return true;};
+                    if(!(clip(-dx,a.x) && clip(dx,e-a.x) && clip(-dy,a.y) && clip(dy,e-a.y))){finish();continue;}
+                    const ax=a.x+t0*dx,ay=a.y+t0*dy,bx=a.x+t1*dx,by=a.y+t1*dy;
+                    if(t0>0){finish();add(ax,ay,edgeKey(Math.round(ax),Math.round(ay)));}
+                    else if(!run)add(ax,ay,(ox+ax)+":"+(oy+ay));
+                    if(t1<1){add(bx,by,edgeKey(Math.round(bx),Math.round(by)));finish();}
+                    else add(bx,by,(ox+bx)+":"+(oy+by));
+                }
+                finish();
+            }
+        }
+        return out;
+    }
     // A section is complete when its map tiles and, for new downloads, its elevation are saved.
     const complete=s=>!!s && s.release===areaDownload.release && s.done===s.total && (s.elevation===false || (!!s.dem && s.dem.done===s.dem.total));
     function describe(s){
@@ -491,5 +608,5 @@ window.streetStream=(()=>{
         return {draw,stop,ready,status,clear,search,water};
     }
     return {create,visible,archive,parse,searchTiles,searchPoints,sections,install,removeSection,ranges,
-        elevationPlan,complete,describe,item:permanent};
+        elevationPlan,complete,describe,item:permanent,corridor,corridorTiles,segmentPieces};
 })();

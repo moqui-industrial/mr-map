@@ -293,5 +293,5 @@ window.areaDownload=(()=>{
         check();
         return area.finish();
     }
-    return {download,create,release,venueAddresses,walkSpeeds,waterKind};
+    return {download,create,release,venueAddresses,walkSpeeds,waterKind,length,directions};
 })();
