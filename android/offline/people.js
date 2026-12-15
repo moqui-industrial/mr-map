@@ -20,7 +20,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
     const action=(id,icon,text,style="")=>button("person-"+id,icon,text.replaceAll('"',"&quot;"),style);
     const back=()=>action("home","arrow_back","People");
     let state={},mine=[],theirs=[],active=[],readAt=0,unknown=true,view="",generation=0,refreshId=0;
-    let target=null,minutes=60,approx=false,end=0,saving=false,limit=24,rooms=[],users=[],termId=0;
+    let target=null,minutes=60,approx=false,end=0,saving=false,limit=24,rooms=[],users=[],termId=0,sent=null;
     const show=(title,subtitle,actions="",body="")=>{
         panel(title,subtitle,actions,'<div class="people-sheet">'+body+'</div>');
         render();
@@ -36,12 +36,32 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         if(!answer || answer.errors || (write && !answer.applied))throw Error("Request refused");
         return answer;
     }
+    // The component's people search answers {people, invite} or {error:{code,message}}, so a refused or failed
+    // search shows its reason. A server without the component (404) uses the Maps list.
+    async function findPeople(term){
+        const opt={cache:"no-store",headers:{Accept:"application/json","X-Requested-With":"XMLHttpRequest"}};
+        let res;
+        try{res=await request("/apps/Map/sharePeople?"+new URLSearchParams({term}),opt);}
+        catch(_){return {error:"Could not reach the server. Check your connection."};}
+        if(res.headers.get("X-Moqui-Offline"))return {error:"You are offline. Connect to find people."};
+        if(res.status===404){
+            try{const list=await api("shareUsers",{term});return {people:Array.isArray(list)?list:[],invite:{guestLink:true}};}
+            catch(_){return {error:"Could not find people. Try again."};}
+        }
+        let answer=null;
+        try{answer=await res.json();}catch(_){}
+        if(res.ok && Array.isArray(answer?.people))return answer;
+        const said=typeof answer?.error?.message==="string"?answer.error.message:"";
+        if(res.status===401)return {error:said||"Your sign-in ended. Sign in again to find people.",signIn:true};
+        if(res.status===403)return {error:said||"Your account cannot search for people. Ask your administrator for Maps access."};
+        return {error:said||"Could not find people. Try again."};
+    }
     function leave(){
-        view="";generation++;termId++;users=[];target=null;
+        view="";generation++;termId++;users=[];target=null;sent=null;
         field.classList.remove("people-open");$("#people-pins")?.replaceChildren();
     }
     function home(note=""){
-        view="home";target=null;users=[];
+        view="home";target=null;users=[];sent=null;
         const own=mine.filter(live);
         const status=unknown?"Sharing status unavailable":own.length?"Sharing with "+own.map(audience).join(", "):"Location private";
         let html=note?'<p role="status">'+escape(note)+'</p>':"";
@@ -162,12 +182,17 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
                 const seq=++termId,term=form.querySelector("input").value.trim(),out=$("#person-results");
                 if(term.length<2)return;
                 out.textContent="Finding people…";
-                try{
-                    const list=await api("shareUsers",{term});
-                    if(seq!==termId || !form.isConnected)return;
-                    users=Array.isArray(list)?list:[];
-                    out.innerHTML=users.map((u,i)=>action("user-"+i,"person",escape(u.label),"item")).join("")||"No people found.";
-                }catch(_){if(seq===termId)out.textContent="Could not find people. Try again.";}
+                const found=await findPeople(term);
+                if(seq!==termId || !form.isConnected)return;
+                users=Array.isArray(found.people)?found.people.filter(u=>u?.value):[];
+                if(found.error){
+                    out.innerHTML='<p role="alert">'+escape(found.error)+'</p>'+(found.signIn?action("account","manage_accounts","Account","item"):"");
+                }else if(users.length){
+                    out.innerHTML=users.map((u,i)=>action("user-"+i,"person",escape(u.label)+(u.note?" · "+escape(u.note):""),"item")).join("");
+                }else{
+                    out.innerHTML='<p>No account matches. Check the spelling, or invite the person.</p>'+
+                        (found.invite?.guestLink?action("invite","person_add","Invite by email, text or link","item"):"");
+                }
             };
         }catch(_){if(id===generation)home("Could not load recipients. Check your connection.");}
     }
@@ -185,6 +210,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         show("Review sharing","3 of 3 · "+target.label,action("duration","arrow_back","Change"),
             '<p>'+escape(precision(approx)+" · Until "+time(end))+'</p>'+
             (target.room?"<p>Everyone in this circle, including future members, can see your location.</p>":"")+
+            (target.link?"<p>Anyone with the link can see your location until it ends. Send it only to the person you invite.</p>":"")+
             '<small>Android will ask before sending. Updates continue in the background until expiry or Stop. No trail is kept.</small>'+
             action("confirm","share_location","Share my location","primary"));
     }
@@ -198,24 +224,51 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         const id=generation,recipient=target;
         saving=true;
         const btn=$('[data-act="person-confirm"]');btn.disabled=true;
-        let note="Location sharing did not start.",created;
+        let note="Location sharing did not start.",created,link=null;
         try{
             const allowed=await invoke("location_allow",{exact:!approx});
             if(!allowed || !btn.isConnected || id!==generation || end<=Date.now())return;
-            const one=recipient.room?{audienceTypeEnumId:"LsaChatRoom",chatRoomId:recipient.value}:
+            const one=recipient.link?{audienceTypeEnumId:"LsaLink"}:
+                recipient.room?{audienceTypeEnumId:"LsaChatRoom",chatRoomId:recipient.value}:
                 {audienceTypeEnumId:"LsaUser",userId:recipient.value};
             const answer=await api("createShare",{audience:JSON.stringify([one]),thruDate:String(end),
                 precisionEnumId:approx?"LspApproximate":"LspExact",keepTrail:"false",ongoing:"false",takeXmppLocation:"false"},true);
             created=answer.shareId;
-            if(!created || !btn.isConnected || id!==generation)throw Error();
+            if(!created || !btn.isConnected || id!==generation || (recipient.link && !answer.linkUrl))throw Error();
             if(await invoke("location_share_start",{share:{shareId:created}})!=="started")throw Error();
             note="Sharing from this phone.";
+            if(recipient.link)link={url:answer.linkUrl,pathOnly:!!answer.linkPathOnly,end};
         }catch(_){
             if(created)try{await stop(created);}catch(_){note="Could not confirm cancellation. Check the active share and tap Stop.";}
         }finally{
             saving=false;
-            if(id===generation && btn.isConnected)home(note);
+            if(id===generation && btn.isConnected){if(link)invitation(link);else home(note);}
             await refresh(note);
+        }
+    }
+    // The guest link of a share is answered once. The person sends it by email, text message or any app.
+    function invitation(link){
+        view="link";sent=link;
+        const text="See my location until "+time(link.end)+": "+link.url;
+        const mail="mailto:?subject="+encodeURIComponent("My location")+"&body="+encodeURIComponent(text);
+        const sms="sms:?body="+encodeURIComponent(text);
+        show("Send the invitation","Sharing until "+time(link.end),back(),
+            '<p>Send this link to the person you invite. Anyone with it can see your location until '+escape(time(link.end))+'.</p>'+
+            '<input readonly aria-label="Guest link" value="'+escape(link.url).replaceAll('"',"&quot;")+'">'+
+            (link.pathOnly?"<small>This server has no web address set. Add your server address before the link.</small>":"")+
+            '<small>Copy the link now. The app cannot show it again. Tap Stop in People to end it.</small>'+
+            (navigator.share?action("send","share","Send link","primary"):"")+
+            '<a class="item" href="'+escape(mail)+'">Email</a><a class="item" href="'+escape(sms)+'">Text message</a>'+
+            action("copy","content_copy","Copy link","item")+'<p role="status"></p>');
+    }
+    async function pass(how){
+        if(!sent)return;
+        const status=$('.people-sheet [role="status"]');
+        try{
+            if(how==="send")await navigator.share({title:"My location",text:"See my location until "+time(sent.end),url:sent.url});
+            else{await navigator.clipboard.writeText(sent.url);if(status)status.textContent="Link copied.";}
+        }catch(_){
+            if(how==="copy"){const input=$('.people-sheet input');input?.select();if(status)status.textContent="Select the link and copy it.";}
         }
     }
     function detail(share,center=true){
@@ -233,6 +286,11 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             return;
         }
         if(key==="choose")return choose();
+        if(key==="invite"){
+            target={value:"link",label:"Guest link",link:true};minutes=Math.min(limit*60,60);approx=false;
+            return duration();
+        }
+        if((key==="send" || key==="copy") && view==="link")return pass(key);
         const [type,i]=key.split("-");
         if(type==="stop" && mine[i]){
             const id=mine[i].shareId;

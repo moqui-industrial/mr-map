@@ -40,6 +40,8 @@ Walking sections that touch open together, so routes cross their edges. A trail 
 
 Open **People** on the map. Sign in to your server to see shared positions.
 Choose **Share my location**, select a person or circle, then choose duration and precision.
+**Find** matches part of a first name, last name, username or email address. One spelling mistake per word is allowed.
+Your circle members and chat contacts come first. If nobody matches, invite the person with a guest link by email, text or copy.
 Review who can see you and when sharing ends. Confirm in the app and in Android.
 Use **Stop** in People to end a share. Live updates require a network connection.
 Selecting a shared position keeps directions on the same map. Shared positions stay out of destination history.
