@@ -253,7 +253,56 @@ window.streetStream=(()=>{
             await offline("sections","readwrite",s=>s.put(state,id));
             progress(state);
         }
+        if(section.elevation!==false && window.demReader)await installElevation(state,read,progress,signal);
         return state;
+    }
+    // Copernicus GLO-30 for the region, after its map tiles. Tiles are kept as the source stores them and shared
+    // between regions like map tiles. Open sea has no source file and no tile.
+    async function elevationPlan(bounds,read){
+        return demReader.plan(bounds,read,async cell=>(await permanent("dem/"+cell+"/h"))?.header,
+            async(cell,header)=>{
+                const kept=await permanent("dem/"+cell+"/h");
+                await offline("tiles","readwrite",s=>s.put({header,owners:kept?.owners||[]},"dem/"+cell+"/h"));
+            });
+    }
+    async function installElevation(state,read,progress,signal){
+        const id=state.id,plan=await elevationPlan(state.bounds,read);
+        if(state.dem?.total!==plan.tiles.length)state.dem={done:0,total:plan.tiles.length,bytes:0,size:plan.bytes};
+        for(const h of plan.headers){
+            const key="dem/"+h.cell+"/h",kept=await permanent(key);
+            if(kept && !kept.owners.includes(id)){kept.owners.push(id);await offline("tiles","readwrite",s=>s.put(kept,key));}
+        }
+        const headers=new Map(plan.headers.map(h=>[h.cell,h]));
+        while(state.dem.done<state.dem.total){
+            if(signal.aborted)return;
+            const batch=plan.tiles.slice(state.dem.done,state.dem.done+4);
+            const writes=await Promise.allSettled(batch.map(async t=>{
+                const kept=await permanent(t.key);
+                if(kept?.owners.includes(id))return kept.bytes.byteLength;
+                let item=kept;
+                if(!item){
+                    const h=headers.get(t.cell),start=h.offsets[t.index];
+                    const bytes=await demReader.bytes(read,h.url,start,start+h.counts[t.index]);
+                    item={bytes:bytes?bytes.buffer:new ArrayBuffer(0),compressed:false,owners:[]};
+                }
+                item.owners.push(id);
+                await offline("tiles","readwrite",s=>s.put(item,t.key));
+                return item.bytes.byteLength;
+            }));
+            const failure=writes.find(w=>w.status==="rejected");
+            if(failure)throw failure.reason;
+            for(const w of writes)state.dem.bytes+=w.value;
+            state.dem.done+=batch.length;
+            await offline("sections","readwrite",s=>s.put(state,id));
+            progress(state);
+        }
+    }
+    // A section is complete when its map tiles and, for new downloads, its elevation are saved.
+    const complete=s=>!!s && s.release===areaDownload.release && s.done===s.total && (s.elevation===false || (!!s.dem && s.dem.done===s.dem.total));
+    function describe(s){
+        if(s.done<s.total){const percent=100*s.done/s.total;return {label:"Map · "+percent.toFixed(1)+"% · "+(s.bytes/1048576).toFixed(1)+" MB",percent};}
+        const d=s.dem||{done:0,total:0,bytes:0},percent=d.total?100*d.done/d.total:100;
+        return {label:"Elevation · "+percent.toFixed(1)+"% · "+(d.bytes/1048576).toFixed(1)+" of "+((d.size||0)/1048576).toFixed(0)+" MB",percent};
     }
     async function removeSection(id){
         await offline("tiles","readwrite",table=>{
@@ -441,5 +490,6 @@ window.streetStream=(()=>{
         }
         return {draw,stop,ready,status,clear,search,water};
     }
-    return {create,visible,archive,parse,searchTiles,searchPoints,sections,install,removeSection,ranges};
+    return {create,visible,archive,parse,searchTiles,searchPoints,sections,install,removeSection,ranges,
+        elevationPlan,complete,describe,item:permanent};
 })();

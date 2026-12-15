@@ -113,7 +113,7 @@ test("Browse worldwide offline regions and choose one state or both halves",asyn
 test("Keep downloaded tiles after clearing browsing cache, resume and remove explicitly",async()=>{
     const pm=vectorMaps.PMTiles, decode=vectorMaps.decode;
     let count=0;
-    const section={id:"sample",name:"Sample",bounds:[11.2501,43.77,11.25011,43.77001]};
+    const section={id:"sample",name:"Sample",bounds:[11.2501,43.77,11.25011,43.77001],elevation:false};
     const control=new AbortController();
     try{
         vectorMaps.PMTiles=class {async getZxy(){count++;return {data:new Uint8Array([1,2,3]).buffer};}};

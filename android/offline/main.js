@@ -33,6 +33,7 @@
     const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$/i.test(kind||"");
     let streaming=localStorage.getItem("map.stream")!=="off";
     const stream=window.streetStream?.create(window.moquiDesktop?.packages?.overture,render);
+    if(stream)window.terrain?.useSource?.(key=>streetStream.item(key));
     function bound(){
         const [lat,lon]=degrees(center);
         center=project(Math.max(-85,Math.min(85,lat)),Math.max(-180,Math.min(180,lon)));
@@ -61,6 +62,38 @@
         ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
         ctx.lineWidth=2.5;ctx.strokeStyle="#fff";ctx.stroke();
     }
+    // Contours of downloaded catalog regions, from their stored elevation tiles around the view.
+    let terrainPending=null,regionIndex=null;
+    function contourCells(lines){
+        const cells=new Map();
+        for(const c of lines){
+            const key=Math.floor(c.line[0][0]/500)+"|"+Math.floor(c.line[0][1]/500);
+            if(!cells.has(key))cells.set(key,[]);
+            cells.get(key).push(c);
+        }
+        return cells;
+    }
+    function strokeContours(cells,interval){
+        const [l,t]=world(0,0),[r,b]=world(width,height);
+        for(let i=Math.floor(l/500)-1;i<=Math.floor(r/500);i++)for(let j=Math.floor(t/500)-1;j<=Math.floor(b/500);j++){
+            for(const {level,line:seg} of cells.get(i+"|"+j)||[]){
+                const index=level%(interval*5)===0;
+                ctx.strokeStyle=index?"rgba(140,98,57,.75)":"rgba(140,98,57,.38)";ctx.lineWidth=index?1.3:.8;
+                ctx.beginPath();ctx.moveTo(...pixel(seg[0]));ctx.lineTo(...pixel(seg[1]));ctx.stroke();
+            }
+        }
+    }
+    function regionContours(){
+        if(!window.terrain?.prepareView)return;
+        const [north,west]=degrees(world(0,0)),[south,east]=degrees(world(width,height));
+        terrainPending??=terrain.prepareView([west,south,east,north])
+            .then(changed=>{terrainPending=null;if(changed){regionIndex=null;render();}})
+            .catch(()=>{terrainPending=null;});
+        if(!terrain.regionalView())return;
+        const interval=zoom>1.2?10:zoom>.4?20:50;
+        if(regionIndex?.interval!==interval)regionIndex={interval,cells:contourCells(terrain.viewContours(interval,project))};
+        strokeContours(regionIndex.cells,interval);
+    }
     let gesture=null,labelsInView=[];
     function draw() {
         frame=0;
@@ -85,6 +118,7 @@
         const beyond=outside || x>0 || y>0 || x+size[0]*zoom<width || y+size[1]*zoom<height;
         const coverage=[];
         if(beyond)backdrop(coverage);else stream?.stop();
+        if(beyond && stream && !outside && zoom>.12)regionContours();
         const state=$(".tile-state");
         state.textContent=beyond && stream && moved?stream.status():"";
         state.hidden=!state.textContent;
@@ -104,24 +138,8 @@
             // Contours: 10 m when close, 20 m, then 50 m. Every fifth line is an index contour.
             if(window.terrain?.ready() && zoom>.12){
                 const interval=zoom>1.2?10:zoom>.4?20:50;
-                if(contourIndex?.interval!==interval){
-                    const cells=new Map();
-                    for(const c of terrain.contours(interval,project)){
-                        const key=Math.floor(c.line[0][0]/500)+"|"+Math.floor(c.line[0][1]/500);
-                        if(!cells.has(key))cells.set(key,[]);
-                        cells.get(key).push(c);
-                    }
-                    contourIndex={interval,cells};
-                }
-                const [l,t]=world(0,0),[r,b]=world(width,height);
-                ctx.lineWidth=1;
-                for(let i=Math.floor(l/500)-1;i<=Math.floor(r/500);i++)for(let j=Math.floor(t/500)-1;j<=Math.floor(b/500);j++){
-                    for(const {level,line:seg} of contourIndex.cells.get(i+"|"+j)||[]){
-                        const index=level%(interval*5)===0;
-                        ctx.strokeStyle=index?"rgba(140,98,57,.75)":"rgba(140,98,57,.38)";ctx.lineWidth=index?1.3:.8;
-                        ctx.beginPath();ctx.moveTo(...pixel(seg[0]));ctx.lineTo(...pixel(seg[1]));ctx.stroke();
-                    }
-                }
+                if(contourIndex?.interval!==interval)contourIndex={interval,cells:contourCells(terrain.contours(interval,project))};
+                strokeContours(contourIndex.cells,interval);
             }
             for(const [kind,,path] of (data.waterways||[]).filter(r=>visible(r.box))){
                 if(kind.startsWith("seasonal"))ctx.setLineDash([5,3]);
@@ -449,7 +467,15 @@
     }
     // Climb, descent, hiking time and profile of a route, when the open sections have elevation.
     function routeClimb(route){
-        if(!window.terrain?.ready() || route.incomplete || !route.line?.length)return "";
+        if(route.incomplete || !route.line?.length)return "";
+        // A route over a downloaded region reads its elevation tiles first, then shows climb and the profile.
+        if(stream && window.terrain?.load && !route.terrainRead){
+            route.terrainRead=true;
+            const points=route.line.map(p=>degrees(p)),lats=points.map(p=>p[0]),lons=points.map(p=>p[1]);
+            terrain.load([Math.min(...lons),Math.min(...lats),Math.max(...lons),Math.max(...lats)])
+                .then(found=>{if(found.length && itinerary===route){route.climb=null;explore();}}).catch(()=>{});
+        }
+        if(!window.terrain?.ready())return "";
         route.climb??=hikePlan.metrics(route.line,p=>terrain.height(...degrees(p)));
         if(route.climb.ascent===null)return "<p>Elevation is missing for part of this route.</p>";
         return "<p>"+escape(hikeSummary(route.climb))+"</p><div id=\"profile\"></div>";
@@ -1593,9 +1619,10 @@
         const label=names.slice(-2).join(" · ");
         const installed=await streetStream.sections();
         const byId=new Map(installed.map(s=>[s.id,s]));
-        const done=p=>{const a=byId.get(p.id);return a && a.release===areaDownload.release && a.done===a.total;};
+        const done=p=>streetStream.complete(byId.get(p.id));
+        const mapOnly=p=>{const a=byId.get(p.id);return a && a.release===areaDownload.release && a.done===a.total && !a.dem;};
         const all=parts.every(done);
-        const state=p=>done(p)?"Downloaded":byId.has(p.id)?"Paused · Resume":"Download";
+        const state=p=>done(p)?"Downloaded":mapOnly(p)?"Downloaded · Add elevation":byId.has(p.id)?"Paused · Resume":"Download";
         panel(node.name,node===catalog?"Choose a country or region":names.slice(0,-1).join(" · ")||"Offline region","",
             '<div id="region-list"></div>'+attribution());
         const list=$("#region-list");
@@ -1615,13 +1642,32 @@
         for(const child of node.children||[])list.append(sectionRow(child.name,child.children?child.children.length+" areas":state(child),
             ()=>sectionMenu(child,[...path,node])));
     }
+    // The download names its elevation size before it starts. The size comes from the source file headers.
     function confirmSection(parts,back){
         const total=parts.reduce((n,p)=>n+streetStream.ranges(p.bounds).reduce((s,b)=>s+b.count,0),0);
         panel("Download offline",parts.map(p=>p.name).join(", "),"",
-            "<p>"+total.toLocaleString()+" tiles before reuse. Large regions can take several GB. Use Wi-Fi.</p>"+
-            "<p>Includes roads, places and addresses. Download a walking section separately for turn-by-turn routes.</p>"+
+            "<p>Map: "+total.toLocaleString()+" tiles before reuse. Large regions can take several GB. Use Wi-Fi.</p>"+
+            '<p id="dem-size">Elevation (Copernicus GLO-30, about 30 m): checking size…</p>'+
+            "<p>Includes roads, places, addresses, contour lines and climb. Download a walking section separately for turn-by-turn routes.</p>"+
             '<div id="section-actions"></div>');
-        $("#section-actions").append(sectionRow("Download",parts.length+" sections",()=>installSections(parts,back)),sectionRow("Cancel","Return to list",back));
+        const actions=$("#section-actions"),note=$("#dem-size");
+        const start=sectionRow("Download",parts.length+" section"+(parts.length===1?"":"s")+" · Checking size…",()=>installSections(parts,back));
+        start.disabled=true;
+        actions.append(start,sectionRow("Cancel","Return to list",back));
+        const read=window.moquiDesktop?.packages?.overture;
+        const ready=text=>{if(!note.isConnected)return;note.textContent=text;start.disabled=false;
+            start.querySelector("small").textContent=parts.length+" section"+(parts.length===1?"":"s");};
+        if(!read)return ready("Elevation size unknown on this device.");
+        let wait;
+        Promise.race([Promise.all(parts.map(p=>streetStream.elevationPlan(p.bounds,read))),
+            new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("timeout")),window.mapSearchLimit||15000);})])
+            .then(plans=>{
+                const bytes=plans.reduce((n,p)=>n+p.bytes,0);
+                ready("Elevation (Copernicus GLO-30, about 30 m): "+(bytes?(bytes/1048576).toFixed(bytes<1048576*10?1:0)+" MB":"none here (open sea)")+
+                    ". Saved after the map tiles, shared with regions that touch.");
+            })
+            .catch(()=>ready("Elevation size unknown: the source did not answer. The download checks it again before the elevation part."))
+            .finally(()=>clearTimeout(wait));
     }
     function sectionProgress(){
         if(!sectionJob)return regions();
@@ -1638,7 +1684,7 @@
                 if(control.signal.aborted)break;
                 task.status=part.name;
                 await streetStream.install(part,window.moquiDesktop?.packages?.overture,s=>{
-                    task.status=part.name+" · "+(100*s.done/s.total).toFixed(1)+"% · "+(s.bytes/1048576).toFixed(1)+" MB";
+                    task.status=part.name+" · "+streetStream.describe(s).label;
                     if($('[data-act="pause-section"]'))$(".content small").textContent=task.status;
                 },control.signal);
             }
@@ -1844,7 +1890,8 @@
             }
         }).catch(()=>{});
         if(stream)streetStream.sections().then(items=>{
-            for(const item of items)target.prepend(sectionRow(item.name,item.done===item.total?"Offline map · "+(item.bytes/1048576).toFixed(1)+" MB":"Paused · Resume",
+            for(const item of items)target.prepend(sectionRow(item.name,streetStream.complete(item)?"Offline map with elevation · "+((item.bytes+(item.dem?.bytes||0))/1048576).toFixed(1)+" MB":
+                item.done===item.total && !item.dem?"Offline map · "+(item.bytes/1048576).toFixed(1)+" MB · Add elevation":"Paused · Resume",
                 ()=>sectionMenu(item)));
         }).catch(()=>{});
         $("#map-file").onchange=async e=>{
@@ -1926,7 +1973,7 @@
         api=window.localMap.index(data);gesture=null;near=null;
         labelsInView=api.points.filter(p=>p.kind!=="Address" && p.name.length<=34);
         waterPoints=api.points.filter(p=>waterPoint(p.kind));
-        window.terrain?.set(data);contourIndex=null;if(hike)hike.result=null;
+        window.terrain?.set(data);contourIndex=regionIndex=null;if(stream)window.terrain?.useSource?.(key=>streetStream.item(key));if(hike)hike.result=null;
         for(const item of [...data.land,...data.roads,...(data.waterways||[])]){
             const path=item[typeof item[1]==="string"?2:1];
             const xs=path.map(p=>p[0]),ys=path.map(p=>p[1]);

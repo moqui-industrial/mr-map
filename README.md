@@ -32,7 +32,8 @@ The place card says what the map cannot know: flow, season and whether to treat 
 Tap **Plan hike** to plan your own route. Tap the map to add points and drag a numbered point to move it.
 The plan shows distance, time and, with elevation, climb and descent. It stays on the device after a restart. Tap **Use route** to follow it.
 Walking sections include Copernicus GLO-30 elevation (about 30 m). Routes and trails then show climb, descent, hiking time and a profile.
-The map draws contour lines every 10, 20 or 50 m. Regional downloads from the catalog have no elevation yet.
+The map draws contour lines every 10, 20 or 50 m. Catalog region downloads include the same elevation after the map tiles.
+The download names the elevation size before it starts. Regions that touch share elevation tiles.
 Walking sections that touch open together, so routes cross their edges. A trail that reaches the edge of your sections shows the missing area. For forks or gaps, choose a mapped point and use **Directions**.
 
 ## People

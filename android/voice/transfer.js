@@ -30,11 +30,11 @@
                 report(stage+" · "+(count/1048576).toFixed(1)+" MB")});
             await regionFiles.install(new File([JSON.stringify(pack)],"area.json"));
         }else{
-            await script("tiles");await script("stream");
+            await script("tiles");await script("dem");await script("stream");
             for(const part of job.parts){
                 await streetStream.install(part,read,s=>{
-                    const percent=100*s.done/s.total;
-                    report(part.name+" · "+percent.toFixed(1)+"% · "+(s.bytes/1048576).toFixed(1)+" MB",Math.floor(percent));
+                    const {label,percent}=streetStream.describe(s);
+                    report(part.name+" · "+label,Math.floor(percent));
                 },signal);
             }
         }

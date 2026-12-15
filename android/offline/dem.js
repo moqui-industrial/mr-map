@@ -67,8 +67,11 @@ window.demReader = (() => {
     }
     // One TIFF tile as metres, row by row.
     async function tile(read, h, index) {
+        return decode(h, await bytes(read, h.url, h.offsets[index], h.offsets[index] + h.counts[index]));
+    }
+    // The stored bytes of one TIFF tile as metres.
+    async function decode(h, raw) {
         const out = new Float32Array(h.tileWidth * h.tileHeight);
-        const raw = await bytes(read, h.url, h.offsets[index], h.offsets[index] + h.counts[index]);
         let data = h.compression === 1 ? raw : await inflate(raw);
         const w = h.tileWidth, row = w * 4;
         if (h.predictor === 3) {
@@ -132,5 +135,39 @@ window.demReader = (() => {
         for (let i = 0; i < raw.length; i += 32768) text += String.fromCharCode(...raw.subarray(i, i + 32768));
         return {bounds: result.bounds, width: result.width, height: result.height, data: btoa(text), credits};
     }
-    return {grid, name, header, NODATA, credits};
+    // The source cells (1° × 1°) and TIFF tiles that touch `bounds`, with their exact compressed size.
+    // A region keeps these tiles as they are: full GLO-30 resolution, decoded only for the visible area.
+    async function plan([west, south, east, north], read, known = async () => null, keep = async () => {}) {
+        const headers = [], tiles = [];
+        for (let lat = Math.floor(south); lat < north; lat++) for (let lon = Math.floor(west); lon < east; lon++) {
+            const cell = (lat < 0 ? "S" : "N") + Math.abs(lat) + (lon < 0 ? "W" : "E") + Math.abs(lon);
+            let h = await known(cell);
+            if (h === undefined || h === null) {
+                const full = await header(read, name(lat, lon));
+                h = full ? {...full, cell} : {cell, sea: true};
+                await keep(cell, h);
+            }
+            if (h.sea) continue;
+            headers.push(h);
+            const x0 = Math.max(0, Math.floor((Math.max(west, lon) - h.west) / h.dx));
+            const x1 = Math.min(h.width, Math.ceil((Math.min(east, lon + 1) - h.west) / h.dx));
+            const y0 = Math.max(0, Math.floor((h.north - Math.min(north, lat + 1)) / h.dy));
+            const y1 = Math.min(h.height, Math.ceil((h.north - Math.max(south, lat)) / h.dy));
+            const across = Math.ceil(h.width / h.tileWidth);
+            for (let ty = Math.floor(y0 / h.tileHeight); ty * h.tileHeight < y1; ty++)
+                for (let tx = Math.floor(x0 / h.tileWidth); tx * h.tileWidth < x1; tx++) {
+                    const index = ty * across + tx;
+                    if (h.counts[index]) tiles.push({key: "dem/" + cell + "/" + index, cell, index, bytes: h.counts[index]});
+                }
+        }
+        return {headers, tiles, bytes: tiles.reduce((n, t) => n + t.bytes, 0)};
+    }
+    // The bounds of one stored tile, in degrees: west, south, east, north.
+    function tileBounds(h, index) {
+        const across = Math.ceil(h.width / h.tileWidth), tx = index % across, ty = Math.floor(index / across);
+        const w = Math.min(h.tileWidth, h.width - tx * h.tileWidth), hh = Math.min(h.tileHeight, h.height - ty * h.tileHeight);
+        const west = h.west + tx * h.tileWidth * h.dx, north = h.north - ty * h.tileHeight * h.dy;
+        return {bounds: [west, north - hh * h.dy, west + w * h.dx, north], width: w, height: hh};
+    }
+    return {grid, name, header, decode, plan, tileBounds, bytes, NODATA, credits};
 })();
