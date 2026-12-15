@@ -1285,6 +1285,62 @@ index be94e9d1a..618d3a228 100644
 +    public app.tauri.plugin.PluginManager getPluginManager();
 +}
 +-keepnames class app.tauri.plugin.PluginManager
+diff --git a/crates/moqui-mobile/src/commands.rs b/crates/moqui-mobile/src/commands.rs
+index 4b1b627af..559864e8e 100644
+--- a/crates/moqui-mobile/src/commands.rs
++++ b/crates/moqui-mobile/src/commands.rs
+@@ -1600,6 +1600,15 @@ pub(crate) async fn sim_call_log(
+     sim_command(app, webview, nonce, args, crate::sim::call_log).await
+ }
+ 
++/// `/Copernicus_DSM_COG_10_N45_00_E010_00_DEM/Copernicus_DSM_COG_10_N45_00_E010_00_DEM.tif`: one GLO-30 file.
++fn is_dem_path(path: &str) -> bool {
++    let mut parts = path.trim_start_matches('/').split('/');
++    let (Some(dir), Some(file), None) = (parts.next(), parts.next(), parts.next()) else { return false };
++    let name = dir.strip_prefix("Copernicus_DSM_COG_10_").and_then(|r| r.strip_suffix("_DEM"));
++    file.strip_suffix(".tif") == Some(dir)
++        && name.is_some_and(|n| n.len() == 14 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
++}
++
+ /// Download public Overture catalog JSON or bounded ranges of geographic data.
+ /// Only the signed app shell can request this. Never forward account headers or cookies.
+ #[tauri::command]
+@@ -1619,6 +1628,8 @@ pub(crate) async fn overture_read(
+         "stac.overturemaps.org".to_string(),
+         "overturemaps-us-west-2.s3.us-west-2.amazonaws.com".to_string(),
+         "overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com".to_string(),
++        // Copernicus GLO-30 elevation tiles: byte ranges of one 1° file, for a region's elevation size and download.
++        "copernicus-dem-30m.s3.amazonaws.com".to_string(),
+     ];
+     let parsed = crate::web::allowed_url(&url, &hosts)?;
+     if parsed.query().is_some() || parsed.fragment().is_some() {
+@@ -1635,7 +1646,8 @@ pub(crate) async fn overture_read(
+                     || (domain == hosts[2]
+                         && parsed.path().starts_with("/tiles/")
+                         && matches!(parsed.path_segments().and_then(|mut p| p.next_back()),
+-                            Some("transportation.pmtiles" | "base.pmtiles" | "places.pmtiles" | "addresses.pmtiles")))) =>
++                            Some("transportation.pmtiles" | "base.pmtiles" | "places.pmtiles" | "addresses.pmtiles")))
++                    || (domain == hosts[3] && is_dem_path(parsed.path()))) =>
+         {
+             vec![("range".to_string(), format!("bytes={a}-{}", b - 1))]
+         }
+diff --git a/crates/moqui-mobile/src/commands_tests.rs b/crates/moqui-mobile/src/commands_tests.rs
+index 962465835..a56c2685e 100644
+--- a/crates/moqui-mobile/src/commands_tests.rs
++++ b/crates/moqui-mobile/src/commands_tests.rs
+@@ -237,3 +237,12 @@ fn the_call_notification_offers_mute_by_the_microphone() {
+     assert_eq!(super::call_notice(false, true, true), "none");
+     assert_eq!(super::call_notice(true, true, false), "none");
+ }
++
++#[test]
++fn dem_paths_are_one_glo30_file() {
++    let ok = "/Copernicus_DSM_COG_10_N45_00_E010_00_DEM/Copernicus_DSM_COG_10_N45_00_E010_00_DEM.tif";
++    assert!(super::is_dem_path(ok));
++    assert!(!super::is_dem_path("/Copernicus_DSM_COG_10_N45_00_E010_00_DEM/other.tif"));
++    assert!(!super::is_dem_path("/Copernicus_DSM_COG_10_N45_00_E010_00_DEM/Copernicus_DSM_COG_10_N45_00_E010_00_DEM.tif/x"));
++    assert!(!super::is_dem_path("/a/b.tif"));
++}
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
 index d099592ee..1aefe8ae1 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
