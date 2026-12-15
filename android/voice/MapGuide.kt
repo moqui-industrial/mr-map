@@ -71,6 +71,49 @@ internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps:
     }
 }
 
+/**
+ * Decides which GPS fixes go into a recording. It drops a fix with poor accuracy, and a fix that needs an impossible
+ * speed for the travel mode from the last kept fix. A part starts only when two fixes in a row agree, so one wrong
+ * first fix (an old position after a reinstall) is never kept. After a dropped jump, three fixes in a row that agree
+ * with one another start a new part: the last kept fix was the wrong one, or the phone really moved.
+ */
+internal class TrackFilter {
+    /** One fix: latitude, longitude, accuracy in metres, time in milliseconds. */
+    class Fix(val lat: Double, val lon: Double, val accuracy: Double, val time: Long)
+    companion object {
+        const val MAX_ACCURACY = 50.0
+        /** Metres per second that the mode cannot pass. With no mode (recording only), the car limit. */
+        fun maxSpeed(mode: String?) = when (mode) { "walk" -> 15.0; "bike" -> 35.0; else -> 70.0 }
+        fun agree(a: Fix, b: Fix, mode: String?): Boolean {
+            if (b.time < a.time) return false
+            val r = FloatArray(1)
+            Location.distanceBetween(a.lat, a.lon, b.lat, b.lon, r)
+            val seconds = max(1.0, (b.time - a.time) / 1000.0)
+            return max(0.0, r[0] - a.accuracy - b.accuracy) / seconds <= maxSpeed(mode)
+        }
+    }
+    private var kept: Fix? = null
+    private val pending = ArrayList<Fix>()
+    /** Start again: the next fixes start a new part. */
+    fun reset() { kept = null; pending.clear() }
+    /** The fixes to append now, each with true when it starts a new part. Empty: the fix is dropped or waits. */
+    fun accept(fix: Fix, mode: String?): List<Pair<Fix, Boolean>> {
+        if (!fix.accuracy.isFinite() || fix.accuracy > MAX_ACCURACY || !fix.lat.isFinite() || !fix.lon.isFinite()) return emptyList()
+        val k = kept
+        if (k != null && agree(k, fix, mode)) {
+            // After a dropped jump, go on from the kept fix in a new part.
+            val jumped = pending.isNotEmpty()
+            pending.clear(); kept = fix; return listOf(fix to jumped)
+        }
+        if (pending.isNotEmpty() && !agree(pending.last(), fix, mode)) pending.clear()
+        pending.add(fix)
+        if (pending.size < (if (k == null) 2 else 3)) return emptyList()
+        val out = pending.mapIndexed { i, f -> f to (i == 0) }
+        kept = pending.last(); pending.clear()
+        return out
+    }
+}
+
 /** The private track store: the active recording as lines of JSON, and finished tracks as files. */
 internal object TrackStore {
     fun dir(context: Context) = File(context.filesDir, "tracks").apply { mkdirs() }
@@ -416,10 +459,12 @@ class MapGuide : Service(), LocationListener {
             state.writeText(JSONObject().put("startedAt", started).put("paused", !on).toString())
             gapNext = true
         }
+        filter.reset()
         android.util.Log.i("MapGuide", if (on) "Recording" else "Recording paused")
         GuideControl.send(TrackStore.status(this))
     }
     private var gapNext = true
+    private val filter = TrackFilter()
     /** Stop the service when there is nothing left to do. */
     fun idle() {
         if (route != null || recording) return
@@ -439,17 +484,24 @@ class MapGuide : Service(), LocationListener {
     override fun onLocationChanged(fix: Location) {
         val previous = last
         last = fix
-        if (recording) {
-            runCatching {
-                TrackStore.active(this).appendText(JSONArray().put(fix.latitude).put(fix.longitude)
-                    .put(if (fix.hasAltitude()) fix.altitude else JSONObject.NULL).put(fix.accuracy.toDouble())
-                    .put(fix.time).put(gapNext).toString() + "\n")
-                gapNext = false
-            }
-        }
         val r = route
         val update = JSONObject().put("type", "fix").put("lat", fix.latitude).put("lon", fix.longitude)
             .put("accuracy", fix.accuracy.toDouble()).put("time", fix.time)
+        if (recording) {
+            val kept = filter.accept(TrackFilter.Fix(fix.latitude, fix.longitude,
+                if (fix.hasAccuracy()) fix.accuracy.toDouble() else Double.NaN, fix.time), r?.mode)
+            runCatching {
+                // Altitude of this fix only; a fix that waited for others to agree is written without it.
+                val text = kept.joinToString("") { (f, part) ->
+                    JSONArray().put(f.lat).put(f.lon).put(if (f.time == fix.time && fix.hasAltitude()) fix.altitude else JSONObject.NULL)
+                        .put(f.accuracy).put(f.time).put(gapNext || part).toString().also { gapNext = false } + "\n"
+                }
+                if (text.isNotEmpty()) TrackStore.active(this).appendText(text)
+            }
+            if (kept.isEmpty()) android.util.Log.i("MapGuide", "Fix not recorded: accuracy ${fix.accuracy.roundToInt()} m or an impossible jump")
+            // The page draws the fixes the track keeps, and starts a new part where the track does.
+            update.put("recorded", kept.isNotEmpty()).put("part", kept.any { it.second })
+        }
         if (r != null && fix.accuracy <= 30) {
             val (gap, at) = r.progress(fix.latitude, fix.longitude, along, min(150.0, max(80.0, r.metres * .4))).let { it[0] to it[1] }
             val speak = !GuideControl.visible

@@ -237,7 +237,10 @@ test("Record a private track with pause and resume, follow it with off-track war
     const geo=navigator.geolocation;
     Object.defineProperty(navigator,"geolocation",{configurable:true,value:{...geo,getCurrentPosition:geo.getCurrentPosition,
         watchPosition(success){deliver=success;return 1;},clearWatch(){deliver=null;}}});
-    const fix=(x,y)=>{const [lat,lon]=degrees([x,y]);deliver?.({coords:{latitude:lat,longitude:lon,accuracy:5,altitude:1000},timestamp:Date.now()});fixes.push([x,y]);};
+    // Fixes 30 s apart, as a walk gives them: the recorder drops a fix that needs an impossible speed.
+    let clock=Date.now();
+    const fix=(x,y,accuracy=5)=>{const [lat,lon]=degrees([x,y]);clock+=30000;
+        deliver?.({coords:{latitude:lat,longitude:lon,accuracy,altitude:1000},timestamp:clock});fixes.push([x,y]);};
     const id=await openSynthetic();
     const ask=window.confirm;window.confirm=()=>true;
     try{
@@ -288,6 +291,33 @@ test("Record a private track with pause and resume, follow it with off-track war
         window.confirm=ask;
         Object.defineProperty(navigator,"geolocation",{configurable:true,value:geo});
         await regionFiles.remove(id);
+    }
+});
+
+test("The recorder drops a GPS jump and a poor fix, and keeps the next good fixes as a new part",async()=>{
+    let deliver=null,clock=Date.now();
+    const geo=navigator.geolocation;
+    Object.defineProperty(navigator,"geolocation",{configurable:true,value:{...geo,
+        watchPosition(success){deliver=success;return 1;},clearWatch(){deliver=null;}}});
+    // about 14 m between fixes 10 s apart: a walk
+    const fix=(lat,lon,accuracy=5)=>{clock+=10000;deliver?.({coords:{latitude:lat,longitude:lon,accuracy,altitude:null},timestamp:clock});};
+    try{
+        await trackRecorder.record(true);
+        fix(40.0000,-111.0);fix(40.0001,-111.0);fix(40.0002,-111.0);
+        fix(48.8000,-111.0);                    // 979 km away 10 s later: dropped
+        fix(40.0003,-111.0,400);                // 400 m accuracy: dropped
+        fix(40.0003,-111.0);                    // the walk goes on in a new part
+        let p=await trackRecorder.active();
+        assert.deepEqual(p.map(x=>x[0]),[40.0000,40.0001,40.0002,40.0003]);
+        assert.deepEqual(p.map(x=>x[5]),[true,false,false,true]);
+        // Three fixes that agree with one another far away: the phone moved, a new part starts there.
+        fix(41.0000,-111.0);fix(41.0001,-111.0);fix(41.0002,-111.0);
+        p=await trackRecorder.active();
+        assert.deepEqual(p.slice(4).map(x=>[x[0],x[5]]),[[41.0000,true],[41.0001,false],[41.0002,false]]);
+        assert.ok(trackRecorder.metres(p)<100,"The jump between parts is no distance");
+    }finally{
+        await trackRecorder.finish().then(id=>id && trackRecorder.remove(id));
+        Object.defineProperty(navigator,"geolocation",{configurable:true,value:geo});
     }
 });
 

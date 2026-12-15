@@ -361,8 +361,9 @@
     // Private track recording. Points stay on this device until the track is deleted.
     function trackUpdate(m){
         if(m.type==="status"){if(recording?.paused || !recording)trackGap=true;recording=m.recording?m:null;}
-        if(m.type==="fix" && recording && !recording.paused){
-            activeTrack.push([m.lat,m.lon,null,0,0,trackGap]);trackGap=false;recording.points=(recording.points||0)+1;
+        // The recorder drops a fix with poor accuracy or an impossible jump (recorded: false) and starts a new part after it.
+        if(m.type==="fix" && recording && !recording.paused && m.recorded!==false){
+            activeTrack.push([m.lat,m.lon,null,0,0,trackGap || !!m.part]);trackGap=false;recording.points=(recording.points||0)+1;
             // Refresh the recording panel only. Another panel on the Record tab (an explanation) stays.
             if(tab==="track" && $(".content h2")?.textContent==="Track recording")trackPanel(false);else render();
         }

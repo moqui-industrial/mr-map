@@ -45,5 +45,51 @@
         ]]></script></actions>
         <default-response type="none"/>
     </transition>
+    <!-- People › Circles (android/offline/people.js): the person's circles and pending invitations, as JSON
+        {circles, invitations} or {error: {code, message}}. The same services as the Circles screen. -->
+    <transition name="myCircles" method="get" read-only="true">
+        <actions><script><![CDATA[
+            const answer = (() => {
+                if (!ec.user.userId) return {status: 401, body: {error: {code: 'notSignedIn', message: ec.l10n.localize('Sign in to see your circles.')}}}
+                const out = ec.service.sync().name('mr.map.CircleServices.find#MyCircles').call() || {}
+                if (ec.message.hasError()) {
+                    ec.logger.warn('Map circles read failed: ' + ec.message.getErrorsString())
+                    ec.message.clearErrors()
+                    return {status: 500, body: {error: {code: 'failed', message: ec.l10n.localize('Could not load your circles. Try again.')}}}
+                }
+                return {status: 200, body: {circles: Array.from(out.circles || []).map(c => ({chatRoomId: c.chatRoomId, roomName: c.roomName})),
+                    invitations: Array.from(out.invitations || []).map(i => ({chatRoomInviteId: i.chatRoomInviteId, chatRoomId: i.chatRoomId,
+                        roomName: i.roomName, invitedByName: i.invitedByName}))}}
+            })()
+            ec.web.response.setStatus(answer.status)
+            ec.web.sendJsonResponse(answer.body)
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
+    <!-- People › Circles: create, invite, accept, decline or leave (CircleServices.update#Circle, which checks the caller).
+        {applied: true, circleId, invitationId} or {error: {code, message}} with the service's message. -->
+    <transition name="updateCircle" method="post">
+        <actions><script><![CDATA[
+            const p = ec.web.parameters
+            const answer = (() => {
+                if (!ec.user.userId) return {status: 401, body: {error: {code: 'notSignedIn', message: ec.l10n.localize('Sign in to change your circles.')}}}
+                const operation = String(p.operation || '')
+                if (!['create', 'invite', 'accept', 'decline', 'leave'].includes(operation))
+                    return {status: 400, body: {error: {code: 'badOperation', message: ec.l10n.localize('Circle or invitation unavailable')}}}
+                const out = ec.service.sync().name('mr.map.CircleServices.update#Circle').parameters({operation,
+                    roomName: p.roomName || null, chatRoomId: p.chatRoomId || null, invitee: p.invitee || null,
+                    chatRoomInviteId: p.chatRoomInviteId || null}).call() || {}
+                if (ec.message.hasError()) {
+                    const message = ec.message.getErrorsString()
+                    ec.message.clearErrors()
+                    return {status: 400, body: {error: {code: 'refused', message}}}
+                }
+                return {status: 200, body: {applied: true, circleId: out.circleId || null, invitationId: out.invitationId || null}}
+            })()
+            ec.web.response.setStatus(answer.status)
+            ec.web.sendJsonResponse(answer.body)
+        ]]></script></actions>
+        <default-response type="none"/>
+    </transition>
     <widgets><subscreens-panel id="map-panel" type="popup"/></widgets>
 </screen>

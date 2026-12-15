@@ -24,16 +24,39 @@ window.trackRecorder = (() => {
     const load = (name, fallback) => { try { return JSON.parse(localStorage.getItem(key + name)) ?? fallback; } catch (_) { return fallback; } };
     const store = (name, value) => value === null ? localStorage.removeItem(key + name) : localStorage.setItem(key + name, JSON.stringify(value));
     let watch = null, gap = true;
+    // As TrackFilter in MapGuide.kt: drop a fix with poor accuracy or one that needs an impossible speed (the car limit),
+    // start a part only when two fixes agree, and after a dropped jump start a new part when three fixes agree.
+    const MAX_ACCURACY = 50, MAX_SPEED = 70;
+    let kept = null, pending = [];
+    function agree(a, b) {
+        if (b[4] < a[4]) return false;
+        const k = Math.cos(a[0] * Math.PI / 180);
+        const d = Math.hypot((b[0] - a[0]) * 111110, (b[1] - a[1]) * 111320 * k);
+        return Math.max(0, d - a[3] - b[3]) / Math.max(1, (b[4] - a[4]) / 1000) <= MAX_SPEED;
+    }
+    function filter(p) {
+        if (!(p[3] <= MAX_ACCURACY)) return [];
+        if (kept && agree(kept, p)) { const jumped = pending.length > 0; pending = []; kept = p; return [[p, jumped]]; }
+        if (pending.length && !agree(pending[pending.length - 1], p)) pending = [];
+        pending.push(p);
+        if (pending.length < (kept ? 3 : 2)) return [];
+        const out = pending.map((f, i) => [f, i === 0]);
+        kept = p; pending = [];
+        return out;
+    }
     function follow() {
         const state = load("state", null);
         if (!state || state.paused || watch !== null || !navigator.geolocation?.watchPosition) return;
+        kept = null; pending = [];
         watch = navigator.geolocation.watchPosition(pos => {
             const {latitude, longitude, altitude, accuracy} = pos.coords;
-            const points = load("active", []);
-            points.push([latitude, longitude, Number.isFinite(altitude) ? altitude : null, accuracy, pos.timestamp || Date.now(), gap]);
-            gap = false;
-            store("active", points);
-            for (const f of listeners) f({type: "fix", lat: latitude, lon: longitude, accuracy});
+            const out = filter([latitude, longitude, Number.isFinite(altitude) ? altitude : null, accuracy, pos.timestamp || Date.now(), false]);
+            if (out.length) {
+                const points = load("active", []);
+                for (const [f, part] of out) { points.push([f[0], f[1], f[2], f[3], f[4], gap || part]); gap = false; }
+                store("active", points);
+            }
+            for (const f of listeners) f({type: "fix", lat: latitude, lon: longitude, accuracy, recorded: out.length > 0, part: out.some(x => x[1])});
         }, () => {}, {enableHighAccuracy: true, maximumAge: 0});
     }
     function unfollow() { if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null; }

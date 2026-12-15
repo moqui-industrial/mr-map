@@ -43,7 +43,11 @@ Choose **Share my location**, select a person or circle, then choose duration an
 **Find** matches part of a first name, last name, username or email address. One spelling mistake per word is allowed.
 Your circle members and chat contacts come first. If nobody matches, invite the person with a guest link by email, text or copy.
 Review who can see you and when sharing ends. Confirm in the app and in Android.
-Use **Stop** in People to end a share. Live updates require a network connection.
+Sharing needs notifications on for MR Map: Android shows a notification while it sends your location.
+Use **Stop** in People to end a share. **Pause** hides your position at once. **Resume** shares again with the same person or circle until the same end.
+Live updates require a network connection.
+Open **People → Circles** to create a circle, invite a person, accept or decline an invitation, and leave a circle.
+Joining a circle keeps your location private. A member who leaves no longer sees the circle's positions.
 Selecting a shared position keeps directions on the same map. Shared positions stay out of destination history.
 Emergency delivery and driving navigation are unverified.
 See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
@@ -78,6 +82,7 @@ When the pin is off the mapped ways, the route ends with a straight line to the 
 6. Tap **Record** to record a private track. Pause, resume and finish it there. A recording survives an app restart.
    After a phone restart it goes on by itself when location is set to **Allow all the time**. The app explains this before Android asks.
    Without that setting, a restart pauses the recording. The next time you open the app, a notice tells you to resume it.
+   The recording drops fixes with poor accuracy (over 50 m) and jumps that need an impossible speed. The next good fixes start a new part.
 7. In **Record**, open a track to show it, **Follow** it with off-track warnings, **Export GPX** to Downloads, or **Delete** it. **Import GPX** adds tracks, routes and waypoints.
 
 Choose **3D preview** to watch an animated car follow the walking route. Pause, replay or switch to 2D.

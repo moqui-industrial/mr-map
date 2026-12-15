@@ -21,6 +21,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
     const back=()=>action("home","arrow_back","People");
     let state={},mine=[],theirs=[],active=[],readAt=0,unknown=true,view="",generation=0,refreshId=0;
     let target=null,minutes=60,approx=false,end=0,saving=false,limit=24,rooms=[],users=[],termId=0,sent=null;
+    let paused=[],circleData={circles:[],invitations:[]},circle=null,invitees=[];
     const show=(title,subtitle,actions="",body="")=>{
         panel(title,subtitle,actions,'<div class="people-sheet">'+body+'</div>');
         render();
@@ -65,11 +66,19 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         const own=mine.filter(live);
         const status=unknown?"Sharing status unavailable":own.length?"Sharing with "+own.map(audience).join(", "):"Location private";
         let html=note?'<p role="status">'+escape(note)+'</p>':"";
+        if(note===NOTIFICATIONS_OFF)html+=action("notifications","notifications","Turn on notifications");
         for(const [i,s] of mine.entries()){
             if(!live(s))continue;
             html+='<div class="share-line"><span>'+escape(audience(s))+'<small>'+escape(precision(s.approximate)+" · "+ends(s))+
                 '</small><small>'+escape(active.includes(s.shareId)?"Sending from this phone":age(s))+'</small></span>'+
+                (load("sent")[s.shareId]?action("pause-"+i,"pause","Pause"):"")+
                 action("stop-"+i,"location_off","Stop","stop-share")+'</div>';
+        }
+        paused=pausedList();
+        for(const [i,p] of paused.entries()){
+            html+='<div class="share-line"><span>'+escape(p.label||"Paused share")+'<small>'+escape("Paused · nobody sees your location · "+
+                precision(p.approx)+" · until "+time(p.end))+'</small></span>'+
+                action("resume-"+i,"play_arrow","Resume")+action("forget-"+i,"close","Remove")+'</div>';
         }
         const peers=theirs.filter(live);
         html+='<div class="eyebrow">Shared with me</div>';
@@ -79,7 +88,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             html+='<button class="item" data-act="person-view-'+i+'"><span class="person-avatar">'+escape(label(s).slice(0,1))+
                 '</span><span>'+escape(label(s))+'<small>'+escape(age(s)+" · "+precision(s.approximate)+" · "+ends(s))+'</small></span></button>';
         }
-        html+=action("home","refresh","Refresh")+action("account","manage_accounts","Account");
+        html+=action("home","refresh","Refresh")+action("circles","groups","Circles")+action("account","manage_accounts","Account");
         show("People",status,action("choose","share_location","Share my location","primary"),html);
     }
     async function refresh(note=""){
@@ -205,8 +214,9 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             action("review","arrow_forward","Review","primary"));
         $(".approx input").onchange=e=>{approx=e.target.checked;};
     }
-    function review(){
-        view="review";end=Date.now()+minutes*60000;
+    // fixed: the end time of a paused share that resumes, else now plus the chosen duration
+    function review(fixed=0){
+        view="review";end=fixed||Date.now()+minutes*60000;
         show("Review sharing","3 of 3 · "+target.label,action("duration","arrow_back","Change"),
             '<p>'+escape(precision(approx)+" · Until "+time(end))+'</p>'+
             (target.room?"<p>Everyone in this circle, including future members, can see your location.</p>":"")+
@@ -214,9 +224,35 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             '<small>Android will ask before sending. Updates continue in the background until expiry or Stop. No trail is kept.</small>'+
             action("confirm","share_location","Share my location","primary"));
     }
+    // Shares started here ("sent") and paused shares ("paused"), per account, in this device's storage only.
+    const store=name=>"map.people."+name+"."+(state.current||"");
+    const load=name=>{try{const v=JSON.parse(localStorage.getItem(store(name))||"{}");return v && typeof v==="object"?v:{};}catch(_){return {};}};
+    const save=(name,v)=>localStorage.setItem(store(name),JSON.stringify(v));
+    function remember(shareId,settings){const sent=load("sent");sent[shareId]=settings;save("sent",sent);}
+    function pausedList(){
+        const paused=load("paused"),now=Date.now(),out=[];
+        for(const [k,p] of Object.entries(paused))if(Number(p?.end)>now)out.push({key:k,...p});else delete paused[k];
+        save("paused",paused);
+        return out;
+    }
+    // Pause: the share ends on the server, so nobody sees the position. Resume shares again with the same
+    // recipient, precision and end time, after the same review and Android confirmation.
+    async function pause(share){
+        const sent=load("sent"),settings=sent[share.shareId];
+        await stop(share.shareId);
+        delete sent[share.shareId];save("sent",sent);
+        if(!settings)return false;
+        const paused=load("paused");paused[share.shareId]={...settings,end:Number(share.thruDate)||settings.end};save("paused",paused);
+        return true;
+    }
     async function stop(id){
         await invoke("location_share_stop",{shareId:id}).catch(()=>{});
         await api("stopShare",{shareId:id},true);
+    }
+    const NOTIFICATIONS_OFF="Notifications are off for MR Map. Android shows a notification while your location is sent. Turn on notifications, then share again.";
+    // The host's notification check: false only when Android says notifications are off.
+    async function notificationsOff(){
+        try{const s=await host?.pushCheck?.();return s?.permission===false;}catch(_){return false;}
     }
     async function confirmShare(){
         if(saving || view!=="review" || !target)return;
@@ -224,8 +260,10 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         const id=generation,recipient=target;
         saving=true;
         const btn=$('[data-act="person-confirm"]');btn.disabled=true;
-        let note="Location sharing did not start.",created,link=null;
+        let note="Location sharing did not start. Check that location and notifications are on for MR Map.",created,link=null;
         try{
+            // Android shows a notification while the phone sends the location, so the share needs notifications on.
+            if(await notificationsOff()){note=NOTIFICATIONS_OFF;return;}
             const allowed=await invoke("location_allow",{exact:!approx});
             if(!allowed || !btn.isConnected || id!==generation || end<=Date.now())return;
             const one=recipient.link?{audienceTypeEnumId:"LsaLink"}:
@@ -237,6 +275,14 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             if(!created || !btn.isConnected || id!==generation || (recipient.link && !answer.linkUrl))throw Error();
             if(await invoke("location_share_start",{share:{shareId:created}})!=="started")throw Error();
             note="Sharing from this phone.";
+            // Kept on this device so Pause can resume the same share: recipient, precision and end time.
+            if(!recipient.link){
+                remember(created,{one,label:recipient.label,room:!!recipient.room,value:recipient.value,approx,end});
+                // a resumed share is no longer paused
+                const all=load("paused");
+                for(const [k,p] of Object.entries(all))if(p?.value===recipient.value && !!p.room===!!recipient.room)delete all[k];
+                save("paused",all);
+            }
             if(recipient.link)link={url:answer.linkUrl,pathOnly:!!answer.linkPathOnly,end};
         }catch(_){
             if(created)try{await stop(created);}catch(_){note="Could not confirm cancellation. Check the active share and tap Stop.";}
@@ -277,6 +323,73 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         show(label(share),age(share)+" · "+precision(share.approximate)+" · "+ends(share),
             (point(share)?action("directions","directions_walk","Directions","primary"):"")+back());
     }
+    // Circles: the component's myCircles and updateCircle answer JSON, or {error:{code,message}} with the reason.
+    async function circleCall(name,params,write=false){
+        const data=new URLSearchParams(params||{});
+        const opt={cache:"no-store",headers:{Accept:"application/json","X-Requested-With":"XMLHttpRequest"}};
+        if(write){opt.method="POST";opt.body=data;}
+        let res;
+        try{res=await request("/apps/Map/"+name+(!write && data.size?"?"+data:""),opt);}
+        catch(_){return {error:"Could not reach the server. Check your connection."};}
+        if(res.headers.get("X-Moqui-Offline"))return {error:"You are offline. Connect to change your circles."};
+        if(res.status===404)return {error:"This server has no circles."};
+        let answer=null;
+        try{answer=await res.json();}catch(_){}
+        if(res.ok && answer && !answer.error)return answer;
+        return {error:(typeof answer?.error?.message==="string" && answer.error.message)||"Could not change your circles. Try again."};
+    }
+    async function circles(note=""){
+        const id=++generation;
+        view="circles";circle=null;invitees=[];
+        show("Circles","Loading your circles…",back());
+        const found=await circleCall("myCircles");
+        if(id!==generation)return;
+        if(found.error)return show("Circles",found.error,back()+action("circles","refresh","Retry"));
+        circleData={circles:Array.isArray(found.circles)?found.circles:[],invitations:Array.isArray(found.invitations)?found.invitations:[]};
+        let html=note?'<p role="status">'+escape(note)+'</p>':"";
+        if(circleData.invitations.length){
+            html+='<div class="eyebrow">Invitations</div>';
+            for(const [i,v] of circleData.invitations.entries())
+                html+='<div class="share-line"><span>'+escape(v.roomName||"Circle")+'<small>'+escape("From "+(v.invitedByName||"a member"))+
+                    '</small></span>'+action("accept-"+i,"check","Accept")+action("decline-"+i,"close","Decline")+'</div>';
+        }
+        html+='<div class="eyebrow">Your circles</div>';
+        if(!circleData.circles.length)html+='<small>You are in no circle yet.</small>';
+        for(const [i,c] of circleData.circles.entries())
+            html+='<div class="share-line"><span>'+escape(c.roomName||"Circle")+'</span>'+
+                action("cinvite-"+i,"person_add","Invite")+action("leave-"+i,"logout","Leave")+'</div>';
+        html+='<form id="circle-new"><input aria-label="New circle name" placeholder="New circle name" required maxlength="100">'+
+            '<button type="submit">Create</button></form>'+
+            '<small>Joining a circle keeps your location private. If you share with a circle, members who join later can see it too.</small>';
+        const count=circleData.circles.length;
+        show("Circles",count===1?"1 circle":count+" circles",back(),html);
+        $("#circle-new").onsubmit=async e=>{
+            e.preventDefault();
+            const name=e.target.querySelector("input").value.trim();
+            if(!name)return;
+            const done=await circleCall("updateCircle",{operation:"create",roomName:name},true);
+            circles(done.error||"Circle created.");
+        };
+    }
+    function circleInvite(c){
+        view="circle-invite";circle=c;invitees=[];
+        show("Invite to "+(c.roomName||"circle"),"Find a person",action("circles","arrow_back","Circles"),
+            '<form id="circle-search"><input aria-label="Find a person" placeholder="Find a person" autocomplete="off" required minlength="2">'+
+            '<button type="submit">Find</button></form><div id="circle-results" aria-live="polite"></div>');
+        const form=$("#circle-search");
+        form.onsubmit=async e=>{
+            e.preventDefault();
+            const seq=++termId,term=form.querySelector("input").value.trim(),out=$("#circle-results");
+            if(term.length<2)return;
+            out.textContent="Finding people…";
+            const found=await findPeople(term);
+            if(seq!==termId || !form.isConnected)return;
+            invitees=Array.isArray(found.people)?found.people.filter(u=>u?.value):[];
+            out.innerHTML=found.error?'<p role="alert">'+escape(found.error)+'</p>':invitees.length?
+                invitees.map((u,i)=>action("cperson-"+i,"person",escape(u.label),"item")).join(""):
+                '<p>No account matches. Check the spelling.</p>';
+        };
+    }
     async function handle(key){
         if(key==="home")return open();
         if(key==="account")return account();
@@ -286,12 +399,45 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             return;
         }
         if(key==="choose")return choose();
+        if(key==="notifications"){
+            try{await host.pushCheckFix("notifications");}catch(_){home("Open Android Settings, then Apps, MR Map, Notifications, and turn them on.");}
+            return;
+        }
         if(key==="invite"){
             target={value:"link",label:"Guest link",link:true};minutes=Math.min(limit*60,60);approx=false;
             return duration();
         }
         if((key==="send" || key==="copy") && view==="link")return pass(key);
         const [type,i]=key.split("-");
+        if(key==="circles")return circles();
+        if((type==="accept" || type==="decline") && circleData.invitations[i]){
+            const done=await circleCall("updateCircle",{operation:type,chatRoomInviteId:circleData.invitations[i].chatRoomInviteId},true);
+            return circles(done.error||(type==="accept"?"You joined the circle. Your location stays private until you share.":"Invitation declined."));
+        }
+        if(type==="leave" && circleData.circles[i]){
+            const c=circleData.circles[i];
+            if(!confirm("Leave "+(c.roomName||"this circle")+"? You stop seeing its members' locations."))return;
+            const done=await circleCall("updateCircle",{operation:"leave",chatRoomId:c.chatRoomId},true);
+            return circles(done.error||"You left the circle.");
+        }
+        if(type==="cinvite" && circleData.circles[i])return circleInvite(circleData.circles[i]);
+        if(type==="cperson" && invitees[i] && circle){
+            const done=await circleCall("updateCircle",{operation:"invite",chatRoomId:circle.chatRoomId,invitee:invitees[i].value},true);
+            return circles(done.error||"Invitation sent to "+invitees[i].label+".");
+        }
+        if(type==="pause" && mine[i]){
+            try{const kept=await pause(mine[i]);return refresh(kept?"Sharing paused. Nobody sees your location.":"Sharing stopped.");}
+            catch(_){return home("Could not confirm Pause. Reconnect and try again.");}
+        }
+        if(type==="forget" && paused[i]){
+            const all=load("paused");delete all[paused[i].key];save("paused",all);return home("Paused share removed.");
+        }
+        if(type==="resume" && paused[i]){
+            const p=paused[i];
+            if(Number(p.end)<=Date.now())return home("That share has ended.");
+            target={value:p.value,label:p.label,room:p.room};approx=!!p.approx;
+            return review(Number(p.end));
+        }
         if(type==="stop" && mine[i]){
             const id=mine[i].shareId;
             try{await stop(id);return refresh("Sharing stopped.");}

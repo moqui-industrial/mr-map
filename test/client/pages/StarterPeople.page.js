@@ -159,3 +159,85 @@ test("Find shows the search's own error, ranks a circle member and invites by gu
     people.leave();
     field.remove();
 });
+
+test("Circles: create, invite, accept and leave; Pause hides a share and Resume asks again; notifications off says why",async()=>{
+    const field=document.createElement("main");
+    field.id="field";
+    field.innerHTML='<canvas></canvas><div id="people-pins"></div><div class="panel"><div class="content"></div><span id="people-status"></span></div>';
+    document.body.append(field);
+    const get=s=>field.querySelector(s),posts=[];
+    let shares=[],notifications=true,started=0,stopped=[];
+    const circles={circles:[{chatRoomId:"R1",roomName:"Trail group"}],invitations:[{chatRoomInviteId:"I1",chatRoomId:"R2",roomName:"Camp",invitedByName:"Test Friend"}]};
+    const people=window.mapPeople({field,escape:s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]),
+        render(){},focus(){},directions(){},
+        panel(title,subtitle,actions,body){get(".content").innerHTML=title+" "+subtitle+actions+body;},
+        button(id,icon,label,style){return '<button class="'+style+'" data-act="'+id+'" aria-label="'+label+'">'+label+'</button>';},
+        host:{state:async()=>({signedIn:true,current:"circles-test",deviceMode:"choose"}),pushCheck:async()=>({permission:notifications}),pushCheckFix:async()=>{}},
+        invoke:async(cmd,args)=>{
+            if(cmd==="location_allow")return true;
+            if(cmd==="location_share_start"){started++;return "started";}
+            if(cmd==="location_share_stop"){stopped.push(args.shareId);return null;}
+            return shares.map(s=>s.shareId);
+        },
+        request:async(url,options)=>{
+            const key=url.split("/").pop().split("?")[0];
+            if(key==="myCircles")return new Response(JSON.stringify(circles));
+            if(key==="updateCircle"){posts.push(Object.fromEntries(options.body));return new Response(JSON.stringify({applied:true}));}
+            if(key==="sharePeople")return new Response(JSON.stringify({people:[{value:"u2",label:"Test Friend"}]}));
+            if(key==="locationShares")return new Response(JSON.stringify({locationShares:shares}));
+            if(key==="shareTargets")return new Response(JSON.stringify({rooms:[{value:"R1",label:"Trail group"}],maxShareHours:24}));
+            if(key==="createShare"){
+                const p=Object.fromEntries(options.body);
+                shares=[{shareId:"S"+(started+1),role:"owner",thruDate:p.thruDate,audience:[{name:"Trail group"}]}];
+                return new Response(JSON.stringify({applied:true,shareId:shares[0].shareId}));
+            }
+            if(key==="stopShare"){shares=[];return new Response(JSON.stringify({applied:true}));}
+            throw Error("Unexpected request "+key);
+        }});
+    const ask=window.confirm;window.confirm=()=>true;
+    try{
+        localStorage.removeItem("map.people.paused.circles-test");localStorage.removeItem("map.people.sent.circles-test");
+        await people.open();
+        await people.handle("circles");
+        assert.ok(field.textContent.includes("Trail group") && field.textContent.includes("From Test Friend"),field.textContent);
+        get("#circle-new input").value="New walkers";
+        get("#circle-new").requestSubmit();
+        for(let i=0;i<50 && !posts.length;i++)await new Promise(requestAnimationFrame);
+        assert.deepEqual(posts.shift(),{operation:"create",roomName:"New walkers"});
+        await people.handle("accept-0");
+        assert.deepEqual(posts.shift(),{operation:"accept",chatRoomInviteId:"I1"});
+        await people.handle("cinvite-0");
+        get("#circle-search input").value="Test";
+        get("#circle-search").requestSubmit();
+        for(let i=0;i<50 && !get('[data-act="person-cperson-0"]');i++)await new Promise(requestAnimationFrame);
+        await people.handle("cperson-0");
+        assert.deepEqual(posts.shift(),{operation:"invite",chatRoomId:"R1",invitee:"u2"});
+        assert.ok(field.textContent.includes("Invitation sent to Test Friend."),field.textContent);
+        await people.handle("leave-0");
+        assert.deepEqual(posts.shift(),{operation:"leave",chatRoomId:"R1"});
+        // Notifications off: no share is made, and the sheet says why with a way to fix it.
+        notifications=false;
+        await people.handle("choose");await people.handle("room-0");await people.handle("review");await people.handle("confirm");
+        assert.equal(started,0);
+        assert.ok(field.textContent.includes("Notifications are off for MR Map"),field.textContent);
+        assert.ok(get('[data-act="person-notifications"]'));
+        notifications=true;
+        await people.handle("choose");await people.handle("room-0");await people.handle("review");await people.handle("confirm");
+        assert.equal(started,1);
+        assert.ok(get('[data-act="person-pause-0"]'),field.textContent);
+        await people.handle("pause-0");
+        assert.deepEqual(stopped,["S1"]);
+        assert.ok(field.textContent.includes("Sharing paused. Nobody sees your location."),field.textContent);
+        assert.ok(field.textContent.includes("Paused · nobody sees your location"),field.textContent);
+        await people.handle("resume-0");
+        assert.ok(field.textContent.includes("Review sharing"),field.textContent);
+        await people.handle("confirm");
+        assert.equal(started,2);
+        assert.ok(!field.textContent.includes("Paused ·"),field.textContent);
+    }finally{
+        window.confirm=ask;
+        localStorage.removeItem("map.people.paused.circles-test");localStorage.removeItem("map.people.sent.circles-test");
+        people.leave();
+        field.remove();
+    }
+});

@@ -116,6 +116,8 @@
 #field .people-sheet #people-login {display:grid;gap:10px}
 #field .people-sheet input:not([type=checkbox]),#field .people-sheet select {display:block;min-width:0;width:100%;height:46px;background:transparent;color:inherit;border-radius:12px;border:1px solid #708381;padding:0 12px;font:inherit;font-size:16px}
 #field .share-line,#field .times,#field .approx {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 0}
+#field .share-line > span {flex:1;min-width:0}
+#field .share-line > button {flex:none;white-space:nowrap;overflow-wrap:normal}
 #field .times {flex-wrap:wrap;justify-content:flex-start}
 #field .times button {background:#e5f2ee;color:#124e4a}
 #field .times button[aria-pressed=true] {background:#12564d;color:white}
