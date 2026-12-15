@@ -519,5 +519,22 @@
         }
         return hits.sort((a,b)=>a.rank-b.rank||a.gap-b.gap);
     }
-    window.localMap = {retailMatches,projection,distance,index,fold,category,states,placeMatcher,springMatcher};
+    // Latitude and longitude typed as "37.74, -119.57", "37.74 -119.57" or "37.74 N 119.57 W".
+    function coordinates(text) {
+        const t = String(text||"").trim().replace(/[°º]/g," ").replace(/\s+/g," ");
+        const m = /^([NS])? ?([+-]?\d{1,3}(?:\.\d+)?) ?([NS])? ?([,;]|\s) ?([EW])? ?([+-]?\d{1,3}(?:\.\d+)?) ?([EW])?$/i.exec(t);
+        if (!m) return null;
+        const [, ns1, a, ns2, sep, ew1, b, ew2] = m;
+        const marked = ns1 || ns2 || ew1 || ew2;
+        if ((ns1 && ns2) || (ew1 && ew2)) return null;
+        if (sep === " " && !marked && !(a.includes(".") && b.includes("."))) return null;
+        let lat = +a, lon = +b;
+        const ns = (ns1 || ns2 || "").toUpperCase(), ew = (ew1 || ew2 || "").toUpperCase();
+        if (ns && (a.startsWith("-") || a.startsWith("+"))) return null;
+        if (ew && (b.startsWith("-") || b.startsWith("+"))) return null;
+        if (ns === "S") lat = -lat;
+        if (ew === "W") lon = -lon;
+        return {lat, lon, valid: Math.abs(lat) <= 90 && Math.abs(lon) <= 180};
+    }
+    window.localMap = {coordinates,retailMatches,projection,distance,index,fold,category,states,placeMatcher,springMatcher};
 })();

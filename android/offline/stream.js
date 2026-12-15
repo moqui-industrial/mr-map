@@ -397,7 +397,11 @@ window.streetStream=(()=>{
                 while(live() && missing.length){
                     const tile=missing.shift();
                     try{
-                        const result=await pm.getZxy(14,tile.x,tile.y);
+                        // A network read without an answer must not hold the search.
+                        let wait;
+                        const result=await Promise.race([pm.getZxy(14,tile.x,tile.y),
+                            new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("Tile read timed out")),window.mapTileLimit||10000);})])
+                            .finally(()=>clearTimeout(wait));
                         if(!live())return;
                         const bytes=result?.data||new ArrayBuffer(0);
                         if(bytes.byteLength>8388608)throw Error("Large search tile");

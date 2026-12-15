@@ -733,12 +733,16 @@
             if(!current())return;
             const rows=results.map((p,i)=>'<button class="item" data-act="pick'+i+'"><b>'+(i+1)+'</b><span>'+escape(p.name)+
                 '<small>'+escape(p.kind)+'</small></span><strong>'+metres(p.gap)+'</strong></button>').join("");
-            panel(title,(useGPS?"My location":"Visible map")+" · "+(status||"Straight line"),"",
+            const searching=status==="Searching…";
+            panel(title,(useGPS?"My location":"Visible map")+" · "+(rows||searching?status||"Straight line":"Nothing found"+(status?" · "+status:"")),"",
                 button("near-gps","my_location","Near me")+
                 (rows||'<p>'+(status==="Searching…"?status:"No matches in this view. Move or zoom the map.")+'</p>'),true);
             render();
         }
         show(clipped?"Searching…":"");
+        let finished=false;
+        const finish=status=>{finished=true;clearTimeout(guard);show(status);};
+        const guard=setTimeout(()=>{if(!finished)finish(results.length?"Results so far · Some maps did not answer":"Nothing found in time · Some maps did not answer");},window.mapSearchLimit||12000);
         const [w,s,e,n]=bounds;
         if(!localMap.category(text) && text.trim().length>=3){
             try{
@@ -808,7 +812,7 @@
             const hits=visibleHits(localMap.index({...shown,edges:[]}),text,origin,box);
             if(hits.length){merge(hits);show("Straight line");}
         }
-        if(!stream || (!thermal && !trails && !clipped && results.length))return show(thermal?"Mapped springs · Access unknown":clipped?"Partial map coverage":"");
+        if(!stream || (!thermal && !trails && !clipped && results.length))return finish(thermal?"Mapped springs · Access unknown":clipped?"Partial map coverage":"");
         let status;
         try{
             status=await stream.search(bounds,/\d/.test(text)?"addresses":"places",project,box,streaming,current,places=>{
@@ -816,7 +820,7 @@
                 if(hits.length){merge(hits);show("Searching…");}
             });
         }catch(_){status="Partial map coverage";}
-        show(thermal && results.length?"Mapped springs · Access unknown":status);
+        finish(thermal && results.length?"Mapped springs · Access unknown":status);
     }
     async function searchAddress(text,target){
         const current=()=>target.isConnected && $("input").value.trim()===text.trim();
@@ -847,7 +851,7 @@
         }
         if(!current())return;
         if(hits.length)return list("Address results",hits.sort((a,b)=>distance(a.point,origin)-distance(b.point,origin)).slice(0,24));
-        $(".content small").textContent=status||"No exact address in this area. Check the street and city.";
+        $(".content small").textContent="No address found"+(status?" · "+status:". Check the street and city.");
     }
     let venues,retail;
     async function branches(text,origin,bounds){
@@ -906,16 +910,59 @@
         }
         if(!hits.length && !city)return false;
         hits.sort((a,b)=>a.rank-b.rank||a.gap-b.gap);
-        $(".content small").textContent=hits.length?"Places":status||"No matching places near the city center";
+        $(".content small").textContent=hits.length?"Places":"No matching places near the city center"+(status?" · "+status:"");
         for(const hit of hits.slice(0,24)){
             $("#business").append(sectionRow(hit.name,hit.kind,()=>select(hit)));
         }
         return true;
     }
+    // Typed coordinates never wait for a map read. They work in the overview, with no download and in any map.
+    function showCoordinates({lat,lon,valid},submitted){
+        areas=[];others=[];results=[];
+        if(!valid)return panel("Search results","Nothing found. Latitude is -90 to 90 and longitude is -180 to 180.");
+        const point=project(lat,lon),label=lat.toFixed(5)+", "+lon.toFixed(5),here=!outside && inside(point);
+        const covers=([w,s,e,n])=>lon>=w && lon<=e && lat>=s && lat<=n;
+        results=[{name:label,kind:"Coordinates",point}];
+        panel("Search results",here?"Coordinates · "+regionName:"Coordinates · Outside the open map","",
+            '<button class="item" data-act="pick0">'+icon("location_on")+'<span>'+escape(label)+'<small>'+
+            (here?"Show on map":"Show on map · Get detail in Maps → Download")+'</small></span></button><div id="other"></div>');
+        const target=$("#other");
+        const open=(id,name)=>target.append(sectionRow("Open "+name,"Offline map at "+label,async()=>{
+            await chooseArea(id);
+            if(activeId===id)select({name:label,kind:"Coordinates",point:project(lat,lon)});
+        }));
+        if(!here)for(const area of bundled)if(area.id!==activeId && covers(area.bounds))open(area.id,area.name);
+        if(!here)regionFiles.list().then(async ids=>{
+            for(const id of ids){
+                if(id===activeId || !covers(JSON.parse(id)) || !target.isConnected)continue;
+                const entry=await regionFiles.read(id).catch(()=>null);
+                if(target.isConnected)open(id,entry?.name||"walking section");
+            }
+        }).catch(()=>{});
+        if(submitted && here)select(results[0]);
+    }
+    // Every search ends with results or a reason. A read that never answers stops at the limit.
+    const pendingStatus=/…$/;
+    async function settle(target,text,body){
+        const live=()=>target.isConnected && $("input").value.trim()===text.trim();
+        let timer,outcome;
+        const limit=new Promise(resolve=>{timer=setTimeout(()=>resolve("timeout"),window.mapSearchLimit||12000);});
+        try{outcome=await Promise.race([body(),limit]);}catch(_){outcome="error";}
+        clearTimeout(timer);
+        const small=$(".content small");
+        if(!live() || !small || !pendingStatus.test(small.textContent))return;
+        const found=results.length+others.length+areas.length+target.childElementCount+($("#business")?.childElementCount||0);
+        small.textContent=found?(outcome==="timeout"?"Results so far · Some maps did not answer":"Available offline"):
+            outcome==="timeout"?"Nothing found in time. Some maps did not answer.":
+            outcome==="error"?"Nothing found. Some maps could not be searched.":
+            "Nothing found. Check the spelling, or download this area in Maps.";
+    }
     function search(text,submitted=true,spoken=false){
         clearTimeout(searchTimer);locationRequest++;$(".notice").textContent="";
         tab="explore"; if($("input").value!==text)$("input").value=text;
         const q=window.localMap.fold(text);
+        const position=window.localMap.coordinates(text);
+        if(position)return showCoordinates(position,submitted);
         if(window.localMap.category(text) || (submitted && q.endsWith(" near me"))){
             const useGPS=q.endsWith(" near me") || (gps && distance(gps,center)<10 && Date.now()-fixTime<=60000);
             return nearbyPlaces(text,useGPS&&gps?gps:center,useGPS);
@@ -936,7 +983,7 @@
             return;
         }
         // A new panel detaches the old target. Do not replace newer results after an asynchronous read.
-        searchTimer=setTimeout(async()=>{
+        searchTimer=setTimeout(()=>settle(target,text,async()=>{
             if(!target.isConnected)return;
             if(q.length>=3 && !/^\d+ /.test(q) && !areas.length){
                 try{
@@ -1030,8 +1077,8 @@
                 if(q.length>=3)return nearbyPlaces(text);
             }
             if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length||target.childElementCount?"Available offline":
-                incomplete?"Some maps could not be searched":"No matches in offline maps. Check coverage in Maps.";
-        },160);
+                incomplete?"Nothing found. Some maps could not be searched.":"Nothing found in offline maps. Check coverage in Maps.";
+        }),160);
     }
     async function chooseArea(id,hit){
         if(hit && (destination || (from && !itinerary))){
