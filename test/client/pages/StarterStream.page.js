@@ -289,7 +289,7 @@ test("Wide place searches cover the viewport without requesting every street til
         assert.equal(sides.size,4);
     }
 });
-test("Use a saved walking network for an outside pin and keep guidance on the same map",async()=>{
+test("Use a saved walking network for an outside pin, reach the pin and keep guidance on the same map",async()=>{
     const field=document.getElementById("field"),get=s=>field.querySelector(s);
     const click=key=>get('[data-act="'+key+'"]').click();
     const wait=check=>new Promise(resolve=>{
@@ -317,9 +317,10 @@ test("Use a saved walking network for an outside pin and keep guidance on the sa
         const [latitude,longitude]=grid.degrees(start);
         window.startupFix.success({coords:{latitude,longitude,accuracy:4}});
         await wait(()=>get("h2").textContent!=="Finding a walking route");
-        assert.ok(get('[data-act="use-path"]'),get(".content").textContent);
-        assert.ok(!get('[data-act="guide"]'));
-        click("use-path");
+        // The route reaches the pin with a marked straight leg, and Start is available at once.
+        assert.ok(get('[data-act="guide"]'),get(".content").textContent);
+        assert.ok(get(".content").textContent.includes("The last 80 m to "+name+" has no mapped path"),get(".content").textContent);
+        assert.ok(get("h2").textContent.startsWith("480 m"),get("h2").textContent);
         Object.assign(walkGuide,{enable:async()=>{},prepare:()=>{},say:()=>{}});
         navigator.geolocation.watchPosition=()=>{watching=true;return 8;};
         navigator.geolocation.clearWatch=()=>{};

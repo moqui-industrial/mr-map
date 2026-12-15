@@ -332,10 +332,14 @@
                 itinerary.track?picked.name+" · Track · "+distanceLabel(from.point)+" to start":
                 itinerary.trail?picked.name+(itinerary.loop?" · Loop":" · Mapped section")+" · "+distanceLabel(from.point)+" to start":
                 itinerary.approach?"To mapped path · "+metres(itinerary.approach)+" from "+picked.name:
+                itinerary.unmapped?from.name+" → "+picked.name:
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin",
                 (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute"):button("guide","navigation","Start","primary"))+
                 (!tracking && itinerary.reverse?button("reverse-trail","swap_horiz","Reverse"):"")+
                 (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"),
+                (itinerary.unmapped?.end||itinerary.unmapped?.start?"<p>"+escape([itinerary.unmapped.start?"The first "+metres(itinerary.unmapped.start)+" from the start":"",
+                    itinerary.unmapped.end?"the last "+metres(itinerary.unmapped.end)+" to "+picked.name:""].filter(Boolean).join(" and ").replace(/^t/,"T")+
+                    " has no mapped path. It is a straight line on the map. Check access.")+"</p>":"")+
                 routeClimb(itinerary));
             if(itinerary.climb?.profile)terrain.drawProfile($("#profile"),itinerary.climb.profile);
         } else if(picked) {
@@ -591,9 +595,25 @@
         };
         return routeRequest();
     }
+    // The route reaches the pin: a short straight leg joins the pin to the nearest mapped way at each end.
+    // The note says that this part has no mapped path. Start stays available.
+    function reachPin(route,start,end){
+        if(!route || route.trail || route.plan)return route;
+        const gapEnd=route.approach??route.endGap??0,gapStart=route.startGap??0;
+        if(gapEnd>175 || gapStart>65)return route;
+        const line=route.line.slice(),steps=route.steps.slice();
+        if(gapStart>1){line.unshift(start);for(const s of steps)if(Number.isFinite(s.offset) && s!==steps[0])s.offset+=gapStart;}
+        if(gapEnd>1){
+            line.push(end);
+            steps.push({point:end,name:"",metres:gapEnd,offset:(route.metres||0)+gapStart,cue:"straight",label:"Walk "+Math.round(gapEnd)+" m to the destination"});
+        }
+        return {...route,line,steps,metres:(route.metres||0)+(gapStart>1?gapStart:0)+(gapEnd>1?gapEnd:0),incomplete:false,accepted:true,
+            approach:undefined,unmapped:{start:gapStart>1?gapStart:0,end:gapEnd>1?gapEnd:0}};
+    }
     function showWalk(p){
         const direct=api.route(p.point,destination.point);
-        const route=(!direct || direct.incomplete)?api.pathApproach(p.point,destination.point)||direct:direct;
+        const found=(!direct || direct.incomplete)?api.pathApproach(p.point,destination.point)||direct:direct;
+        const route=reachPin(found,p.point,destination.point);
         if(!route){
             const gap=[p.point,destination.point].find(q=>!regionFiles.covers(data,q));
             if(gap)return missingMap(gap,(gap===p.point?"The start":"The destination")+" is outside your downloaded walking maps.");
@@ -1314,7 +1334,8 @@
                 cueText="Waiting for a reliable position";
                 if(result.status==="pause" && lastStatus!=="pause")say("pause");
             }else if(result.status==="lost"){
-                const updated=!itinerary.trail && api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
+                const raw=!itinerary.trail && api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
+                const updated=itinerary.unmapped && raw?reachPin(raw.incomplete?api.pathApproach(p,picked.point)||raw:raw,p,picked.point):raw;
                 if(updated && !updated.incomplete){
                     if(itinerary.approach)Object.assign(updated,{approach:itinerary.approach,accepted:true});
                     itinerary=updated;track=walkGuide.tracker(updated);guideService(updated);walkGuide.prepare(updated.steps);say("reroute",updated.steps[0]);cueText="Route updated";
