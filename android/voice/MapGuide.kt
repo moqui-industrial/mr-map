@@ -2,8 +2,10 @@ package org.moqui.mobile
 
 import android.annotation.SuppressLint
 import android.app.*
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
@@ -76,7 +78,27 @@ internal object TrackStore {
             o.put("paused", st.optBoolean("paused", true) || MapGuide.instance?.recording != true)
                 .put("startedAt", st.optLong("startedAt")).put("points", file.useLines { it.count() })
         }
-        return o.put("guiding", MapGuide.instance?.route != null)
+        restart(context)?.let { o.put("restart", it) }
+        return o.put("guiding", MapGuide.instance?.route != null).put("background", background(context))
+    }
+    /** Location "Allow all the time": the condition to resume a recording after a phone restart. */
+    fun background(context: Context) = Build.VERSION.SDK_INT < 29 ||
+        (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+            context.checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED)
+    /** What happened to a recording at the last phone restart: "resumed" or "paused", until the page reads it. */
+    private fun restartFile(context: Context) = File(dir(context), "restart.json")
+    fun restart(context: Context): String? = runCatching { JSONObject(restartFile(context).readText()).optString("state") }.getOrNull()
+        ?.takeIf { it == "resumed" || it == "paused" }
+    fun restart(context: Context, value: String?) {
+        if (value == null) restartFile(context).delete()
+        else restartFile(context).writeText(JSONObject().put("state", value).put("at", System.currentTimeMillis()).toString())
+    }
+    fun running(context: Context) = active(context).exists() &&
+        runCatching { !JSONObject(state(context).readText()).optBoolean("paused", true) }.getOrDefault(false)
+    /** Keep the points and mark the recording paused. */
+    fun pause(context: Context) {
+        val started = runCatching { JSONObject(state(context).readText()).optLong("startedAt") }.getOrDefault(0L)
+        state(context).writeText(JSONObject().put("paused", true).put("startedAt", started).toString())
     }
     fun points(file: File): JSONArray {
         val out = JSONArray()
@@ -150,6 +172,28 @@ internal object GuideControl {
             file
         }.getOrNull()
     }
+    // Ask for location "Allow all the time" after the page has explained why. From Android 11 the request opens
+    // the app's location setting. When Android no longer shows the request, open the app settings instead.
+    private fun background(activity: MainActivity) {
+        val bg = android.Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        val prefs = activity.getSharedPreferences("map.guide", Context.MODE_PRIVATE)
+        try {
+            when {
+                TrackStore.background(activity) -> {}
+                activity.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ->
+                    send(JSONObject().put("type", "error").put("message", "Allow precise location while using MR Map first."))
+                !prefs.getBoolean("asked", false) || activity.shouldShowRequestPermissionRationale(bg) -> {
+                    prefs.edit().putBoolean("asked", true).apply()
+                    activity.requestPermissions(arrayOf(bg), GUIDE_NOTICE)
+                }
+                else -> activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", activity.packageName, null)))
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("MapGuide", "Background request failed: " + e.javaClass.simpleName)
+            send(JSONObject().put("type", "error").put("message", "Open Android settings → Apps → MR Map → Location → Allow all the time."))
+        }
+    }
     fun attach(view: WebView, activity: MainActivity) {
         WebViewCompat.addWebMessageListener(view, "mapGuide", setOf(GUIDE_ORIGIN)) { _, msg, _, top, reply ->
             if (!top) return@addWebMessageListener
@@ -167,8 +211,9 @@ internal object GuideControl {
                 }
                 "stop-guide" -> { pending = null; service?.stopGuide() }
                 "record" -> if (service != null) service.record(true) else launch(activity, "record")
-                "pause" -> service?.record(false) ?: TrackStore.state(activity).writeText(JSONObject().put("paused", true)
-                    .put("startedAt", runCatching { JSONObject(TrackStore.state(activity).readText()).optLong("startedAt") }.getOrDefault(0L)).toString())
+                "pause" -> service?.record(false) ?: TrackStore.pause(activity)
+                "restart-read" -> { TrackStore.restart(activity, null); send(TrackStore.status(activity)) }
+                "background" -> background(activity)
                 "finish" -> { service?.record(false); val id = TrackStore.finish(activity); service?.idle()
                     send(JSONObject().put("type", "finished").put("id", id ?: JSONObject.NULL)) }
                 "status" -> send(TrackStore.status(activity))
@@ -226,6 +271,7 @@ class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
             else startForeground(GUIDE_NOTICE, first)
         } catch (e: Exception) {
             android.util.Log.w("MapGuide", "Foreground refused: " + e.javaClass.simpleName)
+            if (intent?.action == "boot") MapBoot.paused(this)
             stopSelf(); return START_NOT_STICKY
         }
         if (speech == null) speech = TextToSpeech(this, this)
@@ -241,6 +287,8 @@ class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
         when (intent?.action) {
             "guide" -> GuideControl.pending?.let { guide(it) }
             "record" -> record(true)
+            "boot" -> { record(true); TrackStore.restart(this, "resumed")
+                notifications.notify(GUIDE_NOTICE, notice("Recording resumed after the phone restarted")) }
             // Restarted by Android after the process was stopped: continue an unpaused recording.
             null -> if (TrackStore.active(this).exists() && runCatching {
                     !JSONObject(TrackStore.state(this).readText()).optBoolean("paused", true) }.getOrDefault(false)) record(true)
@@ -353,5 +401,40 @@ class MapGuide : Service(), LocationListener, TextToSpeech.OnInitListener {
         speech?.shutdown()
         lock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
+    }
+}
+
+/** After a phone restart, resume a recording that was on. Without background location, pause it and say so. */
+class MapBoot : BroadcastReceiver() {
+    companion object {
+        private const val CHANNEL = "recording-restart"
+        fun paused(context: Context) {
+            TrackStore.pause(context)
+            TrackStore.restart(context, "paused")
+            android.util.Log.i("MapGuide", "Recording paused by a phone restart")
+            runCatching {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                manager.createNotificationChannel(NotificationChannel(CHANNEL, "Recording after restart", NotificationManager.IMPORTANCE_DEFAULT))
+                val open = PendingIntent.getActivity(context, GUIDE_NOTICE + 1, Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                manager.notify(GUIDE_NOTICE + 1, Notification.Builder(context, CHANNEL)
+                    .setContentTitle("Recording paused by a phone restart")
+                    .setContentText("Open MR Map to resume it. Your points are saved.")
+                    .setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentIntent(open).setAutoCancel(true).build())
+            }
+        }
+    }
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED || !TrackStore.running(context)) return
+        if (TrackStore.background(context)) {
+            try {
+                context.startForegroundService(Intent(context, MapGuide::class.java).setAction("boot"))
+                android.util.Log.i("MapGuide", "Resuming the recording after a phone restart")
+                return
+            } catch (e: Exception) {
+                android.util.Log.w("MapGuide", "Could not resume after restart: " + e.javaClass.simpleName)
+            }
+        }
+        paused(context)
     }
 }

@@ -28,6 +28,9 @@
 #field .credit {position:absolute;bottom:100%;left:15px;font-size:10px;line-height:20px;background:#ffffffdf;border-radius:4px;padding:0 6px}
 #field .notice {position:absolute;bottom:calc(100% + 28px);left:12px;right:12px;background:#163833;color:white;border-radius:13px;padding:12px;box-shadow:var(--shade)}
 #field .notice:empty {display:none}
+#field .alert {position:absolute;bottom:calc(100% + 28px);left:12px;right:12px;background:#fff4e0;color:#3d2a00;border:1px solid #e0a33a;border-radius:13px;padding:10px 12px;box-shadow:var(--shade);z-index:2}
+#field .alert[hidden] {display:none}
+#field .alert p {margin:0 0 6px}
 #field .eyebrow {font-size:11px;letter-spacing:1.3px;font-weight:750;color:var(--ink);text-transform:uppercase;margin-bottom:4px}
 #field .danger {color:#ab3823}
 #field .loading {position:absolute;top:45%;width:100%;text-align:center;padding:24px}

@@ -64,7 +64,9 @@ Tap a numbered pin or row for directions. Missing tiles load when streaming is e
 3. If the route stops short, check the marked path. Select **Use path endpoint** only to navigate to that point.
 4. Tap **Steps** to hear a preview. Choose **Start** with GPS permission. On Android, guidance goes on with the screen locked: off-route warnings use voice and vibration.
 5. Use **Saved → Destinations** to review or clear this map’s local history.
-6. Tap **Record** to record a private track. Pause, resume and finish it there. A recording survives an app restart; after a phone restart, resume it in **Record**.
+6. Tap **Record** to record a private track. Pause, resume and finish it there. A recording survives an app restart.
+   After a phone restart it goes on by itself when location is set to **Allow all the time**. The app explains this before Android asks.
+   Without that setting, a restart pauses the recording. The next time you open the app, a notice tells you to resume it.
 7. In **Record**, open a track to show it, **Follow** it with off-track warnings, **Export GPX** to Downloads, or **Delete** it. **Import GPX** adds tracks, routes and waypoints.
 
 Choose **3D preview** to watch an animated car follow the walking route. Pause, replay or switch to 2D.

@@ -362,13 +362,25 @@
             recording=await trackRecorder.status();
             if(!recording.recording){recording=null;return;}
             activeTrack=(await trackRecorder.active()).map(p=>[p[0],p[1]]);
-            if(recording.paused){
+            const restart=recording.restart;
+            if(restart)trackRecorder.restartRead?.().catch(()=>{});
+            // A restart note stays on screen until the user opens Record or closes it.
+            if(restart==="resumed" && !recording.paused)restartAlert("The phone restarted. Your recording went on after the restart.");
+            else if(restart==="paused")restartAlert("The phone restarted during your recording. It is paused and its points are saved. Open Record to resume it."+
+                (recording.background===false?" To resume on its own after a restart, allow location all the time in Record.":""));
+            else if(recording.paused){
                 const text="A track recording is paused. Open Record to resume or finish it.";
                 if($(".notice"))toast(text);else trackNotice=text;
             }
             else if(!trackRecorder.native)trackRecorder.resume();
             render();
         }catch(_){recording=null;}
+    }
+    function restartAlert(text){
+        const box=$(".alert");
+        if(!box)return;
+        box.innerHTML='<p>'+escape(text)+'</p>'+button("alert-track","fiber_manual_record","Open Record")+button("alert-close","close","Close");
+        box.hidden=false;
     }
     function trackLength(points){
         return trackRecorder.metres(points.map(p=>[p[0],p[1],null,0,0,false]));
@@ -393,10 +405,23 @@
                 button("trk-start","fiber_manual_record","Start recording","primary"))+
             button("gpx-import","upload_file","Import GPX")+button("close","close","Close"),
             "<p>"+(trackRecorder.native?"Recording goes on with the screen locked. ":"Keep the map open while recording. ")+
-            "Saved tracks never leave the device unless you export them.</p>"+(rows?'<div id="tracks">'+rows+"</div>":"")+
+            "Saved tracks never leave the device unless you export them.</p>"+
+            (trackRecorder.native && recording && recording.background===false?
+                "<p>After a phone restart, this recording pauses. To let it go on, allow location all the time.</p>"+button("bg-explain","settings","Keep recording after a restart"):"")+
+            (rows?'<div id="tracks">'+rows+"</div>":"")+
             '<input id="gpx-file" type="file" hidden>');
         $("#gpx-file").onchange=e=>importGpx(e.target.files[0]);
         render();
+    }
+    function explainBackground(){
+        panel("Keep recording after a restart","Location all the time",
+            button("bg-allow","settings","Allow in settings","primary")+button("bg-later","close","Not now"),
+            "<p>If the phone restarts during a recording, MR Map can start the recording again on its own. "+
+            "For this, Android needs location set to <b>Allow all the time</b>.</p>"+
+            "<p>MR Map uses location in the background only while a recording or guidance is on. "+
+            "A notification shows when it does. Your track stays on this device.</p>"+
+            "<p>Choose <b>Allow in settings</b>. Android opens the location setting for MR Map. Select <b>Allow all the time</b>, then go back.</p>"+
+            "<p>Without it, a restart pauses the recording and MR Map tells you the next time you open it.</p>");
     }
     async function showTrack(i){
         const t=savedTracks[i];
@@ -414,7 +439,19 @@
     }
     async function trackAction(key){
         try{
-            if(key==="trk-start" || key==="trk-resume"){recording=await trackRecorder.record(true);return trackPanel();}
+            if(key==="trk-start" || key==="trk-resume"){
+                recording=await trackRecorder.record(true);
+                // Explain once, before Android asks. The recording runs either way.
+                if(trackRecorder.native && recording?.background===false && localStorage.getItem("map.background.explained")!=="1")return explainBackground();
+                return trackPanel();
+            }
+            if(key==="bg-explain")return explainBackground();
+            if(key==="bg-allow"){
+                localStorage.setItem("map.background.explained","1");
+                trackRecorder.requestBackground();
+                return trackPanel(false);
+            }
+            if(key==="bg-later"){localStorage.setItem("map.background.explained","1");return trackPanel(false);}
             if(key==="trk-pause"){recording=await trackRecorder.record(false);return trackPanel();}
             if(key==="trk-finish"){
                 if(!confirm("Finish this recording and save it on this device?"))return;
@@ -1328,10 +1365,11 @@
         if(key.startsWith("pick"))return select(results[+key.slice(4)]);
         if(key.startsWith("find-"))return search(key.slice(5));
         if(key.startsWith("hike-"))return hikeAction(key);
-        if(key.startsWith("trk-"))return trackAction(key);
+        if(key.startsWith("trk-") || key.startsWith("bg-"))return trackAction(key);
         if(key==="gpx-import")return $("#gpx-file").click();
         if(key==="gpx-export")return shownTrack?exportGpx(shownTrack):undefined;
-        if(key==="track")return trackPanel();
+        if(key==="track" || key==="alert-track"){$(".alert").hidden=true;return trackPanel();}
+        if(key==="alert-close"){$(".alert").hidden=true;return;}
         if(key==="hike")return openHike();
         switch(key){
         case "stop-guide":stopGuide();return explore();
@@ -1985,7 +2023,7 @@
             '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Trails","hiking","Trails")+button("find-Water","water_drop","Water")+button("hike","route","Plan hike")+button("track","fiber_manual_record","Record")+button("find-Coffee","local_cafe","Coffee")+button("find-Restaurant","restaurant","Restaurants")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
             '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+'</aside>'+
-            '<section class="panel"><div class="ruler"></div><span class="tile-state" hidden></span><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><button type="button" class="sheet-grip" aria-label="Show list" aria-expanded="false"><span></span></button><div class="content"></div><nav>'+
+            '<section class="panel"><div class="ruler"></div><span class="tile-state" hidden></span><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><div class="alert" role="alert" hidden></div><button type="button" class="sheet-grip" aria-label="Show list" aria-expanded="false"><span></span></button><div class="content"></div><nav>'+
             button("explore","explore","Explore")+button("saved","bookmarks","Saved")+'<button type="button" data-act="people">'+icon("group")+'<span id="people-status">People</span></button></nav></section>';
         $("canvas").setAttribute("aria-label","Street map of "+regionName);
         $("input").placeholder="Search places, addresses or maps";
@@ -2021,6 +2059,8 @@
             trackRecorder.visible(!document.hidden);
             if(document.hidden){if(!recorder?.pending)stopVoice();if(tracking && !trackRecorder.native){stopGuide();explore();toast("Guidance stopped. Keep the map open.");}else walkGuide.silence();}
             else if(tracking)toast("Guidance continued in the background.");
+            // Back from Android settings: show the new location permission.
+            if(!document.hidden && tab==="track" && $(".content h2")?.textContent==="Track recording")trackPanel();
         });
         trackRecorder.onUpdate(trackUpdate);recoverTrack();
         window.addEventListener("resize",render);

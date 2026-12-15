@@ -92,6 +92,10 @@ window.trackRecorder = (() => {
         read: id => ask({type: "track", id}, "track").then(m => m.track),
         active: () => ask({type: "active"}, "active").then(m => m.points),
         remove: id => ask({type: "delete", id}, "tracks"),
+        // Location "Allow all the time", asked only after the page has explained why.
+        requestBackground: () => port.postMessage(JSON.stringify({type: "background"})),
+        // Clear the note of what happened to the recording at the last phone restart.
+        restartRead: () => ask({type: "restart-read"}, "status"),
         // Imported tracks stay in the page store; the device store holds recordings.
         save: page.save
     };
