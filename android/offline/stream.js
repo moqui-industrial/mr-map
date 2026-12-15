@@ -301,11 +301,11 @@ window.streetStream=(()=>{
     // Tiles come from the device first (regions, then the browsing cache), then from the network when allowed.
     // The tiles keep Overture's attributes: class, names, access, flags and connectors. Clipped pieces of one
     // segment meet at the same tile-grid points, so a shared grid point is a junction.
-    function corridorTiles(start,end,km){
+    function corridorTiles(start,end,km,band=null){
         const n=16384,[la1,lo1]=start,[la2,lo2]=end;
         const midLat=(la1+la2)/2,kx=111320*Math.cos(midLat*Math.PI/180);
         const length=Math.hypot((lo2-lo1)*kx,(la2-la1)*111110);
-        const width=Math.max(900,length*.35);
+        const width=band??Math.max(900,length*.35);
         const half=km*500,cx=(lo1+lo2)/2,cy=midLat;
         const west=cx-half/kx,east=cx+half/kx,south=cy-half/111110,north=cy+half/111110;
         const l=Math.floor((west+180)*n/360),r=Math.floor((east+180)*n/360),t=Math.floor(tileY(north,n)),b=Math.floor(tileY(south,n));
@@ -320,9 +320,11 @@ window.streetStream=(()=>{
         }
         return tiles;
     }
-    async function corridor(start,end,{km,read,online=true,progress=()=>{},signal,limit=10000}={}){
-        const tiles=corridorTiles(start,end,km),pieces=[];
-        const area=areaDownload.create("Route map",(start[0]+end[0])/2,(start[1]+end[1])/2,km);
+    async function corridor(start,end,{km,band=null,read,online=true,progress=()=>{},signal,limit=10000,maxTiles=600}={}){
+        const tiles=corridorTiles(start,end,km,band),pieces=[];
+        if(tiles.length>maxTiles)throw Error("This trip is too long for directions from street tiles. Choose a closer destination.");
+        // A walking map file only fits the section sizes. Longer trips route in memory (modes.js).
+        const area=[3,6,12,24].includes(km)?areaDownload.create("Route map",(start[0]+end[0])/2,(start[1]+end[1])/2,km):null;
         let pm=null,done=0,missing=0,fetched=0;
         const queue=tiles.slice();
         async function worker(){
@@ -355,7 +357,7 @@ window.streetStream=(()=>{
             else uses.set(k,(uses.get(k)||0)+1);
         }
         const parse=v=>{if(typeof v!=="string")return v;try{return JSON.parse(v);}catch(_){return undefined;}};
-        for(const p of pieces){
+        for(const p of area?pieces:[]){
             const coords=p.coords,props=p.props;
             let total=0;
             const at=coords.map((c,i)=>i?total+=areaDownload.length(coords[i-1],c):0);
@@ -372,7 +374,7 @@ window.streetStream=(()=>{
                     bbox:{xmin:Math.min(...xs),xmax:Math.max(...xs),ymin:Math.min(...ys),ymax:Math.max(...ys)}});
             }catch(error){if(/too dense/.test(error.message))throw error;}
         }
-        return {area,tiles:tiles.length,missing,fetched};
+        return {area,pieces,tiles:tiles.length,missing,fetched};
     }
     // Road pieces of one tile, as degrees with their global tile-grid keys. Each line is cut at the tile edge, so
     // that the two pieces of a segment that crosses it end at one shared key: the segment ID and the edge.

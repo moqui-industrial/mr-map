@@ -63,6 +63,20 @@ test("Directions come back without asking to save streets, and a stalled read en
         await waitFor(()=>get('[data-act="guide"]') || /Could not/.test(get("h2")?.textContent||""));
         assert.ok(!get(".content").textContent.includes("100 MB"));
         assert.ok(get('[data-act="guide"]'),get(".content").textContent);
+        // The directions sheet: from and to, Swap, three modes with times, arrival, Start, Steps and Add stop.
+        for(const act of ["mode-drive","mode-walk","mode-bike","trip-swap","steps","trip-stop"])assert.ok(get('[data-act="'+act+'"]'),act);
+        assert.ok(get(".content small").textContent.includes("Arrive"),get(".content small").textContent);
+        await waitFor(()=>!/…/.test(get('[data-act="mode-drive"]')?.textContent||"…"));
+        assert.ok(/\d+ min/.test(get('[data-act="mode-drive"]').textContent),get('[data-act="mode-drive"]').textContent);
+        get('[data-act="mode-drive"]').click();
+        assert.equal(get('[data-act="mode-drive"]').getAttribute("aria-selected"),"true");
+        assert.ok(get(".content small").textContent.startsWith("Drive · Arrive"),get(".content small").textContent);
+        // 3.3 km at 28 km/h on residential streets, with turn costs: about 7 min.
+        assert.ok(/^[5-9] min/.test(get("h2").textContent),get("h2").textContent);
+        get('[data-act="steps"]').click();
+        assert.ok(get(".content .item .icon"));
+        get('[data-act="close"]')?.click();
+        get('[data-act="mode-bike"]')?.click();
         // A read that never answers stops at the limit with Retry.
         get('[data-act="clear"]')?.click();
         await streetStream.create(null,()=>{}).clear();
@@ -78,4 +92,36 @@ test("Directions come back without asking to save streets, and a stalled read en
         vectorMaps.PMTiles=pm;vectorMaps.decode=decode;window.moquiDesktop=old;delete window.mapRouteLimit;
         if(geo)Object.defineProperty(navigator,"geolocation",geo);
     }
+});
+test("Car rules: no footways, one-way streets, turn restrictions and speed limits",()=>{
+    // A synthetic square block near 0°, 0°: nodes A (west) and B (east) joined by a short footway, a one-way
+    // street and a longer two-way loop through C and D.
+    const d=0.001,P=(lat,lon)=>[lon,lat];
+    const A=P(0,0),B=P(0,2*d),C=P(d,0),D=P(d,2*d),E=P(-d,d);
+    const piece=(id,props,...pts)=>({props:{id,subtype:"road",...props},keys:pts.map(p=>p.join(":")),coords:pts});
+    const oneway=JSON.stringify([{access_type:"denied",when:{heading:"backward",mode:["motor_vehicle"]}}]);
+    const pieces=[
+        piece("foot",{class:"footway","@name":"Short Footway"},A,B),
+        piece("one",{class:"residential","@name":"One Way Street",access_restrictions:oneway},A,E,B),
+        piece("up",{class:"residential","@name":"West Street"},A,C),
+        piece("top",{class:"residential","@name":"North Street",speed_limits:JSON.stringify([{max_speed:{value:20,unit:"km/h"}}])},C,D),
+        piece("down",{class:"residential","@name":"East Street"},D,B)];
+    const project=(lat,lon)=>[lon*111320,-lat*111110];
+    const graph=modeRouter.build(pieces,project),at=p=>project(p[1],p[0]);
+    const walk=modeRouter.route(graph,"walk",at(A),at(B)),car=modeRouter.route(graph,"drive",at(A),at(B));
+    assert.ok(Math.abs(walk.metres-222.6)<2,"walk "+walk.metres);
+    assert.ok(car.metres>walk.metres+5 && car.steps.every(s=>s.name!=="Short Footway"),"car took the footway");
+    assert.ok(car.steps.some(s=>s.name==="One Way Street"));
+    // Against the one-way street the car goes round the block.
+    const back=modeRouter.route(graph,"drive",at(B),at(A));
+    assert.ok(back.steps.some(s=>s.name==="North Street") && !back.steps.some(s=>s.name==="One Way Street"),JSON.stringify(back.steps.map(s=>s.name)));
+    // North Street's 20 km/h limit makes it slow: about 222 m at 18 km/h.
+    const top=graph.edges.find(e=>e.seg==="top");
+    assert.ok(Math.abs(top.speeds.drive-18)<.01,String(top.speeds.drive));
+    // A turn restriction from West Street onto North Street: from C the car cannot go on to D.
+    pieces[2].props.prohibited_transitions=JSON.stringify([{sequence:[{connector_id:"c",segment_id:"top"}],final_heading:"forward"}]);
+    const banned=modeRouter.build(pieces,project);
+    assert.equal(modeRouter.route(banned,"drive",at(A),at(D))?.steps.some(s=>s.name==="North Street" && s.offset<120),false);
+    // A bike may use the footway, slowly; no motorway for bikes.
+    assert.ok(modeRouter.access({class:"motorway"},"bike").mask===0 && modeRouter.access({class:"footway"},"bike").mask===3);
 });

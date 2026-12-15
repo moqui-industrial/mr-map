@@ -3,6 +3,8 @@ window.walkGuide = (() => {
     const {distance} = window.localMap;
     const labels = {left:"Turn left", right:"Turn right", straight:"Continue straight",
         slightLeft:"Bear left", slightRight:"Bear right", back:"Make a U-turn", start:"Start walking", end:"End of mapped route"};
+    // A turn's text: the step's own label (a mode's start, or the walk to an unmapped pin) wins.
+    const labelOf = step => step.label && step.cue==="start" ? step.label : labels[step.cue];
     function turn(previous,point,next) {
         const a=Math.atan2(point[1]-previous[1],point[0]-previous[0]);
         const b=Math.atan2(next[1]-point[1],next[0]-point[0]);
@@ -50,7 +52,13 @@ window.walkGuide = (() => {
         }
         return best;
     }
+    // When to speak, by travel mode: advance warnings in metres, then the turn.
+    function cueDistances(mode){
+        return mode==="drive"?{advance:[300,100],now:25}:mode==="bike"?{advance:[200,50],now:15}:{advance:[50],now:10};
+    }
     function tracker(route){
+        const cues=cueDistances(route.mode);
+        let warnedAt=Infinity;
         let cursor=1, warned=-1, misses=0, previous=0, jump=null;
         return (point,accuracy)=>{
             if(!Number.isFinite(accuracy)||accuracy>30)return {status:"pause"};
@@ -66,11 +74,13 @@ window.walkGuide = (() => {
             if(route.metres-pos<10 && distance(point,route.line.at(-1))<18)return {status:"end"};
             while(route.steps[cursor]?.offset < pos-15)cursor++;
             const step=route.steps[cursor];
-            if(!step)return {status:"on",remaining:route.metres-pos};
-            const remaining=step.offset-pos;
-            if(remaining<=10){cursor++;return {status:"turn",step,remaining:0};}
-            if(remaining>=40 && remaining<=55 && warned!==cursor){warned=cursor;return {status:"ahead",step,remaining};}
-            return {status:"on",step,remaining};
+            if(!step)return {status:"on",remaining:route.metres-pos,along:pos};
+            const remaining=step.offset-pos,then=route.steps[cursor+1];
+            if(warned!==cursor){warned=cursor;warnedAt=Infinity;}
+            if(remaining<=cues.now){cursor++;return {status:"turn",step,remaining:0,along:pos,then};}
+            const due=cues.advance.filter(d=>d<warnedAt && remaining<=d*1.1 && remaining>=d*.8).sort((a,b)=>b-a)[0];
+            if(due){warnedAt=due;return {status:"ahead",step,remaining,nominal:due,along:pos,then};}
+            return {status:"on",step,remaining,along:pos,then};
         };
     }
     let ctx, sounds, playing=[], device=null;
@@ -88,7 +98,7 @@ window.walkGuide = (() => {
         const street=/^(footway|path|pedestrian|residential|unclassified|tertiary|secondary|primary|trunk|cycleway|track|bridleway|service|living_street|unknown)$/i.test(name)
             ? "" : name.toLowerCase()==="steps" ? "the steps" : name;
         const onto=step.cue==="straight" || step.cue==="start" ? " on " : " onto ";
-        const action=labels[step.cue]+(street?onto+street:"");
+        const action=labelOf(step)+(street?onto+street:"");
         if(kind==="ahead")return "In "+meters(remaining)+", "+action[0].toLowerCase()+action.slice(1)+".";
         return action+"."+(step.metres>=10?" Continue for "+meters(step.metres)+".":"");
     }
@@ -198,16 +208,17 @@ window.walkGuide = (() => {
         runQueue();
         return promise;
     }
+    let warnings=[50];
     function aheadOf(index){
         if(!device)return;
         for(const step of steps.slice(index,index+2)){
             request(instruction("turn",step));
-            request(instruction("ahead",step,50));
+            for(const d of warnings)request(instruction("ahead",step,d));
         }
     }
-    function prepare(routeSteps){
+    function prepare(routeSteps,mode="walk"){
         reset();
-        steps=routeSteps;
+        steps=routeSteps;warnings=cueDistances(mode).advance;
         aheadOf(1);
     }
     async function say(kind,step,remaining){
@@ -223,9 +234,10 @@ window.walkGuide = (() => {
         }
         const turn=generated.get(instruction("turn",step));
         if(kind==="ahead"){
-            // Prefetch for the nominal 50 m warning. Only use its distance if it still rounds to 50 m.
-            const audio=generated.get(text) || (Math.round(remaining/10)===5 && generated.get(instruction(kind,step,50)));
-            play(audio?[audio]:[sounds.ahead,turn || sounds[step.cue]]);
+            // Prefetch for the nominal warning distance. Only use it if the distance still rounds to it.
+            const nominal=[1000,500,300,200,100,50].find(d=>Math.abs(remaining-d)<=d*.2)||50;
+            const audio=generated.get(text) || generated.get(instruction(kind,step,nominal));
+            play(audio?[audio]:[sounds[nominal===50?"ahead":"ahead"+nominal]||sounds.ahead,turn || sounds[step.cue]]);
         }else if(kind==="turn"){
             play([turn || sounds[step.cue]]);
             const i=steps.indexOf(step);
@@ -234,5 +246,5 @@ window.walkGuide = (() => {
             play([sounds[kind]]);
         }
     }
-    return {turn,maneuvers,progress,tracker,enable,say,silence,reset,prepare,instruction};
+    return {turn,maneuvers,progress,tracker,enable,say,silence,reset,prepare,instruction,cueDistances};
 })();

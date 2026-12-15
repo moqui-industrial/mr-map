@@ -85,7 +85,7 @@ test("Choose the destination first and walk from GPS or a manual start after den
     try{
         pick("Caffè Gilli");click("directions");
         assert.ok(get('[data-act="guide"]'),get(".content").textContent);
-        assert.ok(get(".content").textContent.includes("My location → Gilli"));
+        assert.ok(get(".trip .ends").textContent.includes("My location") && get(".trip .ends").textContent.includes("Gilli"),get(".content").textContent);
         click("clear");
         permitted=false;
         pick("Caffè Gilli");click("directions");
@@ -93,7 +93,7 @@ test("Choose the destination first and walk from GPS or a manual start after den
         assert.ok(get(".content").textContent.includes("To Gilli"));
         pick("Via dei Fossi 51");
         assert.ok(get('[data-act="steps"]'),get(".content").textContent);
-        assert.ok(get(".content").textContent.includes("→ Gilli"));
+        assert.ok(get(".trip .ends").textContent.includes("Gilli"),get(".content").textContent);
         click("clear");
     }finally{
         if(previous)Object.defineProperty(navigator,"geolocation",previous);else delete navigator.geolocation;

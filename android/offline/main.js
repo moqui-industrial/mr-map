@@ -326,6 +326,10 @@
             panel("Walking route incomplete","No verified connection · "+metres(itinerary.startGap)+" from start · "+metres(itinerary.endGap)+" from destination",
                 button("preview-route","directions_walk","Preview mapped part")+button("clear","close","End route")+button("data","map","Maps"),
                 "<p>Choose a mapped pedestrian entrance. The missing stretch may cross a barrier or private property.</p>");
+        }else if(itinerary && tracking && trip && Object.values(trip.routes).includes(itinerary)){
+            navigationView();
+        }else if(itinerary && trip && Object.values(trip.routes).includes(itinerary)){
+            tripSheet();
         }else if(itinerary) {
             panel(cueText || metres(itinerary.metres)+" · "+Math.ceil(itinerary.metres/75)+" min walk",
                 itinerary.plan?"Planned hike · "+distanceLabel(from.point)+" to start":
@@ -595,6 +599,89 @@
         };
         return routeRequest();
     }
+    // Directions like a phone map app: from and to with Swap, Drive, Walk and Bike with their times, time, distance
+    // and arrival, Start, Steps and Add stop. Drive and bike routes come from the street tiles along the trip.
+    let trip=null;
+    const modeNames={drive:"Drive",walk:"Walk",bike:"Bike"},modeIcons={drive:"directions_car",walk:"directions_walk",bike:"directions_bike"};
+    const turnIcons={left:"turn_left",right:"turn_right",straight:"straight",slightLeft:"turn_slight_left",slightRight:"turn_slight_right",
+        back:"u_turn_left",start:"navigation",end:"flag"};
+    const seconds=r=>r.seconds??r.metres/1.25;
+    const duration=s=>s<3600?Math.max(1,Math.round(s/60))+" min":Math.floor(s/3600)+" h "+Math.round(s%3600/60)+" min";
+    const clock=s=>new Date(Date.now()+s*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+    function startTrip(route){
+        trip={from,to:picked,stops:[],mode:"walk",routes:{walk:{...route,mode:"walk"}},graph:null,state:{drive:"…",bike:"…"}};
+        itinerary=trip.routes.walk;
+        planModes(trip);
+    }
+    async function planModes(t,mode){
+        const ends=[t.from.point,...t.stops.map(s=>s.point),t.to.point].map(p=>degrees(p));
+        const [a,b]=[ends[0],ends.at(-1)],length=ends.slice(1).reduce((m,p,i)=>m+localMap.distance(project(...ends[i]),project(...p)),0);
+        try{
+            if(!t.graph){
+                const read=window.moquiDesktop?.packages?.overture;
+                const km=Math.min(80,Math.ceil(length/1000)+4),band=Math.max(1200,Math.min(6000,length*.25));
+                const built=await streetStream.corridor(a,b,{km,band,read,online:streaming && !!read,limit:8000});
+                if(trip!==t)return;
+                t.graph=modeRouter.build(built.pieces,project);
+                t.missing=built.missing;
+            }
+            for(const m of mode?[mode]:["drive","bike"]){
+                const legs=[];
+                for(let i=1;i<ends.length;i++){
+                    const leg=modeRouter.route(t.graph,m,project(...ends[i-1]),project(...ends[i]));
+                    if(!leg){legs.length=0;break;}
+                    legs.push(leg);
+                }
+                t.routes[m]=legs.length?joinLegs(m,legs):null;
+                t.state[m]=legs.length?"":t.missing?"Streets not on this device":"No route";
+            }
+        }catch(error){
+            for(const m of mode?[mode]:["drive","bike"])if(!t.routes[m])t.state[m]=String(error.message||"Unavailable").slice(0,80);
+        }
+        if(trip===t && !tracking && $(".trip"))tripSheet();
+    }
+    function joinLegs(mode,legs){
+        const out={mode,line:[],steps:[],metres:0,seconds:0,startGap:legs[0].startGap,endGap:legs.at(-1).endGap,incomplete:false};
+        for(const [i,leg] of legs.entries()){
+            out.line.push(...(i?leg.line.slice(1):leg.line));
+            out.steps.push(...leg.steps.map((s,j)=>({...s,offset:s.offset+out.metres,...(i && !j?{cue:"straight",label:"Stop "+i}:{})})));
+            out.metres+=leg.metres;out.seconds+=leg.seconds;
+        }
+        return out;
+    }
+    function tripSheet(){
+        const t=trip,r=itinerary,mode=r.mode||t.mode;
+        const tabs=["drive","walk","bike"].map(m=>{
+            const route=t.routes[m],time=route?duration(seconds(route)):t.state[m]||"…";
+            return '<button role="tab" class="mode" aria-selected="'+(m===mode)+'" data-act="mode-'+m+'">'+icon(modeIcons[m])+
+                '<span>'+modeNames[m]+'<small>'+escape(time)+'</small></span></button>';
+        }).join("");
+        const ends='<div class="ends"><div><small>From</small><b>'+escape(t.from.name||"Start")+'</b>'+
+            t.stops.map((s,i)=>'<small>Stop '+(i+1)+'</small><b>'+escape(s.name||"Stop")+'</b>').join("")+
+            '<small>To</small><b>'+escape(t.to.name||"Destination")+'</b></div>'+button("trip-swap","swap_vert","Swap","round",false)+'</div>';
+        const note=r.unmapped?.end||r.unmapped?.start?"<p>"+escape((r.unmapped.end?"The last "+metres(r.unmapped.end)+" to "+t.to.name:"The first "+metres(r.unmapped.start))+
+            " has no mapped path. It is a straight line on the map. Check access.")+"</p>":"";
+        panel(duration(seconds(r))+" · "+metres(r.metres),modeNames[mode]+" · Arrive "+clock(seconds(r)),
+            button("guide","navigation","Start","primary")+button("steps","format_list_numbered","Steps")+button("trip-stop","add_location_alt","Add stop")+
+                button("preview-route","view_in_ar","3D preview")+button("clear","close","End route"),
+            '<div class="trip">'+ends+'<div class="modes" role="tablist">'+tabs+'</div>'+note+(mode==="drive"?"<p>Driving directions use mapped road rules. Check signs and closures.</p>":"")+routeClimb(r)+'</div>');
+        if(r.climb?.profile)terrain.drawProfile($("#profile"),r.climb.profile);
+    }
+    let navState=null;
+    function navigationView(){
+        const r=itinerary,n=navState,step=n?.step,left=Math.max(0,r.metres-(n?.along||0));
+        const rate=seconds(r)/Math.max(1,r.metres),time=left*rate;
+        let banner=$(".nav-banner");
+        if(!banner){banner=document.createElement("div");banner.className="nav-banner";banner.setAttribute("role","status");field.append(banner);}
+        banner.hidden=false;
+        banner.innerHTML=step?'<span class="icon turn">'+(turnIcons[step.cue]||"straight")+'</span><div><b>'+escape(metres(Math.max(0,n.remaining)))+'</b><span>'+
+            escape(step.label+(step.name && !/^(footway|path|residential|service|unknown)$/i.test(step.name)?" onto "+step.name:""))+'</span></div>'+
+            (n.then?'<small>Then '+'<span class="icon">'+(turnIcons[n.then.cue]||"straight")+'</span></small>':""):
+            '<span class="icon turn">navigation</span><div><b>'+escape(cueText||"Follow the route")+'</b></div>';
+        panel(duration(time),metres(left)+" · Arrive "+clock(time),
+            button("stop-guide","close","Exit","primary")+button("mute",muted?"volume_off":"volume_up",muted?"Unmute":"Mute")+button("steps","format_list_numbered","Steps"),"");
+    }
+    function hideBanner(){const b=$(".nav-banner");if(b)b.hidden=true;}
     // The route reaches the pin: a short straight leg joins the pin to the nearest mapped way at each end.
     // The note says that this part has no mapped path. Start stays available.
     function reachPin(route,start,end){
@@ -620,6 +707,7 @@
             explore();return toast("No connected walk here. Choose a mapped entrance.");
         }
         from=p;picked=destination;destination=null;itinerary=route;
+        if(!route.trail && !route.plan && !route.track)startTrip(route);else trip=null;
         $("input").blur();$("input").value="";
         if(picked.kind!=="Last shared position")remember(picked);
         fit([...route.line,picked.point]);explore();
@@ -721,6 +809,18 @@
         $('[data-act="get-missing"]').onclick=()=>confirmDownload({lat,lon,name:"Map section",km:6});
     }
     function select(p){
+        if(trip?.adding && itinerary && !tracking){
+            trip.adding=false;trip.stops.push({name:p.name||"Stop",point:p.point.slice()});
+            const t=trip,mode=t.mode,walk=t.routes.walk;
+            // A walk with stops is joined from walking legs on the open map, or from the street tiles.
+            const ends=[t.from.point,...t.stops.map(s=>s.point),t.to.point];
+            const legs=ends.slice(1).map((q,i)=>reachPin(api.route(ends[i],q)||{line:[],steps:[],metres:0,incomplete:true},ends[i],q));
+            t.routes.walk=legs.every(l=>l && !l.incomplete && l.line.length)?joinLegs("walk",legs.map(l=>({...l,seconds:l.metres/1.25}))):walk;
+            t.routes.drive=t.routes.bike=null;t.state.drive=t.state.bike="…";
+            itinerary=t.routes[mode==="walk"?"walk":"walk"];t.mode="walk";
+            planModes(t).then(()=>{if(trip===t && mode!=="walk" && t.routes[mode]){t.mode=mode;itinerary=t.routes[mode];if(!tracking)explore();}});
+            fit([...itinerary.line]);return explore();
+        }
         if(destination)return routeFrom(p);
         if(from && !itinerary){
             const origin=from;
@@ -1302,7 +1402,7 @@
             steps:route.steps.map(s=>({offset:s.offset,label:s.label,name:String(s.name||""),cue:s.cue}))});
     }
     function stopGuide(){
-        guideId++;
+        guideId++;navState=null;hideBanner?.();
         if(watch!==null)navigator.geolocation.clearWatch(watch);
         watch=null;if(tracking)trackRecorder.stopGuide();tracking=false;cueText="";walkGuide.reset();
     }
@@ -1315,12 +1415,12 @@
         if(id!==guideId)return;
         muted=false;tracking=true;guideService(itinerary);
         let track=walkGuide.tracker(itinerary),lastStatus="",waitingForStart=!!itinerary.trail;
-        cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps);if(!waitingForStart)walkGuide.say("start",itinerary.steps[0]);
+        cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps,itinerary.mode);if(!waitingForStart)walkGuide.say("start",itinerary.steps[0]);
         watch=navigator.geolocation.watchPosition(pos=>{
             if(id!==guideId)return;
             const {latitude,longitude,accuracy}=pos.coords;
             const p=project(latitude,longitude);
-            if(accuracy<=30 && !inside(p)){stopGuide();explore();return toast("Outside this map. Guidance stopped.");}
+            if(accuracy<=30 && !inside(p) && !itinerary.mode?.match(/drive|bike/)){stopGuide();explore();return toast("Outside this map. Guidance stopped.");}
             if(waitingForStart && accuracy<=30){
                 gps=p;fixTime=Date.now();
                 const gap=distance(p,from.point);
@@ -1334,11 +1434,13 @@
                 cueText="Waiting for a reliable position";
                 if(result.status==="pause" && lastStatus!=="pause")say("pause");
             }else if(result.status==="lost"){
-                const raw=!itinerary.trail && api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
-                const updated=itinerary.unmapped && raw?reachPin(raw.incomplete?api.pathApproach(p,picked.point)||raw:raw,p,picked.point):raw;
+                const byMode=trip?.graph && itinerary.mode && itinerary.mode!=="walk";
+                const raw=byMode?modeRouter.route(trip.graph,itinerary.mode,p,picked.point):!itinerary.trail && api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
+                const updated=!byMode && itinerary.unmapped && raw?reachPin(raw.incomplete?api.pathApproach(p,picked.point)||raw:raw,p,picked.point):raw;
                 if(updated && !updated.incomplete){
                     if(itinerary.approach)Object.assign(updated,{approach:itinerary.approach,accepted:true});
-                    itinerary=updated;track=walkGuide.tracker(updated);guideService(updated);walkGuide.prepare(updated.steps);say("reroute",updated.steps[0]);cueText="Route updated";
+                    if(itinerary.mode)updated.mode=itinerary.mode;
+                    itinerary=updated;track=walkGuide.tracker(updated);guideService(updated);walkGuide.prepare(updated.steps,updated.mode);say("reroute",updated.steps[0]);cueText="Route updated";
                 }else{
                     if(lastStatus!=="lost")say("lost");
                     cueText=itinerary.trail?"Off trail · Check your position":"Off route · no connected path nearby";
@@ -1347,7 +1449,9 @@
             }else if(result.status==="end"){
                 stopGuide();say("end");explore();return toast("End of mapped route. Check the destination pin.");
             }else{
-                gps=p;fixTime=Date.now();center=p.slice();zoom=Math.max(zoom,1.6);
+                gps=p;fixTime=Date.now();center=p.slice();zoom=Math.max(zoom,itinerary.mode==="drive"?.5:1.6);
+                if(lastStatus==="lost")say("onRoute");
+                navState=result;
                 const step=result.step;
                 cueText=metres(Math.max(0,result.remaining))+" · "+(step?step.label+" · "+step.name:"End of mapped route");
                 if(result.status==="ahead")say("ahead",step,result.remaining);
@@ -1405,6 +1509,22 @@
         if(key==="alert-close"){$(".alert").hidden=true;return;}
         if(key==="hike")return openHike();
         switch(key){
+        case "mode-drive":case "mode-walk":case "mode-bike":{
+            const m=key.slice(5);
+            if(!trip || tracking)return;
+            if(!trip.routes[m])return toast(modeNames[m]+": "+(trip.state[m]||"Still planning…"));
+            trip.mode=m;itinerary=trip.routes[m];fit([...itinerary.line]);return explore();
+        }
+        case "trip-swap":{
+            if(!trip || tracking)return;
+            const a=trip.from,b=trip.to;
+            trip=null;itinerary=null;picked=null;from=null;
+            destination={...a,name:a.name==="My location"?"My location":a.name};
+            return routeFrom({...b});
+        }
+        case "trip-stop":
+            if(!trip || tracking)return;
+            trip.adding=true;return toast("Tap the map or search to add a stop.");
         case "retry-section":if(lastJob){const job=lastJob;lastJob=null;return backgroundJob(job);}return regions();
         case "stop-guide":stopGuide();return explore();
         case "guide":return startGuide();
@@ -1444,7 +1564,7 @@
             if(field.classList.contains("searching")){
                 $("input").blur();$("input").value="";return explore();
             }
-        case "clear": stopGuide();locationRequest++;destination=picked=from=itinerary=null; $("input").value=""; return explore();
+        case "clear": stopGuide();locationRequest++;destination=picked=from=itinerary=trip=null; $("input").value=""; return explore();
         case "explore":return explore();
         case "saved":tab=key;return list("Saved on this device",pins);
         case "people":return openAccount();
@@ -1482,7 +1602,8 @@
             .then(s=>panel("Map credits",regionName,"","<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>"+escape(s)+"</pre>"));
         case "walk":itinerary=api.route(from.point,picked.point);if(!itinerary)return toast("No connected walk found. Try a nearby entrance.");if(picked.kind!=="Last shared position")remember(picked);fit(itinerary.line);return explore();
         case "steps":if(itinerary?.incomplete)return explore();return panel("Walking directions",metres(itinerary.metres)+" · Tap a step to hear it",button("explore","map","Map","primary"),
-            itinerary.steps.map((s,i)=>'<button class="item" data-act="play-'+i+'">'+icon("volume_up")+(i+1)+". "+escape(s.label+" · "+s.name)+" · "+metres(s.metres)+"</button>").join(""));
+            itinerary.steps.map((s,i)=>'<button class="item" data-act="play-'+i+'">'+icon(turnIcons[s.cue]||"straight")+'<span>'+escape(s.label+(s.name?" · "+s.name:""))+
+                '<small>'+metres(s.metres)+'</small></span></button>').join(""));
         case "save":{
             if(!picked || picked.kind==="Last shared position")return;
             const next=pins.filter(p=>coord(p.point)!==coord(picked.point));

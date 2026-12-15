@@ -320,7 +320,7 @@ test("Use a saved walking network for an outside pin, reach the pin and keep gui
         // The route reaches the pin with a marked straight leg, and Start is available at once.
         assert.ok(get('[data-act="guide"]'),get(".content").textContent);
         assert.ok(get(".content").textContent.includes("The last 80 m to "+name+" has no mapped path"),get(".content").textContent);
-        assert.ok(get("h2").textContent.startsWith("480 m"),get("h2").textContent);
+        assert.ok(get("h2").textContent.includes("480 m"),get("h2").textContent);
         Object.assign(walkGuide,{enable:async()=>{},prepare:()=>{},say:()=>{}});
         navigator.geolocation.watchPosition=()=>{watching=true;return 8;};
         navigator.geolocation.clearWatch=()=>{};

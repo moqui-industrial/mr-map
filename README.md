@@ -57,6 +57,15 @@ Choose **Near me** or pan and zoom. Tap **Search this area** to search the visib
 The [nearby search](plans/nearby.md) lists up to 24 places in the active offline map by straight-line distance.
 Tap a numbered pin or row for directions. Missing tiles load when streaming is enabled. See [local-first search](plans/local-first.md).
 
+## Directions
+
+Choose a place and tap **Directions**. The sheet shows From and To with **Swap**, and **Drive**, **Walk** and **Bike** with their times.
+It shows the time, the distance and the arrival time. Tap **Steps** for each turn with its distance. Tap **Add stop**, then tap the map or search.
+Directions read the street tiles along the trip, first from the device, then from the network when **Stream map** is on.
+Driving follows the mapped road rules: road class speeds, speed limits, one-way streets and turn restrictions. Cars never use footways or paths.
+Tap **Start**. The top banner shows the next turn, its street and the turn after it. The bottom bar shows the time left, the distance, the arrival time, **Exit** and **Mute**.
+When the pin is off the mapped ways, the route ends with a straight line to the pin. The sheet says that this part has no mapped path.
+
 ## Walk offline
 
 1. Search for a destination or tap it on the map. Select **Directions**.
