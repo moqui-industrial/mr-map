@@ -96,3 +96,66 @@ test("The map tab opens sign-in in place and closing returns to the same canvas"
     assert.ok(get("canvas")===canvas);
     assert.ok(!field.classList.contains("people-open"));
 });
+
+test("Find shows the search's own error, ranks a circle member and invites by guest link when nobody matches",async()=>{
+    const field=document.createElement("main");
+    field.id="field";
+    field.innerHTML='<canvas></canvas><div id="people-pins"></div><div class="panel"><div class="content"></div><span id="people-status"></span></div>';
+    document.body.append(field);
+    const get=s=>field.querySelector(s),asked=[];
+    let answer,payload;
+    const people=window.mapPeople({field,escape:s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]),
+        render(){},focus(){},directions(){},
+        panel(title,subtitle,actions,body){get(".content").innerHTML=title+" "+subtitle+actions+body;},
+        button(id,icon,label,style){return '<button class="'+style+'" data-act="'+id+'" aria-label="'+label+'">'+label+'</button>';},
+        host:{state:async()=>({signedIn:true,current:"test",deviceMode:"choose"})},
+        invoke:async cmd=>cmd==="location_allow"?true:cmd==="location_share_start"?"started":[],
+        request:async(url,options)=>{
+            const key=url.split("/").pop().split("?")[0];
+            if(key==="sharePeople"){
+                asked.push(new URL(url,"https://app.invalid").searchParams.get("term"));
+                return new Response(typeof answer.body==="string"?answer.body:JSON.stringify(answer.body),{status:answer.status});
+            }
+            if(key==="locationShares")return new Response(JSON.stringify({locationShares:[]}));
+            if(key==="shareTargets")return new Response(JSON.stringify({rooms:[],maxShareHours:24}));
+            if(key==="createShare"){
+                payload=Object.fromEntries(options.body);
+                return new Response(JSON.stringify({applied:true,shareId:"link",linkUrl:"https://example.invalid/location/abc#secret"}));
+            }
+            throw Error("Unexpected request "+key);
+        }});
+    await people.open();
+    const find=async(term,reply)=>{
+        answer=reply;
+        get("#person-search input").value=term;
+        get("#person-search").requestSubmit();
+        for(let i=0;i<50 && /^(|Finding people…)$/.test(get("#person-results").textContent);i++)await new Promise(requestAnimationFrame);
+        return get("#person-results");
+    };
+    await people.handle("choose");
+    let out=await find("tes",{status:401,body:{error:{code:"notSignedIn",message:"Sign in to find people."}}});
+    assert.ok(out.textContent.includes("Sign in to find people."),out.textContent);
+    assert.ok(!out.textContent.includes("No account matches"));
+    assert.ok(out.querySelector('[data-act="person-account"]'));
+    out=await find("tes",{status:500,body:"<html>failed</html>"});
+    assert.ok(out.textContent.includes("Could not find people. Try again."),out.textContent);
+    out=await find("tes",{status:200,body:{people:[{value:"u1",label:"Test Friend",note:"In your circle"}]}});
+    assert.equal(get('[data-act="person-user-0"]').getAttribute("aria-label"),"Test Friend · In your circle");
+    await people.handle("user-0");
+    assert.ok(field.textContent.includes("2 of 3 · Test Friend"),field.textContent);
+    await people.handle("choose");
+    out=await find("zzqxv",{status:200,body:{people:[],reasonCode:"noMatch",invite:{guestLink:true}}});
+    assert.ok(out.textContent.includes("No account matches"),out.textContent);
+    assert.deepEqual(asked,["tes","tes","tes","zzqxv"]);
+    await people.handle("invite");
+    await people.handle("review");
+    assert.ok(field.textContent.includes("Anyone with the link"));
+    await people.handle("confirm");
+    assert.deepEqual(JSON.parse(payload.audience),[{audienceTypeEnumId:"LsaLink"}]);
+    assert.ok(field.textContent.includes("Send the invitation"),field.textContent);
+    assert.equal(get(".people-sheet input").value,"https://example.invalid/location/abc#secret");
+    assert.ok(get('a[href^="mailto:"]').getAttribute("href").includes(encodeURIComponent("https://example.invalid/location/abc#secret")));
+    assert.ok(get('a[href^="sms:"]'));
+    people.leave();
+    field.remove();
+});
