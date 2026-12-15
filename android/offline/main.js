@@ -361,7 +361,8 @@
         if(m.type==="status")recording=m.recording?m:null;
         if(m.type==="fix" && recording && !recording.paused){
             activeTrack.push([m.lat,m.lon]);recording.points=(recording.points||0)+1;
-            if(tab==="track")trackPanel(false);else render();
+            // Refresh the recording panel only. Another panel on the Record tab (an explanation) stays.
+            if(tab==="track" && $(".content h2")?.textContent==="Track recording")trackPanel(false);else render();
         }
         if(m.type==="error")toast(m.message);
     }
