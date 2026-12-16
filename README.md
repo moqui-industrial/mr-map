@@ -1,26 +1,25 @@
 # MR Map
 
-MR Map combines place search, walking routes, saved pins and invite-only location sharing.
-The ARM64 preview bundles central Florence and two small US walking maps.
-Use **Maps** to select Provo River Parkway in Utah or Columbia’s MKT Trail in Missouri.
-All three samples include house numbers. Coverage stops at each sample boundary.
-Use **Maps → Import map** for additional [region files](plans/android-release.md).
-The connected app adds shared maps and circles. Live updates require a network connection.
-Emergency delivery, background tracking and driving navigation are unverified.
-See the [coverage review](plans/gaps.md) and [HEMP scenarios](hemp/scenario/).
+MR Map is a private alternative to Google Maps. Find a street address, a business or a trailhead by name.
+Download a region for the drive and a walking section for the backcountry. Search and routing work offline within saved coverage.
 
-## Walk offline
+[Android guide](docs/Android.md) · [Android releases](https://github.com/moqui/mr-map/releases/latest)
 
-1. Select an origin by search, a map tap or the location control. Choose **Start here**.
-2. Select a destination. Choose **Walk here**. Check the distances between the pins and the mapped path.
-3. Tap **Steps** to hear a preview. Choose **Start voice** with GPS permission and keep the map visible.
-4. Use **Saved → Destinations** to review or clear this map’s local history.
+## Navigate offline
 
-The app saves routed destinations on this device without automatic expiry. Other users of this installation can see them.
-Removing a map keeps its pins and history. Clearing app storage removes both.
-Typing searches locally. **Search online** sends the query to your signed-in server and its configured search provider.
-Offline guidance includes English clips. Voice input needs a separate speech model.
-Review the [source comparison and field checks](plans/reference-comparison.md) before relying on a trip.
+These steps describe the Android v0.1.35 preview. Controls in a local source build can differ.
+
+1. Open **Maps** and download the region for your trip.
+2. Choose **Download walking section** for the trails you plan to use. Wait for **Available offline**.
+3. Search for your destination. Open **Directions** and select **Drive**, **Walk** or **Bike**.
+4. Check the route with the phone offline before you leave. Driving guidance still needs field verification.
+
+## Search and privacy
+
+Your phone searches installed maps and cached tiles first. Overture tile requests reveal the general area to the host.
+Turn off **Maps → Map settings → Stream map** to stop automatic requests for missing map tiles.
+**Search server** sends your query to the configured server and search provider.
+See [network use and sharing](docs/Android.md#what-leaves-your-phone) for download sources and location controls.
 
 ## Build from source
 
