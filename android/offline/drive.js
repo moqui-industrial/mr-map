@@ -60,7 +60,9 @@ window.driveGuide = (() => {
     }
     // The steps to speak: the route's turns after the start, then the arrival with its side.
     function plan(route, pin) {
-        const steps = route.steps.slice(1).filter(s => s.offset > 0).map(s => ({...s}));
+        // A street that only changes its name ("continue straight") is not said, as in Organic Maps; a stop is.
+        const steps = route.steps.slice(1).filter(s => s.offset > 0 && (s.cue !== "straight" || s.exit || s.merge || /^Stop /.test(s.label || "")))
+            .map(s => ({...s}));
         for (const s of steps) {
             const part = route.parts?.find(p => s.offset - 1 >= p.offset && s.offset - 1 < p.offset + p.length);
             if (part?.lanes) s.lanes = part.lanes;

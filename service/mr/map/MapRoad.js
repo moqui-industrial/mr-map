@@ -131,7 +131,7 @@ function roadInfo(p) {
     // (live=1: the app asks at Start and every 5 minutes of a drive), never a shared cache, and no more calls in a
     // month than the server's limit (mr_map_traffic_month_limit, 4,500 by default: inside HERE's free 5,000).
     const provider = String(System.getProperty("mr_map_traffic_provider") || "crowd")
-    let flows = [], providerNote = null
+    let flows = [], providerNote = null, providerUsage = null
     if (provider !== "crowd" && PROVIDERS[provider] && String(p.live) === "1") {
         const month = new Date(now).toISOString().slice(0, 7), limit = num(System.getProperty("mr_map_traffic_month_limit")) || 4500
         const hour = new Date(now).toISOString().slice(0, 13), perUser = num(System.getProperty("mr_map_traffic_user_hour_limit")) || 20
@@ -141,10 +141,12 @@ function roadInfo(p) {
         // The user's own count is kept under a keyed hash, never the account.
         const mine = provider + "|" + voter().slice(0, 32)
         const [total, used] = count(provider, month), [own, ownUsed] = count(mine, hour)
+        providerUsage = {month, used, limit}
         if (used >= limit) providerNote = "Live traffic is paused until next month: the server used its " + limit + " calls."
         else if (ownUsed >= perUser) providerNote = "Live traffic is paused for you this hour: " + perUser + " updates an hour at most."
         else if (PROVIDERS[provider].ready()) {
             bump(total, used, provider, month); bump(own, ownUsed, mine, hour)
+            providerUsage.used = used + 1
             try { flows = PROVIDERS[provider].flows(w, s, e, n) } catch (err) {
                 providerNote = "Live traffic is unavailable now."; ec.logger.warn("Traffic provider " + provider + " failed: " + String(err?.message || err))
             }
@@ -156,7 +158,7 @@ function roadInfo(p) {
     const sources = Array.from(find(SOURCE).condition("enabled", "Y").list()).map(x => ({name: x.sourceId, region: x.regionName,
         attribution: x.attribution || null, status: x.lastStatus || null,
         ageMinutes: x.lastPollDate ? Math.round((now - time(x.lastPollDate)) / 60000) : null}))
-    return {status: 200, body: {reports, speeds, flows, sources, provider: flows.length ? provider : "crowd", providerNote,
+    return {status: 200, body: {reports, speeds, flows, sources, provider: flows.length ? provider : "crowd", providerNote, providerUsage,
         providerAttribution: flows.length ? PROVIDERS[provider].attribution : null}}
 }
 
@@ -354,14 +356,19 @@ function importFeeds(p) {
                 .addHeader("User-Agent", "MR-Map-Server/1.0 (road incident feeds)")
             // A key that goes in the URL (keyParameter "?name"): the host can send a server property only as a header,
             // and a script never reads a key, so such a feed waits for a property URL parameter in the framework.
-            if (source.keyName && String(source.keyParameter || "").startsWith("?")) {
-                status = (System.isPropertySet(String(source.keyName)) ? "Key set, but " : "No key set, and ") +
-                    "this feed takes its key in the URL: the server can send a key only as a header"
+            const inUrl = source.keyName && String(source.keyParameter || "").startsWith("?")
+            if (inUrl && typeof client.addPropertyParameter === "function" && System.isPropertySet(String(source.keyName)) &&
+                    System.isPropertySet(String(source.keyName) + "_url")) {
+                client.addPropertyParameter(String(source.keyParameter).slice(1), String(source.keyName), String(source.keyName) + "_url")
+            } else if (inUrl) {
+                status = !System.isPropertySet(String(source.keyName)) || !System.isPropertySet(String(source.keyName) + "_url")
+                    ? "No key set: set " + source.keyName + " and " + source.keyName + "_url on the server to use this feed"
+                    : "Key set, but this feed takes its key in the URL and this server can send a key only as a header"
                 ec.logger.warn("Road feed " + source.sourceId + " skipped: " + status)
                 source.set("lastStatus", status); source.set("lastPollDate", new Date(now)); source.update()
                 results.push({sourceId: source.sourceId, status}); continue
             }
-            if (source.keyName) {
+            if (source.keyName && !inUrl) {
                 // The key is a server property the script never reads: the host sends it as a header, and only to
                 // the base URL in the property keyName_url (addPropertyHeader).
                 if (!System.isPropertySet(String(source.keyName)) || !System.isPropertySet(String(source.keyName) + "_url")) {
