@@ -1274,6 +1274,7 @@
             });
             top.sort((a,b)=>(a.detour??1e9)-(b.detour??1e9));
         }
+        console.info("MRMAP "+JSON.stringify({type:"along",hits:hits.length,graph:!!graph,origin:!!origin,detours:top.map(h=>h.detour==null?null:Math.round(h.detour))}));
         results=top;
         target.innerHTML=top.length?top.map((h,i)=>'<button class="item" data-act="alongpick-'+i+'">'+icon("location_on")+'<span>'+escape(h.name)+'<small>'+escape(h.kind)+'</small></span><strong>'+
             escape(h.detour===null||h.detour===undefined?metres(h.gap)+" off route":"+"+duration(h.detour))+'</strong></button>').join(""):
@@ -1290,13 +1291,15 @@
         trip.stops=[...trip.stops.filter(s=>!s.passed),{name:h.name,point:h.point.slice()}];
         trip.pending=null;
         if(!tracking){trip.routes.drive=null;trip.state.drive="…";planModes(trip,null,["drive"]).then(()=>{if(trip?.routes.drive){itinerary=trip.routes.drive;explore();}});return explore();}
-        const p=drive.point||gps,legs=[];
-        for(const [a,b] of [[p,h.point],[h.point,picked.point]]){
-            const leg=modeRouter.route(trip.graph,"drive",a,b,{avoid:trip.options,traffic:road.speeds});
+        // From the car in its direction of travel, through the stop, to the destination.
+        const p=drive.point||gps,legs=[],hd=drive.heading,heading=hd===null?undefined:Math.atan2(-Math.cos(hd*Math.PI/180),Math.sin(hd*Math.PI/180));
+        for(const [i,[a,b]] of [[p,h.point],[h.point,picked.point]].entries()){
+            const leg=modeRouter.route(trip.graph,"drive",a,b,{avoid:trip.options,traffic:road.speeds,heading:i?undefined:heading});
             if(!leg)return toast("No route through this stop.");
             legs.push(leg);
         }
         itinerary=trip.routes.drive=joinLegs("drive",legs);trip.alternatives=[itinerary];
+        for(const st of itinerary.steps)if(/^Stop 1$/.test(st.label||"")){st.label="Stop";st.name=h.name;}
         newDrivePlan(itinerary,false);
         toast("Stop added: "+h.name);
         drive.sheet="main";driveView();

@@ -150,3 +150,28 @@ test("Traffic and reports from the server: route colors and times, police activi
         assert.ok(!field.classList.contains("driving"));
     }finally{window.fetch=real;}
 });
+test("Search along the route: a place near the route ahead with the time it adds, then Add stop keeps guidance on",async()=>{
+    get('[data-act="stop-guide"]')?.click();
+    get('[data-act="clear"]')?.click();
+    const input=get("input");
+    input.value=(LAT-5*D)+", "+(LON+5*D);input.dispatchEvent(new Event("input"));
+    get('[data-act="pick0"]').click();
+    get('[data-act="directions"]').click();
+    await waitFor(()=>get('[data-act="guide"]'));
+    get('[data-act="guide"]').click();
+    await waitFor(()=>fixes && get(".nav-banner.drive"));
+    const t0=Date.now();
+    for(let t=0;t<3;t++)fix(LAT,LON+(15*t)/111320,15,90,t0+t*1000);
+    get('[data-act="along"]').click();
+    get('[data-act="along-Gas"]').click();
+    await waitFor(()=>get('[data-act="alongpick-0"]'),8000);
+    // The sheet stays while fixes come in.
+    fix(LAT,LON+45/111320,15,90,t0+3000);
+    const row=get('[data-act="alongpick-0"]');
+    assert.ok(row && /Synthetic Fuel/.test(row.textContent) && /\+\d+ min/.test(row.textContent),row?.textContent||get(".content").textContent);
+    row.click();
+    get('[data-act="add-stop"]').click();
+    assert.ok(field.classList.contains("driving"),"guidance ended");
+    assert.ok(get(".notice").textContent.includes("Stop added"),get(".notice").textContent);
+    get('[data-act="stop-guide"]')?.click();
+});

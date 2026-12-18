@@ -21,6 +21,7 @@ window.driveGuide = (() => {
     const clean = name => { const n = String(name || "").replace(/[<>\x00-\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100); return generic.test(n) ? "" : n; };
     // The action of a step, lower case: "turn right onto Main Street", "take the exit", "keep left".
     function action(step) {
+        if (/^Stop\b/.test(step.label || "")) return "your stop" + (step.name ? ", " + String(step.name).slice(0, 80) + "," : "") + " is ahead";
         const name = clean(step.name);
         let text = step.exit ? (step.label || "Take the exit").toLowerCase() : step.merge ? "merge" : actions[step.cue] || "continue";
         if (name) text += (step.cue === "straight" && !step.exit && !step.merge ? " on " : " onto ") + name;
@@ -61,7 +62,7 @@ window.driveGuide = (() => {
     // The steps to speak: the route's turns after the start, then the arrival with its side.
     function plan(route, pin) {
         // A street that only changes its name ("continue straight") is not said, as in Organic Maps; a stop is.
-        const steps = route.steps.slice(1).filter(s => s.offset > 0 && (s.cue !== "straight" || s.exit || s.merge || /^Stop /.test(s.label || "")))
+        const steps = route.steps.slice(1).filter(s => s.offset > 0 && (s.cue !== "straight" || s.exit || s.merge || /^Stop\b/.test(s.label || "")))
             .map(s => ({...s}));
         for (const s of steps) {
             const part = route.parts?.find(p => s.offset - 1 >= p.offset && s.offset - 1 < p.offset + p.length);
@@ -117,6 +118,9 @@ window.driveGuide = (() => {
                 s.first = true;
                 if (distance >= 50) out.push({kind: "first", step, text: texts(step, next, distance).first, remaining: step.offset - ahead + v * LEAD, distance});
             }
+            // A turn within 50 m of the last one, said with it ("then"), is not said again (Organic Maps
+            // kDistanceNotifyThresholdM).
+            if (!s.now && combined && previous && step.offset - previous.offset < 50 && step.cue !== "end") s.now = true;
             if (!s.now && remaining <= nowAt && remaining > -10) {
                 s.now = true;
                 out.push({kind: "now", step, text: texts(step, next, 0).now, remaining: step.offset - ahead + v * LEAD});
