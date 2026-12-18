@@ -34,7 +34,7 @@ Each step 1–13 passes on the Android emulator with a simulated drive (syntheti
 
 ### Results on the emulator (2026-12-18)
 
-Android 15 emulator (Pixel 8, x86_64), MR Map 0.1.34 release build. Test area: Salina, Kansas, a public town with streets,
+Android 15 emulator (Pixel 8, x86_64), MR Map 0.1.34 release candidates, then 0.1.37 (the same drive code merged with 0.1.35–0.1.36). 0.1.37: a drive gave cues 25.5 s and 7.5 s before their turn, and upgrades in place from 0.1.33 and 0.1.36 kept a saved pin. Test area: Salina, Kansas, a public town with streets,
 an interstate and its exits from the public Overture tiles. Synthetic GPS from a test location provider, one fix a second
 along the route the app logged, at 15 m/s (54 km/h) and 20 m/s (72 km/h). No real person's place or track. Screenshots in
 `~/.cache/mr-map-android/proof/drive/`; the cue log of each run in `run*/cues.json` (cue time from the guidance service's
