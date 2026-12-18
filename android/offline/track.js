@@ -145,6 +145,8 @@ window.trackRecorder = (() => {
         guide(route) { port?.postMessage(JSON.stringify({type: "guide", route})); },
         stopGuide() { port?.postMessage(JSON.stringify({type: "stop-guide"})); },
         mute(value) { port?.postMessage(JSON.stringify({type: "mute", value: !!value})); },
+        // Reports ahead on the driving route, said by the service: [{id, along, text}].
+        alerts(list) { port?.postMessage(JSON.stringify({type: "alerts", alerts: list})); },
         visible(value) {
             port?.postMessage(JSON.stringify({type: "visible", value}));
             if (!native) { if (value) follow(); }
