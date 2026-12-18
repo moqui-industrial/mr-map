@@ -67,4 +67,10 @@
         <field name="lastStatus" type="text-medium"/>
         <field name="lastCount" type="number-integer"/>
     </entity>
+    <!-- Calls to a paid traffic provider per month, so the server stops at its limit (MapRoad.js roadInfo). -->
+    <entity entity-name="MapProviderUsage" package="mr.map">
+        <field name="providerId" type="text-short" is-pk="true"/>
+        <field name="month" type="text-short" is-pk="true"><description>yyyy-MM, UTC</description></field>
+        <field name="callCount" type="number-integer"/>
+    </entity>
 </entities>

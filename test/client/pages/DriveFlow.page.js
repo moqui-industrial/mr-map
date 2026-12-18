@@ -26,7 +26,10 @@ function gridTiles(){
             line("st"+i,"Street "+i,i===0?"primary":"residential",[0,1,2,3,4,5].map(j=>[LAT-i*D,LON+j*D]));
             line("av"+i,"Avenue "+i,"residential",[0,1,2,3,4,5].map(j=>[LAT-j*D,LON+i*D]));
         }
-        return {segment:{length:features.length,feature:i=>features[i]}};
+        // One place, a fuel station at the far corner of the grid.
+        const pt=local(LAT-4*D,LON+4*D),places=[{type:1,extent:e,properties:{"@name":"Synthetic Fuel","basic_category":"gas_station"},loadGeometry:()=>[[pt]]}];
+        const inTile=pt.x>=0 && pt.y>=0 && pt.x<=e && pt.y<=e;
+        return {segment:{length:features.length,feature:i=>features[i]},place:{length:inTile?1:0,feature:i=>places[i]}};
     };
     const PM=class{async getZxy(z,x,y){return {data:new Uint32Array([x,y]).buffer};}};
     return {PM,decode};
@@ -142,6 +145,8 @@ test("Traffic and reports from the server: route colors and times, police activi
         get('[data-act="send-hazard"]').click();
         await waitFor(()=>posts.length>0);
         assert.ok(posts[0].includes("operation=create") && posts[0].includes("type=hazard"),posts[0]);
-        get('[data-act="stop-guide"]')?.click();
+        await waitFor(()=>get('[data-act="stop-guide"]'));
+        get('[data-act="stop-guide"]').click();
+        assert.ok(!field.classList.contains("driving"));
     }finally{window.fetch=real;}
 });

@@ -59,7 +59,7 @@ test("Two turns 150 m apart are said together, and an exit off a highway gets an
     assert.ok(r2.steps.some(s=>s.exit),JSON.stringify(r2.steps.map(s=>[s.cue,s.label,s.name])));
     const {cues:c2}=drive(r2,30,at(P(.0018,7*k)));
     const early=c2.find(c=>c.kind==="early");
-    assert.ok(early && /^In 2 kilometers, take the exit/.test(early.text),JSON.stringify(c2.map(c=>c.text)));
+    assert.ok(early && /^In (2|1\.5) kilometers, take the exit/.test(early.text),JSON.stringify(c2.map(c=>c.text)));
 });
 test("Up to three routes, avoid options, a reroute in the car's direction and drive times to many places",()=>{
     const {graph,d}=grid();

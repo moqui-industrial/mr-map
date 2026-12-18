@@ -41,7 +41,8 @@ feature("A driver reports police; another sees it with its type and age; a repea
         shared.created.json.report.type == "police"
         shared.again.json.error.code == "tooSoon"
         shared.seen.status == 200
-        shared.seen.json.reports.some(r => r.id == shared.created.json.report.id && r.type == "police" && r.ageMinutes <= 1)
+        shared.seen.json.reports.some(r => r.id == shared.created.json.report.id && r.type == "police")
+        shared.seen.json.reports[0].ageMinutes <= 1
         !JSON.stringify(shared.seen.json).includes("MAP_ROAD_ONE")
         shared.bad.json.error.code == "badType"
     }

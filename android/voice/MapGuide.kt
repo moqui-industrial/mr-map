@@ -36,7 +36,7 @@ private const val DRIVE_CHANNEL = "driving-guidance"
 
 /** A route to follow, in degrees, with its spoken steps. */
 internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps: List<JSONObject>, val metres: Double, val mode: String = "walk",
-        val seconds: Double = 0.0, val cues: List<JSONObject> = emptyList(), val reroute: Boolean = false) {
+        val seconds: Double = 0.0, val cues: List<JSONObject> = emptyList(), val reroute: Boolean = false, val parts: JSONArray = JSONArray()) {
     @Volatile var alerts: List<JSONObject> = emptyList()
     // Local metres around the first point; good to well under 1 % over a day's walk.
     private val lat0 = lat[0]
@@ -72,7 +72,8 @@ internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps:
             val mode = o.optString("mode").takeIf { it == "drive" || it == "bike" } ?: "walk"
             val cues = o.optJSONArray("cues") ?: JSONArray()
             return GuideRoute(la, lo, (0 until min(steps.length(), 5000)).map { steps.getJSONObject(it) }, o.optDouble("metres", 0.0), mode,
-                o.optDouble("seconds", 0.0), (0 until min(cues.length(), 5000)).map { cues.getJSONObject(it) }, o.optBoolean("reroute"))
+                o.optDouble("seconds", 0.0), (0 until min(cues.length(), 5000)).map { cues.getJSONObject(it) }, o.optBoolean("reroute"),
+                o.optJSONArray("parts") ?: JSONArray())
         }
     }
 }
@@ -266,6 +267,8 @@ internal object GuideControl {
                     else { pending = route; if (service != null) service.guide(route) else launch(activity, "guide") }
                 }
                 "stop-guide" -> { pending = null; service?.stopGuide() }
+                // The page's own log lines (drive events, errors), for a test device.
+                "log" -> android.util.Log.i("MapPage", m.optString("text").take(3000))
                 "alerts" -> { val a = m.optJSONArray("alerts") ?: JSONArray()
                     service?.route?.alerts = (0 until min(a.length(), 200)).map { a.getJSONObject(it) } }
                 "mute" -> { muted = m.optBoolean("value"); service?.voice?.muted = muted }
@@ -336,7 +339,10 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         val c = cues.getOrNull(cursor) ?: return out
         val i = cursor; val offset = c.optDouble("offset"); val remaining = offset - ahead
         val firstAt = (v * FIRST).coerceIn(FIRST_MIN, FIRST_MAX); val nowAt = (v * NOW).coerceIn(NOW_MIN, NOW_MAX)
-        if (c.optString("early").isNotEmpty() && !early[i] && remaining <= EARLY && remaining > firstAt + 300) { early[i] = true; out.add(c.optString("early")) }
+        if (c.optString("early").isNotEmpty() && !early[i] && remaining <= EARLY && remaining > firstAt + 300) {
+            early[i] = true
+            out.add("In ${words(floorSpoken(remaining + v * LEAD))}, ${c.optString("act")}.${c.optString("lanes")}")
+        }
         val combined = i > 0 && now[i - 1] && offset - cues[i - 1].optDouble("offset") < THEN
         if (!first[i] && !now[i] && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
             first[i] = true
@@ -536,7 +542,7 @@ class MapGuide : Service(), LocationListener {
         android.util.Log.i("MapGuide", "Guidance started, ${next.lat.size} points, ${next.mode}")
         // The route and its cues in the log, in lines the log holds: for a simulated drive on a test device.
         if (next.mode == "drive") {
-            val text = JSONObject().put("metres", next.metres).put("cues", JSONArray(next.cues.map { it.optDouble("offset") }))
+            val text = JSONObject().put("metres", next.metres).put("cues", JSONArray(next.cues.map { it.optDouble("offset") })).put("parts", next.parts)
                 .put("line", JSONArray((next.lat.indices).map { JSONArray().put(next.lat[it]).put(next.lon[it]) })).toString()
             val id = System.currentTimeMillis(); val n = (text.length + 2999) / 3000
             for (i in 0 until n) android.util.Log.i("MapGuideRoute", "$id ${i + 1}/$n " + text.substring(i * 3000, min(text.length, (i + 1) * 3000)))

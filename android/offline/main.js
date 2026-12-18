@@ -23,6 +23,7 @@
     const home = () => { center=size.map(v=>v/2); zoom=.82; };
     const toast = msg => { const area=$(".notice"); if(!area) return; clearTimeout(toastId); area.textContent=msg; toastId=setTimeout(()=>area.textContent="",5500); };
     const render = () => { if(!frame) frame=requestAnimationFrame(draw); };
+    const canvas0 = () => field.querySelector("canvas") || field;
     // While driving the map turns so the car's heading is up (bearing, radians clockwise from north) and the car sits
     // low on the screen (anchor). Everything drawn goes through pixel(), so labels and markers stay upright.
     let bearing=0,anchor=.44;
@@ -121,7 +122,8 @@
         }
         $("canvas").style.transform="";
         const dpr=Math.min(2,window.devicePixelRatio||1);
-        width=field.clientWidth;height=field.clientHeight;
+        // The canvas is taller than the screen while driving (tilted, the horizon above the top), so draw at its size.
+        width=canvas0().clientWidth||field.clientWidth;height=canvas0().clientHeight||field.clientHeight;
         bound();
         const canvas=$("canvas");
         if(canvas.width!==Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){
@@ -352,8 +354,9 @@
         overview=true;
         let lo=Infinity,hi=-Infinity,top=Infinity,bottom=-Infinity;
         for(const [x,y] of path){lo=Math.min(lo,x);hi=Math.max(hi,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
-        zoom=Math.max(.001,Math.min(3,(width-80)/Math.max(10,hi-lo),height*.34/Math.max(10,bottom-top)));
-        center=[(lo+hi)/2,(top+bottom)/2+height*.06/zoom]; render();
+        // The route sits between the search bar and the sheet: about 0.13 to 0.45 of the height.
+        zoom=Math.max(.001,Math.min(3,(width-80)/Math.max(10,hi-lo),height*.27/Math.max(10,bottom-top)));
+        center=[(lo+hi)/2,(top+bottom)/2+height*.15/zoom]; render();
     }
     function panel(title,subtitle,actions="",body="",keepNearby=false){
         if(field.classList.contains("people-open") && !body.includes('class="people-sheet"')){
@@ -819,7 +822,15 @@
             road.state==="signed-out"?"Sign in to your server for traffic and reports · Times use road speeds":
             road.state==="unsupported"?"Your server has no traffic data · Times use road speeds":"Checking traffic…";
     }
-    async function refreshRoadInfo(line){
+    // live: also ask the server's traffic provider, along the route ahead (at Start, then every 5 minutes of a drive).
+    let liveAt=0;
+    async function refreshRoadInfo(line,{live=false}={}){
+        if(!line && drive && itinerary){
+            // The route ahead, at most 30 km.
+            let along=0;line=[];
+            for(let i=1;i<itinerary.line.length;i++){const d=distance(itinerary.line[i-1],itinerary.line[i]);if(along+d>=drive.along && along<=drive.along+30000)line.push(itinerary.line[i-1],itinerary.line[i]);along+=d;}
+        }
+        if(live)liveAt=Date.now();
         const points=(line||itinerary?.line||[]).map(p=>degrees(p));
         if(!points.length)return;
         const lats=points.map(p=>p[0]),lons=points.map(p=>p[1]);
@@ -829,7 +840,7 @@
             countryCode=locationOverview.country(...points[0]);
         }catch(_){}
         let res;
-        try{res=await roadRequest("roadInfo?"+new URLSearchParams({w:bounds[0].toFixed(4),s:bounds[1].toFixed(4),e:bounds[2].toFixed(4),n:bounds[3].toFixed(4)}));}
+        try{res=await roadRequest("roadInfo?"+new URLSearchParams({w:bounds[0].toFixed(4),s:bounds[1].toFixed(4),e:bounds[2].toFixed(4),n:bounds[3].toFixed(4),...(live?{live:"1"}:{})}));}
         catch(_){road={...road,state:"offline"};return;}
         if(res.headers?.get?.("X-Moqui-Offline")){road={...road,state:"offline"};return;}
         if(res.status===401||res.status===403){road={...road,state:"signed-out"};return;}
@@ -1015,7 +1026,7 @@
         drive={along:0,speed:0,heading:null,misses:0,fixAt:0,point:null,follow:true,prompted:new Set(),parts:new Map(),samples:[],part:-1,started:Date.now(),offerAt:Date.now()};
         newDrivePlan(itinerary,false);
         field.classList.add("driving","follow");
-        anchor=.7;bearing=0;
+        anchor=.76;bearing=0;
         cueText="Finding your location…";explore();
         watch=navigator.geolocation.watchPosition(pos=>{if(id===guideId)driveFix(pos);},error=>{
             if(id!==guideId)return;
@@ -1023,7 +1034,17 @@
             cueText="Waiting for GPS…";driveView();
         },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
         clearInterval(driveTimer);driveTimer=setInterval(driveTick,250);
-        refreshRoadInfo().then(()=>{if(drive && id===guideId){newDriveAlerts();driveView();}}).catch(()=>{});
+        refreshRoadInfo(null,{live:true}).then(()=>{if(drive && id===guideId){newDriveAlerts();driveView();}}).catch(()=>{});
+        // The lock screen shows the next turn only with notifications on (Android 13 and later ask for them).
+        (async()=>{
+            let off=false;
+            try{off=(await window.moquiDesktop?.pushCheck?.())?.permission===false;}catch(_){}
+            const box=$(".alert");
+            if(!off || !box || id!==guideId)return;
+            box.innerHTML='<p>Turn on notifications for MR Map to see the next turn and the arrival time on the lock screen.</p>'+
+                button("drive-notify","notifications","Turn on notifications","primary")+button("alert-close","close","Not now");
+            box.hidden=false;
+        })();
     }
     // The route in the log, in chunks a log line holds: for a simulated drive on a test device (synthetic GPS).
     function logRoute(route){
@@ -1060,7 +1081,10 @@
         drive.speed=v;if(h!==null && v>1.5)drive.heading=h;
         drive.point=p;drive.fixAt=now;gps=p;fixTime=Date.now();
         const r=itinerary,{gap,at}=alongRoute(r,p,drive.along,Math.max(200,v*12+60));
-        const wrongWay=drive.heading!==null && v>4 && gap>12 && angleGap(pointAt(r,at).heading,drive.heading)>75;
+        // Off the route: far from it, or going another way than the route (a ramp leaves at a small angle, so a car
+        // 15 m off the line that heads 20° away from it has left).
+        const turnAway=drive.heading!==null && v>4 ? angleGap(pointAt(r,at).heading,drive.heading) : 0;
+        const wrongWay=(gap>12 && turnAway>75) || (gap>15 && turnAway>20 && v>8);
         if(gap>Math.max(30,accuracy*1.5) || wrongWay){
             if(++drive.misses>=2)return reroute(p);
             return driveView();
@@ -1108,7 +1132,7 @@
     // While driving, a route that saves at least 2 min (and 10 %) is offered once; one tap takes it.
     async function fasterRoute(){
         if(!drive || !trip?.graph || drive.offer)return;
-        await refreshRoadInfo();
+        await refreshRoadInfo(null,{live:Date.now()-liveAt>=300000});
         if(!drive)return;
         newDriveAlerts();
         if(road.state!=="ok")return;
@@ -1185,7 +1209,7 @@
         const part=driveGuide.partAt(r,along),limit=part?.limit,mph=limit?.unit==="mph",k=mph?2.23694:3.6;
         const now=Math.round(drive.speed*k),over=limit && now>limit.value+(mph?2:3);
         speedo.innerHTML='<div class="speed'+(over?" over":"")+'"><b>'+(drive.fixAt?now:"--")+'</b><small>'+(mph?"mph":"km/h")+'</small></div>'+
-            (limit?'<div class="limit" aria-label="Speed limit"><b>'+limit.value+'</b></div>':"");
+            (limit?'<div class="limit'+(mph?" us":"")+'" aria-label="Speed limit">'+(mph?"<small>SPEED<br>LIMIT</small>":"")+'<b>'+limit.value+'</b></div>':"");
         const offer=drive.offer?'<div class="offer">'+icon("bolt")+'<span>Faster route · saves '+escape(duration(drive.offer.saves))+'</span>'+
             button("take-faster","check","Take it","primary")+button("skip-faster","close","No thanks")+'</div>':"";
         const late=r.freeSeconds && r.seconds>r.freeSeconds*1.15;
@@ -1325,6 +1349,9 @@
         case "take-faster":if(drive?.offer){const r=drive.offer.route;drive.offer=null;itinerary=trip.routes.drive=r;newDrivePlan(r,false);toast("Faster route");driveView();}return;
         case "skip-faster":if(drive){drive.offer={saves:0,skipped:true};drive.offer=null;drive.offerAt=Date.now()+240000;driveView();}return;
         case "retry-drive":return retryWalk?.();
+        case "drive-notify":
+            $(".alert").hidden=true;
+            return window.moquiDesktop?.pushCheckFix?.("notifications")?.catch?.(()=>toast("Open Android Settings → Apps → MR Map → Notifications."));
         case "arrive-parking":
             if(picked){center=picked.point.slice();zoom=Math.max(1.2,zoom);return nearbyPlaces("Parking",picked.point);}
             return;
@@ -1533,7 +1560,7 @@
             (a.id && !a.id.startsWith("[")?" · Limited area":"")+'</small></span></button>';
     }
     function viewBox(){
-        width=field.clientWidth;height=field.clientHeight;
+        width=canvas0().clientWidth||field.clientWidth;height=canvas0().clientHeight||field.clientHeight;
         const top=$("canvas").getBoundingClientRect().top;
         return [...world(0,$("form").getBoundingClientRect().bottom-top),
             ...world(width,$(".panel").getBoundingClientRect().top-top)];
@@ -1692,7 +1719,10 @@
         const live=()=>target?.isConnected && $("input").value.trim()===text.trim();
         await new Promise(done=>setTimeout(done,250));
         if(!live())return;
-        const box=viewBox(),bounds=geographic(box),origin=gps && Date.now()-fixTime<=120000?gps:center.slice();
+        // About 5 km around the car (or the map center), whatever the zoom: a place to drive to. 36 place tiles at most,
+        // so the search reads every tile instead of a sample.
+        const origin=gps && Date.now()-fixTime<=120000?gps:center.slice();
+        const box=[origin[0]-5000,origin[1]-5000,origin[0]+5000,origin[1]+5000],bounds=geographic(box);
         const match=localMap.placeMatcher(text),hits=[];
         const add=(name,kind,point,detail)=>{
             if(hits.some(h=>h.name===name && distance(h.point,point)<30))return;
@@ -1707,6 +1737,7 @@
             });
         }catch(_){}
         try{for(const h of await branches(text,origin,bounds))add(h.name,h.kind,h.point);}catch(_){}
+        console.info("MRMAP "+JSON.stringify({type:"typed",hits:hits.length,live:live()}));
         if(!live() || !hits.length)return;
         hits.sort((a,b)=>a.gap-b.gap);
         const top=hits.slice(0,8);
@@ -2106,7 +2137,7 @@
         const drive=route.mode==="drive";
         trackRecorder.guide({line:route.line.map(p=>degrees(p)),metres:route.metres,mode:route.mode||"walk",seconds:seconds(route),reroute,
             steps:route.steps.map(s=>({offset:s.offset,label:s.label,name:String(s.name||""),cue:s.cue})),
-            ...(drive?{cues:driveGuide.cueList(route,picked?.point)}:{})});
+            ...(drive?{cues:driveGuide.cueList(route,picked?.point),parts:(route.parts||[]).filter(p=>p.seg).map(p=>[Math.round(p.offset),p.seg])}:{})});
     }
     function stopGuide(){
         guideId++;navState=null;hideBanner?.();
@@ -2193,7 +2224,7 @@
         if(!tracking && key!=="voice-test" && !key.startsWith("play-"))walkGuide.silence();
         if(!["route-gps","get-walk"].includes(key))locationRequest++;
         if(key.startsWith("person-"))return people?.handle(key.slice(7));
-        if(/^(alt-|avoid-|along|alongpick-|send-|rep-yes-|rep-no-)/.test(key) || ["add-stop","report","back-drive","overview","recenter","take-faster","skip-faster","retry-drive","arrive-parking","drive-start"].includes(key))return driveAction(key);
+        if(/^(alt-|avoid-|along|alongpick-|send-|rep-yes-|rep-no-)/.test(key) || ["add-stop","report","back-drive","overview","recenter","take-faster","skip-faster","retry-drive","arrive-parking","drive-start","drive-notify"].includes(key))return driveAction(key);
         if(key==="close" && field.classList.contains("people-open"))return explore();
         if(outside && key==="saved")leaveOverview();
         if(key==="near-name" || key==="near-center"){

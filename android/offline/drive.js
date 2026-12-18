@@ -104,7 +104,8 @@ window.driveGuide = (() => {
             // An early exit cue, about 2 km before it on a highway.
             if (step.exit && !s.early && remaining <= EARLY && remaining > firstAt + 300) {
                 s.early = true;
-                out.push({kind: "early", step, text: texts(step, next, EARLY).early, remaining: step.offset - ahead + v * LEAD});
+                const distance = floorSpoken(remaining + v * LEAD);
+                out.push({kind: "early", step, text: "In " + words(distance) + ", " + action(step) + "." + lanesText(step), remaining: step.offset - ahead + v * LEAD, distance});
             }
             // The first cue: a turn that comes right after the last one was said with it.
             const combined = previous && said[cursor - 1].now && step.offset - previous.offset < THEN;

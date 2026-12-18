@@ -16,6 +16,7 @@
  * needs one is skipped and its status says so. One source that fails is logged and the others go on.
  */
 const REPORT = "mr.map.MapRoadReport", VOTE = "mr.map.MapRoadReportVote", SPEED = "mr.map.MapRoadSpeed", SOURCE = "mr.map.MapIncidentSource"
+const USAGE = "mr.map.MapProviderUsage"
 const TYPES = {police: 30, crash: 60, hazard: 60, camera: 120, closure: 720}
 const BUCKET = 5 * 60000, WINDOW = 30 * 60000, MIN_SAMPLES = 3
 const find = (n, p) => ec.entity.find(n).condition(p || {})
@@ -24,8 +25,10 @@ const time = v => {
     if (v == null) return 0
     if (typeof v === "number") return v
     if (typeof v.getTime === "function") return v.getTime()
-    const t = new Date(String(v).replace(" ", "T")).getTime()
-    return Number.isFinite(t) ? t : 0
+    if (/^\d{9,}$/.test(String(v))) return Number(v)
+    // An entity timestamp converts as mantle's scripts read it (new Date(value)); text with a space for the T too.
+    for (const t of [new Date(v).getTime(), new Date(String(v).replace(" ", "T")).getTime()]) if (Number.isFinite(t)) return t
+    return 0
 }
 // A number from a parameter, a JS number or an entity decimal (which has toNumber, not valueOf).
 const num = v => { const n = v != null && typeof v === "object" && typeof v.toNumber === "function" ? v.toNumber() : Number(v); return Number.isFinite(n) ? n : NaN }
@@ -109,12 +112,22 @@ function roadInfo(p) {
     const speeds = []
     for (const [seg, t] of sums) if (t.count >= MIN_SAMPLES)
         speeds.push({seg, kmh: Math.round(t.total / t.count), samples: t.count, ageMinutes: Math.round((now - t.newest) / 60000)})
-    // Live speeds from a paid provider, when the server has one set: one call for this user, never a shared cache.
+    // Live speeds from a paid provider, when the server has one set: one call for this user and the route ahead
+    // (live=1: the app asks at Start and every 5 minutes of a drive), never a shared cache, and no more calls in a
+    // month than the server's limit (mr_map_traffic_month_limit, 4,500 by default: inside HERE's free 5,000).
     const provider = String(System.getProperty("mr_map_traffic_provider") || "crowd")
     let flows = [], providerNote = null
-    if (provider !== "crowd" && PROVIDERS[provider]) {
-        try { flows = PROVIDERS[provider].flows(w, s, e, n) } catch (err) {
-            providerNote = provider + " unavailable"; ec.logger.warn("Traffic provider " + provider + " failed: " + String(err?.message || err))
+    if (provider !== "crowd" && PROVIDERS[provider] && String(p.live) === "1") {
+        const month = new Date(now).toISOString().slice(0, 7), limit = num(System.getProperty("mr_map_traffic_month_limit")) || 4500
+        const usage = find(USAGE, {providerId: provider, month}).forUpdate(true).one()
+        const used = usage ? num(usage.callCount) || 0 : 0
+        if (used >= limit) providerNote = "Live traffic paused until next month (" + used + " calls)"
+        else if (PROVIDERS[provider].ready()) {
+            if (usage) { usage.set("callCount", used + 1); usage.update() }
+            else { const v = ec.entity.makeValue(USAGE); v.set("providerId", provider); v.set("month", month); v.set("callCount", 1); v.create() }
+            try { flows = PROVIDERS[provider].flows(w, s, e, n) } catch (err) {
+                providerNote = provider + " unavailable"; ec.logger.warn("Traffic provider " + provider + " failed: " + String(err?.message || err))
+            }
         }
     }
     const sources = Array.from(find(SOURCE).condition("enabled", "Y").list()).map(x => ({name: x.sourceId, region: x.regionName,
@@ -227,16 +240,16 @@ function expireRoadData() {
 
 // Traffic providers: flows(w, s, e, n) answers [{points: [[lat, lon], ...], kmh, freeKmh}] for the area. Each call
 // serves one user (the provider terms allow no cache shared by many users). Off until the server has its key.
-// HERE Traffic API v7 flow: the header value is the property mr_map_here_auth ("Bearer <token>"), sent only to the
-// base URL in mr_map_here_auth_url (https://data.traffic.hereapi.com/v7/).
+// HERE Traffic API v7 flow: the API key is the server property mr_map_here_auth, sent by the host as the X-API-Key
+// header and only to the base URL in mr_map_here_auth_url (https://data.traffic.hereapi.com/v7/).
 const PROVIDERS = {
     here: {
         attribution: "Traffic © HERE",
+        ready: () => System.isPropertySet("mr_map_here_auth") && System.isPropertySet("mr_map_here_auth_url"),
         flows(w, s, e, n) {
-            if (!System.isPropertySet("mr_map_here_auth") || !System.isPropertySet("mr_map_here_auth_url")) return []
             const url = "https://data.traffic.hereapi.com/v7/flow?locationReferencing=shape&in=bbox:" + [w, s, e, n].map(v => v.toFixed(4)).join(",")
             const r = ec.service.rest().uri(url).timeout(15).denyInternal().addHeader("Accept", "application/json")
-                .addPropertyHeader("Authorization", "mr_map_here_auth", "mr_map_here_auth_url").call()
+                .addPropertyHeader("X-API-Key", "mr_map_here_auth", "mr_map_here_auth_url").call()
             if (r.statusCode < 200 || r.statusCode >= 300) throw new Error("HTTP " + r.statusCode)
             const out = []
             for (const x of JSON.parse(r.text(10 * 1024 * 1024))?.results || []) {

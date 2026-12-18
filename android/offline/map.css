@@ -156,7 +156,8 @@
 #field .nav-banner small {display:flex;align-items:center;gap:4px;background:#0c3a37;border-radius:10px;padding:4px 8px}
 
 /* Driving (plans/drive-ux.md): heading up, tilted, the turn banner, lanes, speed, the rail and the bottom bar */
-#field.driving.follow canvas {transform:perspective(1100px) rotateX(36deg) scale(1.32);transform-origin:50% 70%}
+#field.driving canvas {top:-35%;height:135%}
+#field.driving.follow canvas {transform:perspective(1100px) rotateX(36deg) scale(1.3);transform-origin:50% 76%}
 #field.driving .top,#field.driving .rail,#field.driving .area-refresh,#field.driving nav,#field.driving .ruler,#field.driving .tile-state {display:none}
 #field .nav-banner.drive {background:#0b5d47;flex-wrap:wrap;padding:14px 16px}
 #field .nav-banner.drive .turn {font-size:52px}
@@ -190,3 +191,7 @@
 #field .alert .big {min-height:56px;flex-direction:row;padding:0 18px;margin:4px}
 #field .chips.along {flex-wrap:wrap;overflow:visible}
 #field .place-facts p {margin:6px 0;font-size:14px}
+#field .speedo .limit.us {border-radius:6px;border:3px solid #111;width:50px;height:60px;flex-direction:column;line-height:1}
+#field .speedo .limit.us small {font-size:8px;margin:0 0 2px;color:#111;text-align:center;font-weight:700}
+#field .speedo .limit.us b {font-size:22px}
+#field.driving .notice {bottom:calc(100% + 110px)}
