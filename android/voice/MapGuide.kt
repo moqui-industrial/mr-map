@@ -316,7 +316,7 @@ internal object CueDistances {
 internal class DriveCues(private val cues: List<JSONObject>) {
     companion object {
         const val FIRST = 24.0; const val FIRST_MIN = 60.0; const val FIRST_MAX = 2000.0
-        const val NOW = 7.0; const val NOW_MIN = 30.0; const val NOW_MAX = 150.0; const val THEN = 400.0; const val EARLY = 2000.0
+        const val NOW = 6.0; const val NOW_MIN = 30.0; const val NOW_MAX = 150.0; const val THEN = 400.0; const val EARLY = 2000.0
         const val LEAD = 1.2
         private val SPOKEN = intArrayOf(50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000)
         fun floorSpoken(m: Double) = SPOKEN.lastOrNull { it <= m } ?: 0

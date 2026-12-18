@@ -10,10 +10,12 @@
     <moqui.service.job.ServiceJob jobName="expire_MapRoadData" description="Expire road reports and delete old reports, speeds and votes"
             serviceName="mr.map.MapRoadServices.expire#RoadData" cronExpression="0 0/10 * * * ?" paused="N" transactionTimeout="600"/>
     <!-- Utah: the UDOT Traffic API (events: crashes, closures, road work). Free with a developer key from
-        udottraffic.utah.gov/developers. Set the properties mr_map_udot_auth (the key) and mr_map_udot_auth_url
-        (https://udottraffic.utah.gov/api/) on the server. 10 calls per 60 s: one call per poll. -->
+        udottraffic.utah.gov/developers; 10 calls per 60 s, and this polls once in 2 minutes. Set the properties
+        mr_map_udot_auth (the key) and mr_map_udot_auth_url (https://udottraffic.utah.gov/api/) on the server. UDOT takes
+        its key only in the URL (keyParameter "?key"), and the server sends a key only as a header, so the job says so
+        and waits for a framework property URL parameter. -->
     <mr.map.MapIncidentSource sourceId="UDOT_EVENTS" regionName="Utah" feedFormat="udot" feedUrl="https://udottraffic.utah.gov/api/v2/get/event?format=json"
-            keyName="mr_map_udot_auth" keyParameter="key" pollMinutes="2" enabled="Y" attribution="Incidents: Utah Department of Transportation"/>
+            keyName="mr_map_udot_auth" keyParameter="?key" pollMinutes="2" enabled="Y" attribution="Incidents: Utah Department of Transportation"/>
     <!-- Police activity: open city dispatch feeds with a unit on scene, at the intersection (crowd reports stay the
         main police source). San Francisco: Law Enforcement Dispatched Calls for Service, Real-Time, ODC PDDL, updated
         every 10 minutes and 10 minutes late. Dallas publishes active calls too, but without coordinates. -->
@@ -40,7 +42,7 @@
             attribution="Work zones: Kentucky Transportation Cabinet (WZDx)"/>
     <mr.map.MapIncidentSource sourceId="WZDX_NJ" regionName="New Jersey" feedFormat="wzdx" feedUrl="https://smartworkzones.njit.edu/nj/wzdx" pollMinutes="15" enabled="Y"
             attribution="Work zones: New Jersey Institute of Technology (WZDx)"/>
-    <mr.map.MapIncidentSource sourceId="WZDX_KS" regionName="Kansas" feedFormat="wzdx" feedUrl="https://ks.carsprogram.org/carsapi_v1/api/wzdx" pollMinutes="15" enabled="Y"
+    <mr.map.MapIncidentSource sourceId="WZDX_KS" regionName="Kansas" feedFormat="wzdx" feedUrl="https://kscars.kandrive.gov/carsapi_v1/api/wzdx" pollMinutes="15" enabled="Y"
             attribution="Work zones: Kansas DOT (WZDx)"/>
     <mr.map.MapIncidentSource sourceId="WZDX_DE" regionName="Delaware" feedFormat="wzdx" feedUrl="https://wzdx.e-dot.com/del_dot_feed_wzdx_v4.1.geojson" pollMinutes="15" enabled="Y"
             attribution="Work zones: Delaware DOT (WZDx)"/>

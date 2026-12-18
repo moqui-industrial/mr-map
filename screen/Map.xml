@@ -96,7 +96,7 @@
     <transition name="roadInfo" method="get" read-only="true">
         <actions><script><![CDATA[
             const p = ec.web.parameters
-            const out = ec.service.sync().name('mr.map.MapRoadServices.get#RoadInfo').parameters({w: p.w, s: p.s, e: p.e, n: p.n, live: p.live}).call() || {}
+            const out = ec.service.sync().name('mr.map.MapRoadServices.get#RoadInfo').parameters({w: p.w, s: p.s, e: p.e, n: p.n, live: p.live, route: p.route}).call() || {}
             const failed = ec.message.hasError()
             if (failed) { ec.logger.warn('Map road info failed: ' + ec.message.getErrorsString()); ec.message.clearErrors() }
             ec.web.response.setStatus(failed ? 500 : out.status || 500)

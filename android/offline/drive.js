@@ -1,12 +1,12 @@
 // Driving guidance: when to speak each turn, what to say, where the car is between GPS fixes, the speed limit, the
 // side of the destination and the reports ahead. Cue timing follows Organic Maps (libs/routing/
 // turns_notification_manager.cpp): a first cue about 24 s before the turn (at least 60 m, at most 2 km), said with
-// the distance rounded down to a spoken step; a second cue about 7 s before it (30 to 150 m); a turn that follows
+// the distance rounded down to a spoken step; a second cue about 7 s before it (6 s plus the lead, 30 to 150 m); a turn that follows
 // within 400 m is said with the first ("Turn left, then turn right"). On a highway an exit also gets an early cue
 // about 2 km before it. The car's position between fixes is the expected one from its speed, so a late fix never
 // makes a cue late. The Android service (android/voice/MapGuide.kt, DriveCues) uses the same numbers and texts.
 window.driveGuide = (() => {
-    const FIRST = 24, FIRST_MIN = 60, FIRST_MAX = 2000, NOW = 7, NOW_MIN = 30, NOW_MAX = 150, THEN = 400, EARLY = 2000;
+    const FIRST = 24, FIRST_MIN = 60, FIRST_MAX = 2000, NOW = 6, NOW_MIN = 30, NOW_MAX = 150, THEN = 400, EARLY = 2000;
     // The time between the decision and the first sound: the GPS delay and the start of speech.
     const LEAD = 1.2;
     const spoken = [50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000];
@@ -50,10 +50,11 @@ window.driveGuide = (() => {
     function texts(step, next, distance) {
         const act = action(step), lanes = lanesText(step);
         const arrive = step.cue === "end";
-        const dest = "your destination is " + (step.side === "ahead" ? "ahead" : "on the " + step.side);
+        const destOf = s => "your destination is " + (s.side === "left" || s.side === "right" ? "on the " + s.side : "ahead");
+        const dest = destOf(step);
         const first = arrive ? "In " + words(distance) + ", " + dest + "." : "In " + words(distance) + ", " + act + "." + lanes;
         let now = arrive ? cap(dest) + "." : cap(act) + ".";
-        if (!arrive && next && next.offset - step.offset < THEN) now = cap(act) + ", then " + (next.cue === "end" ? dest : action(next)) + ".";
+        if (!arrive && next && next.offset - step.offset < THEN) now = cap(act) + ", then " + (next.cue === "end" ? destOf(next) : action(next)) + ".";
         const early = step.exit ? "In " + words(EARLY) + ", " + act + "." + lanes : "";
         return {first, now, early};
     }

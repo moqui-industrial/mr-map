@@ -840,7 +840,11 @@
             countryCode=locationOverview.country(...points[0]);
         }catch(_){}
         let res;
-        try{res=await roadRequest("roadInfo?"+new URLSearchParams({w:bounds[0].toFixed(4),s:bounds[1].toFixed(4),e:bounds[2].toFixed(4),n:bounds[3].toFixed(4),...(live?{live:"1"}:{})}));}
+        // With live: the route ahead every 200 m or so, for traffic along it.
+        let route="";
+        if(live){let last=null;const kept=[];for(const q of points){if(!last || Math.abs(q[0]-last[0])+Math.abs(q[1]-last[1])>.002){kept.push(q);last=q;}}
+            route=kept.slice(0,400).map(q=>q[0].toFixed(5)+","+q[1].toFixed(5)).join(";");}
+        try{res=await roadRequest("roadInfo?"+new URLSearchParams({w:bounds[0].toFixed(4),s:bounds[1].toFixed(4),e:bounds[2].toFixed(4),n:bounds[3].toFixed(4),...(live?{live:"1",route}:{})}));}
         catch(_){road={...road,state:"offline"};return;}
         if(res.headers?.get?.("X-Moqui-Offline")){road={...road,state:"offline"};return;}
         if(res.status===401||res.status===403){road={...road,state:"signed-out"};return;}
@@ -860,7 +864,8 @@
             for(const f of flows){const {gap}=alongRoute({line:f.line},mid,0,Infinity);if(gap<20 && (!best || gap<best.gap))best={gap,kmh:+f.kmh};}
             if(best)speeds.set(part.seg,best.kmh);
         }
-        road={speeds,at:Date.now(),state:speeds.size?"ok":"none",bounds,sources:answer.sources||[],provider:answer.providerAttribution||null,
+        if(answer.providerNote)toast(answer.providerNote);
+        road={speeds,at:Date.now(),state:speeds.size?"ok":"none",bounds,sources:answer.sources||[],provider:answer.providerAttribution||null,note:answer.providerNote||null,
             reports:answer.reports.filter(r=>reportNames[r.type] && Number.isFinite(+r.lat) && Number.isFinite(+r.lon)).slice(0,500)
                 .map(r=>({...r,id:String(r.id),point:project(+r.lat,+r.lon)}))};
     }

@@ -7,7 +7,9 @@
             in 30 minutes) and the enabled feeds, in an area of at most 3 by 3 degrees: w, s, e, n in degrees.</description>
         <in-parameters><parameter name="w"/><parameter name="s"/><parameter name="e"/><parameter name="n"/>
             <parameter name="live"><description>1: also live speeds from the server's traffic provider for this area (the route
-                ahead), counted against its monthly limit</description></parameter></in-parameters>
+                ahead), counted against the server's monthly limit and the user's hourly limit</description></parameter>
+            <parameter name="route"><description>The route ahead as "lat,lon;lat,lon;..." (at most 400 points): live speeds
+                only along it</description></parameter></in-parameters>
         <out-parameters><parameter name="status" type="Integer"/><parameter name="body" type="Map"/><parameter name="error" type="Map"/></out-parameters>
         <actions><script>ec.context.putAll(ec.resource.script('component://mr-map/service/mr/map/MapRoad.js').execute('roadInfo', context))</script></actions>
     </service>

@@ -84,6 +84,21 @@ const attribution = id => {
     if (!attributions.has(id)) attributions.set(id, find(SOURCE, {sourceId: id}).one()?.attribution || null)
     return attributions.get(id)
 }
+// The route the app sends for traffic along it: "lat,lon;lat,lon;..." (at most 400 points).
+function routePoints(text) {
+    return String(text || "").split(";").slice(0, 400).map(x => x.split(",").map(Number)).filter(q => q.length === 2 && q.every(Number.isFinite))
+}
+// The distance in metres from a point to a polyline of [lat, lon].
+function nearLine(q, line) {
+    const k = Math.cos(q[0] * Math.PI / 180), X = r => [(r[1] - q[1]) * 111320 * k, (r[0] - q[0]) * 111110]
+    let best = Infinity
+    for (let i = 1; i < line.length; i++) {
+        const [ax, ay] = X(line[i - 1]), [bx, by] = X(line[i]), dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy
+        const t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0
+        best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy))
+    }
+    return best
+}
 const publicReport = (r, now) => ({id: r.reportId, type: r.reportType, lat: num(r.latitude), lon: num(r.longitude), attribution: attribution(r.sourceId),
     heading: r.heading == null ? null : num(r.heading), source: r.sourceType === "Feed" ? "feed" : "crowd",
     ageMinutes: Math.max(0, Math.round((now - time(r.createdDate)) / 60000)), confirmations: num(r.confirmCount) || 0,
@@ -119,15 +134,23 @@ function roadInfo(p) {
     let flows = [], providerNote = null
     if (provider !== "crowd" && PROVIDERS[provider] && String(p.live) === "1") {
         const month = new Date(now).toISOString().slice(0, 7), limit = num(System.getProperty("mr_map_traffic_month_limit")) || 4500
-        const usage = find(USAGE, {providerId: provider, month}).forUpdate(true).one()
-        const used = usage ? num(usage.callCount) || 0 : 0
-        if (used >= limit) providerNote = "Live traffic paused until next month (" + used + " calls)"
+        const hour = new Date(now).toISOString().slice(0, 13), perUser = num(System.getProperty("mr_map_traffic_user_hour_limit")) || 20
+        const count = (id, bucket) => { const u = find(USAGE, {providerId: id, month: bucket}).forUpdate(true).one(); return [u, u ? num(u.callCount) || 0 : 0] }
+        const bump = (u, used, id, bucket) => { if (u) { u.set("callCount", used + 1); u.update() }
+            else { const v = ec.entity.makeValue(USAGE); v.set("providerId", id); v.set("month", bucket); v.set("callCount", 1); v.create() } }
+        // The user's own count is kept under a keyed hash, never the account.
+        const mine = provider + "|" + voter().slice(0, 32)
+        const [total, used] = count(provider, month), [own, ownUsed] = count(mine, hour)
+        if (used >= limit) providerNote = "Live traffic is paused until next month: the server used its " + limit + " calls."
+        else if (ownUsed >= perUser) providerNote = "Live traffic is paused for you this hour: " + perUser + " updates an hour at most."
         else if (PROVIDERS[provider].ready()) {
-            if (usage) { usage.set("callCount", used + 1); usage.update() }
-            else { const v = ec.entity.makeValue(USAGE); v.set("providerId", provider); v.set("month", month); v.set("callCount", 1); v.create() }
+            bump(total, used, provider, month); bump(own, ownUsed, mine, hour)
             try { flows = PROVIDERS[provider].flows(w, s, e, n) } catch (err) {
-                providerNote = provider + " unavailable"; ec.logger.warn("Traffic provider " + provider + " failed: " + String(err?.message || err))
+                providerNote = "Live traffic is unavailable now."; ec.logger.warn("Traffic provider " + provider + " failed: " + String(err?.message || err))
             }
+            // Along the route: only the flows within about 150 m of the route the app sent.
+            const route = routePoints(p.route)
+            if (route.length > 1) flows = flows.filter(f => f.points.some(q => nearLine(q, route) < 150))
         }
     }
     const sources = Array.from(find(SOURCE).condition("enabled", "Y").list()).map(x => ({name: x.sourceId, region: x.regionName,
@@ -326,7 +349,18 @@ function importFeeds(p) {
         try {
             let url = String(source.feedUrl || "")
             if (!/^https:\/\//.test(url)) throw new Error("the feed URL is not https")
+            // Some feeds refuse a request with no User-Agent.
             const client = ec.service.rest().uri(url).timeout(30).denyInternal().addHeader("Accept", "application/json")
+                .addHeader("User-Agent", "MR-Map-Server/1.0 (road incident feeds)")
+            // A key that goes in the URL (keyParameter "?name"): the host can send a server property only as a header,
+            // and a script never reads a key, so such a feed waits for a property URL parameter in the framework.
+            if (source.keyName && String(source.keyParameter || "").startsWith("?")) {
+                status = (System.isPropertySet(String(source.keyName)) ? "Key set, but " : "No key set, and ") +
+                    "this feed takes its key in the URL: the server can send a key only as a header"
+                ec.logger.warn("Road feed " + source.sourceId + " skipped: " + status)
+                source.set("lastStatus", status); source.set("lastPollDate", new Date(now)); source.update()
+                results.push({sourceId: source.sourceId, status}); continue
+            }
             if (source.keyName) {
                 // The key is a server property the script never reads: the host sends it as a header, and only to
                 // the base URL in the property keyName_url (addPropertyHeader).

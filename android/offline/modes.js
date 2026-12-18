@@ -154,11 +154,12 @@ window.modeRouter = (() => {
         const len = shape => shape.reduce((m, p, j) => j ? m + Math.hypot(p[0] - shape[j - 1][0], p[1] - shape[j - 1][1]) : 0, 0);
         return {before, after, lb: len(before), la: len(after)};
     }
-    // A turn's cost in seconds for a car: a left turn waits longer than a right turn, and a U-turn costs two minutes.
+    // A turn's cost in seconds for a car: a left turn waits longer than a right turn.
+    // A U-turn is a last resort: ten minutes, so a route around the block always wins.
     function turnCost(mode, a, b) {
         if (mode !== "drive") return 0;
         const t = angle(a, b);
-        if (Math.abs(t) > 155) return 120;
+        if (Math.abs(t) > 155) return 600;
         return Math.abs(t) > 50 ? (t > 0 ? 3 : 7) : 0;
     }
     // km/h on an edge now: the road speed, or the traffic speed when it is slower.
