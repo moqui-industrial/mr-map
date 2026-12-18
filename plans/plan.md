@@ -26,18 +26,18 @@ Short names in the tables:
 | Feature | Who has it (source) | MR Map today (proof) | P |
 |---|---|---|---|
 | Share live location with one person | PL: `LocationSharingManager.kt` · GM: [Sharing trip progress](https://mobbin.com/flows/5f107612-f7c4-4640-b485-1ec3aab495dc) | **Works**: StarterPeople "shares only after review and native consent" | P0 |
-| Keep sending with the screen locked | PL: `LocationService.kt` (type location, background, ignore battery saver) | **Partly**: foreground service `LocationShare.kt` (type location). No locked-screen test | P0 |
-| Start again after a phone restart | PL: `LocationService.kt` (BOOT_COMPLETED) | **Missing**: `MapBoot` resumes only recordings, not shares | P0 |
-| Share until I stop it | PL: `SharingDurationPreset.kt` (paid: 30 d, 1 y, no end) | **Partly**: "Until stopped" in `people.js`, but the server caps at `maxShareHours` (24 h default) | P0 |
-| Queue fixes with no signal, send later | PL: `SavePendingLocationUseCase.kt` | **Missing**: at most 1 fix queued per share (`LocationShare.kt:548`) | P0 |
+| Keep sending with the screen locked | PL: `LocationService.kt` (type location, background, ignore battery saver) | **Works** on the emulator: [share check](android-release.md#sharing-on-two-emulators) step 1, 10 min locked. No phone test | P0 |
+| Start again after a phone restart | PL: `LocationService.kt` (BOOT_COMPLETED) | **Works** on the emulator: [share check](android-release.md#sharing-on-two-emulators) step 2. No phone test | P0 |
+| Share until I stop it | PL: `SharingDurationPreset.kt` (paid: 30 d, 1 y, no end) | **Works** where the server sets `location@allow-ongoing`: StarterPeople, `LocationOngoing.spec.js`, [share check](android-release.md#sharing-on-two-emulators) | P0 |
+| Queue fixes with no signal, send later | PL: `SavePendingLocationUseCase.kt` | **Works** on the emulator: `LocationBatch.spec.js`, [share check](android-release.md#sharing-on-two-emulators) step 3 | P0 |
 | Friend sees the age of my last fix | PL: `LocationSharingManager.kt` | **Works**: "Last position · age" in `people.js`; StarterPeople | P0 |
-| Friend sees my battery level | PL: `MemberDeviceStatusProcessor.kt` · [Life360 people list](https://mobbin.com/flows/bae08173-c753-4fbb-a50a-dd6f99ae0b9d) | **Missing** | P0 |
+| Friend sees my battery level | PL: `MemberDeviceStatusProcessor.kt` · [Life360 people list](https://mobbin.com/flows/bae08173-c753-4fbb-a50a-dd6f99ae0b9d) | **Works**: `LocationBatch.spec.js`, StarterPeople, [share check](android-release.md#sharing-on-two-emulators) step 1 | P0 |
 | SOS: one button, hold, countdown, cancel | PL: none · [Life360 Setting up SOS](https://mobbin.com/flows/bae08173-c753-4fbb-a50a-dd6f99ae0b9d) | **Missing** (`gaps.md`: "No verified emergency workflow") | P0 |
 | Emergency contacts (also people with no account) | PL: none · [Life360 Adding emergency contacts](https://mobbin.com/flows/cb4a5e5d-591d-411b-aaac-d5b25e163f95) | **Missing** | P0 |
 | SOS by SMS with a map link, no data needed | — (Life360 texts from its server) | **Missing** | P0 |
 | SOS states: not sent, sent, seen | — | **Missing** | P0 |
 | SOS practice mode | [Life360 Setting up SOS](https://mobbin.com/flows/bae08173-c753-4fbb-a50a-dd6f99ae0b9d) | **Missing** | P1 |
-| Circles (groups): create, invite, accept, leave | PL: `PendingGroupJoinWelcomeUseCase.kt` | **Works** in tests: `Circles.spec.js`, StarterPeople, `CircleActions.spec.js`. Live server needs PR moqui/mr-moqui#297 | P0 |
+| Circles (groups): create, invite, accept, leave | PL: `PendingGroupJoinWelcomeUseCase.kt` | **Works** in tests: `Circles.spec.js`, StarterPeople, `CircleActions.spec.js`, [share check](android-release.md#sharing-on-two-emulators) step 5. Live server needs PR moqui/mr-moqui#297 | P0 |
 | Find a person, invite by guest link | PL: `MemberInviteViewModel.kt` · [Instagram Sharing location](https://mobbin.com/flows/fbac4c83-2a54-43b0-94f3-a38d15240576) | **Works**: `PeopleSearch.spec.js`, StarterPeople | P1 |
 | Pause and resume a share | PL: `LocationSharingManager.kt` | **Works**: StarterPeople "Pause hides a share and Resume asks again" | P1 |
 | Approximate location (about 1 km) | PL: `ApproximateLocationObfuscator.kt` | **Works**: "Approximate · about 1 km" in `people.js`; StarterPeople | P1 |

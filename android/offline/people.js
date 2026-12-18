@@ -39,7 +39,12 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         const res=await request("/apps/maps/Browse/"+name+(!write && data.size?"?"+data:""),opt);
         if(!res.ok || res.headers.get("X-Moqui-Offline"))throw Error("Sharing server unavailable");
         const answer=await res.json();
-        if(!answer || answer.errors || (write && !answer.applied))throw Error("Request refused");
+        if(!answer || answer.errors || (write && !answer.applied)){
+            // the server's own reason, shown where a refusal is said
+            const err=Error("Request refused"),said=answer?.errors;
+            err.said=typeof said==="string"?said:Array.isArray(said)?said.join(" "):"";
+            throw err;
+        }
         return answer;
     }
     // The component's people search answers {people, invite} or {error:{code,message}}, so a refused or failed
@@ -65,6 +70,8 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
     function leave(){
         view="";generation++;termId++;users=[];target=null;sent=null;
         field.classList.remove("people-open");$("#people-pins")?.replaceChildren();
+        try{socket?.close();}catch(_){}
+        socket=null;topics="";
     }
     function home(note=""){
         view="home";target=null;users=[];sent=null;
@@ -119,6 +126,28 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             const seen=theirs.find(s=>s.shareId===target?.shareId);
             if(seen)detail(seen,false);else home("That position is no longer available.");
         }
+        listen();
+    }
+    // The server's pushes on the shares shown here (locationShare:<shareId>, as the Maps screens follow them): a share
+    // that ends or leaves this person, a new end or a new position is read again at once, not at the next refresh.
+    let socket=null,topics="",pushed=0;
+    function listen(){
+        const want=document.hidden||!state.signedIn?"":theirs.map(s=>"locationShare:"+s.shareId).sort().join(",");
+        if(want===topics && (socket || !want))return;
+        try{socket?.close();}catch(_){}
+        socket=null;topics=want;
+        if(!want || typeof host?.socket!=="function")return;
+        let open;
+        try{open=host.socket("/notws");}catch(_){return;}
+        socket=open;
+        open.onopen=()=>{try{open.send("subscribe:"+want);}catch(_){}};
+        open.onmessage=event=>{
+            let push=null;
+            try{push=JSON.parse(event.data);}catch(_){return;}
+            if(!String(push?.topic||"").startsWith("locationShare:"))return;
+            clearTimeout(pushed);pushed=setTimeout(()=>{if(state.signedIn)refresh();},300);
+        };
+        open.onclose=()=>{if(socket===open){socket=null;topics="";}};
     }
     function account(message=""){
         view="account";
@@ -299,7 +328,8 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
                 save("paused",all);
             }
             if(recipient.link)link={url:answer.linkUrl,pathOnly:!!answer.linkPathOnly,end};
-        }catch(_){
+        }catch(err){
+            if(err?.said)note=err.said;
             if(created)try{await stop(created);}catch(_){note="Could not confirm cancellation. Check the active share and tap Stop.";}
         }finally{
             saving=false;
@@ -448,6 +478,12 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             const c=circleData.circles[i];
             if(!confirm("Leave "+(c.roomName||"this circle")+"? You stop seeing its members' locations."))return;
             const done=await circleCall("updateCircle",{operation:"leave",chatRoomId:c.chatRoomId},true);
+            if(!done.error){
+                // a paused share with the circle cannot resume once you left it
+                const all=load("paused");
+                for(const [k,p] of Object.entries(all))if(p?.room && p.value===c.chatRoomId)delete all[k];
+                save("paused",all);
+            }
             return circles(done.error||"You left the circle.");
         }
         if(type==="cinvite" && circleData.circles[i])return circleInvite(circleData.circles[i]);
@@ -526,7 +562,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         }catch(_){}
     }
     document.addEventListener("visibilitychange",()=>{
-        if(document.hidden){refreshId++;theirs=[];$("#people-pins")?.replaceChildren();
+        if(document.hidden){refreshId++;theirs=[];$("#people-pins")?.replaceChildren();listen();
             if(view==="detail"){target=null;home("Refresh to see the latest position.");}
         }
         else if(state.signedIn)refresh();

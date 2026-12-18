@@ -2255,7 +2255,7 @@ index 000000000..88bb408d7
 +    }
 +}
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationRules.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationRules.kt
-index 32d68c5d5..be786d01f 100644
+index 32d68c5d5..a928b9835 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationRules.kt
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationRules.kt
 @@ -15,9 +15,48 @@ import kotlin.math.sqrt
@@ -2310,8 +2310,22 @@ index 32d68c5d5..be786d01f 100644
      /** Faster than this (metres a second) is moving: a walk is about 1.4. */
      const val MOVING_SPEED = 0.8
      /** Farther than this from the last fix (metres) is moving, for a fix with no speed. */
+@@ -118,6 +157,13 @@ object LocationRules {
+     /** The accuracy asked of Android (API 31+ `LocationRequest`): high for an exact share, balanced for approximate. */
+     fun quality(exact: Boolean): String = if (exact) "high" else "balanced"
+ 
++    /**
++     * The accuracy asked while the phone is still. Balanced (Wi-Fi and cell, the GPS off) only when the significant
++     * motion sensor can say that the phone moves again: balanced gives no fix with no Wi-Fi or cell location (out of
++     * coverage, or a phone without a network location provider), and then only a fix could show that the phone moves.
++     */
++    fun stillQuality(exact: Boolean, motionSensor: Boolean): String = if (motionSensor) "balanced" else quality(exact)
++
+     /**
+      * The periodic check of the notification: with notifications off nothing is sent (`stop`, and the shares are
+      * stopped on their servers), else it is posted again (`repost`: one the person dismissed comes back).
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationShare.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationShare.kt
-index 798b32841..f267f3542 100644
+index 798b32841..66ac8b279 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationShare.kt
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationShare.kt
 @@ -12,11 +12,18 @@ import android.content.Context
@@ -2778,17 +2792,19 @@ index 798b32841..f267f3542 100644
      }
  
      private fun post(sent: List<LocationShare.Sent>) {
-@@ -615,7 +907,8 @@ class LocationShareService : Service(), LocationListener {
+@@ -615,7 +907,10 @@ class LocationShareService : Service(), LocationListener {
              return
          }
          val interval = LocationRules.serviceIntervalMs(sent.map { it.approximate to it.intervalMs }, moving)
 -        val quality = LocationRules.quality(exact)
-+        // still: balanced accuracy (Wi-Fi and cell), the GPS off between fixes
-+        val quality = if (moving) LocationRules.quality(exact) else "balanced"
++        // still: balanced accuracy (Wi-Fi and cell), the GPS off between fixes, when the motion sensor can wake it;
++        // without the sensor a fix at the still interval is what shows the phone moving again
++        val motionSensor = getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION) != null
++        val quality = if (moving) LocationRules.quality(exact) else LocationRules.stillQuality(exact, motionSensor)
          if (asked == Triple(provider, interval, quality)) return
          try {
              lm.removeUpdates(this)
-@@ -628,21 +921,83 @@ class LocationShareService : Service(), LocationListener {
+@@ -628,21 +923,83 @@ class LocationShareService : Service(), LocationListener {
                  lm.requestLocationUpdates(provider, interval, 0f, this, Looper.getMainLooper())
              }
              asked = Triple(provider, interval, quality)
@@ -2873,7 +2889,7 @@ index 798b32841..f267f3542 100644
          if (nowMoving != moving) {
              moving = nowMoving
              listen()
-@@ -654,7 +1009,13 @@ class LocationShareService : Service(), LocationListener {
+@@ -654,7 +1011,13 @@ class LocationShareService : Service(), LocationListener {
          if (location.hasAccuracy()) fix.put("accuracy", location.accuracy.toDouble())
          if (location.hasBearing()) fix.put("heading", location.bearing.toDouble())
          if (location.hasSpeed()) fix.put("speed", location.speed.toDouble())
@@ -2888,7 +2904,7 @@ index 798b32841..f267f3542 100644
      }
  
      @Deprecated("Android's own, before API 29")
-@@ -671,37 +1032,43 @@ class LocationShareService : Service(), LocationListener {
+@@ -671,37 +1034,43 @@ class LocationShareService : Service(), LocationListener {
      }
  
      /**
@@ -2945,7 +2961,7 @@ index 798b32841..f267f3542 100644
          if (reason == "audienceChanged") {
              // the audience grew after the person's Send: not sent until they confirm it in the app
              Log.i(LocationShare.TAG, "Share ${share.shareId}'s audience grew: paused until the person confirms it")
-@@ -711,23 +1078,44 @@ class LocationShareService : Service(), LocationListener {
+@@ -711,23 +1080,44 @@ class LocationShareService : Service(), LocationListener {
          }
          if (reason != null) {
              Log.i(LocationShare.TAG, "Share ${share.shareId} is no longer sent from here: $reason")
@@ -3001,7 +3017,7 @@ index 798b32841..f267f3542 100644
       */
      private fun checkShares() {
          val now = System.currentTimeMillis()
-@@ -739,8 +1127,8 @@ class LocationShareService : Service(), LocationListener {
+@@ -739,8 +1129,8 @@ class LocationShareService : Service(), LocationListener {
          }
          var gone = false
          for (share in LocationShare.sent()) {
@@ -3012,7 +3028,7 @@ index 798b32841..f267f3542 100644
              gone = LocationShare.remove(share.key) || gone
          }
          if (LocationRules.notificationCheck(LocationShare.notificationsShown(this)) == "stop") {
-@@ -749,6 +1137,10 @@ class LocationShareService : Service(), LocationListener {
+@@ -749,6 +1139,10 @@ class LocationShareService : Service(), LocationListener {
              end()
              return
          }
@@ -3023,7 +3039,7 @@ index 798b32841..f267f3542 100644
          if (gone) changedHere() else post(LocationShare.sent())
      }
  
-@@ -770,16 +1162,22 @@ class LocationShareService : Service(), LocationListener {
+@@ -770,16 +1164,22 @@ class LocationShareService : Service(), LocationListener {
          listen()
      }
  
@@ -3049,7 +3065,7 @@ index 798b32841..f267f3542 100644
          stopForeground(STOP_FOREGROUND_REMOVE)
          inForeground = false
          stopSelf()
-@@ -787,12 +1185,20 @@ class LocationShareService : Service(), LocationListener {
+@@ -787,12 +1187,20 @@ class LocationShareService : Service(), LocationListener {
      }
  
      override fun onDestroy() {
@@ -3131,7 +3147,7 @@ index 47df59179..fdeab7759 100644
      <string name="location_paused_text">People were added to a location share since you said Send, so this phone stopped sending it. Open the app to confirm who sees it now.</string>
      <string name="location_stop_unconfirmed_title">Your server was not told the share stopped</string>
 diff --git a/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/LocationRulesTest.kt b/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/LocationRulesTest.kt
-index 28a17996e..9dc2af950 100644
+index 28a17996e..06c6617b2 100644
 --- a/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/LocationRulesTest.kt
 +++ b/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/LocationRulesTest.kt
 @@ -15,8 +15,8 @@ class LocationRulesTest {
@@ -3156,7 +3172,18 @@ index 28a17996e..9dc2af950 100644
          assertEquals(LocationRules.STILL_MS, LocationRules.serviceIntervalMs(emptyList(), true))
      }
  
-@@ -201,4 +201,31 @@ class LocationRulesTest {
+@@ -95,6 +95,10 @@ class LocationRulesTest {
+         assertEquals(emptyList<String>(), LocationRules.permissionsToAsk(true, true, true, false))
+         assertEquals("high", LocationRules.quality(true))
+         assertEquals("balanced", LocationRules.quality(false))
++        // still: balanced only when the motion sensor can wake the fixes; without it, the share's own accuracy
++        assertEquals("balanced", LocationRules.stillQuality(true, true))
++        assertEquals("high", LocationRules.stillQuality(true, false))
++        assertEquals("balanced", LocationRules.stillQuality(false, false))
+     }
+ 
+     @Test
+@@ -201,4 +205,31 @@ class LocationRulesTest {
          val next = LocationRules.untilFallback(tomorrow, now, utc)
          assertTrue(next, next.endsWith("09:05") && next.length > 5)
      }
@@ -3815,12 +3842,26 @@ index 00c673251..ceeb30184 100644
      chatAudience: revokeChatAudience, linkCheck, linkRead, shareRecord, recordShares, remind, roomLeft, roomJoined}
  
  function execute(op, parameters) {
+diff --git a/runtime/components/base/framework/service/org/moqui/maps/MapConfig.js b/runtime/components/base/framework/service/org/moqui/maps/MapConfig.js
+index 4053d4aac..6e8a1813a 100644
+--- a/runtime/components/base/framework/service/org/moqui/maps/MapConfig.js
++++ b/runtime/components/base/framework/service/org/moqui/maps/MapConfig.js
+@@ -1215,7 +1215,8 @@ function livePosition(row) {
+         heading: row.heading == null ? null : Number(row.heading),
+         speed: row.speed == null ? null : Number(row.speed),
+         observedDate: row.observedDate == null ? null : Number(row.observedDate),
+-        ageSeconds: row.ageSeconds == null ? null : Number(row.ageSeconds)
++        ageSeconds: row.ageSeconds == null ? null : Number(row.ageSeconds),
++        batteryLevel: row.batteryLevel == null ? null : Number(row.batteryLevel)
+     }
+ }
+ // a share's kept trail as [longitude, latitude] pairs, its latest LIVE_TRAIL_POINTS in time order (get#Share's pages)
 diff --git a/runtime/components/base/framework/test/LocationBatch.spec.js b/runtime/components/base/framework/test/LocationBatch.spec.js
 new file mode 100644
-index 000000000..7b9c967c7
+index 000000000..45c574f21
 --- /dev/null
 +++ b/runtime/components/base/framework/test/LocationBatch.spec.js
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,163 @@
 +// A batch of the positions a device kept with no network (report#Positions, LocationShares.js reportBatch), and the
 +// battery level a report carries: the batch is taken in time order, the newest becomes the latest and is pushed once,
 +// each goes on a kept trail, one not later than the newest taken is a duplicate (the same batch again is taken once),
@@ -3909,6 +3950,9 @@ index 000000000..7b9c967c7
 +        shared.first = batch(shared.shareId, [point(30, 40.3, 81), point(10, 40.1, 83), point(20, 40.2, 82)])
 +        shared.pushed = positionsPushed(shared.shareId)
 +        shared.read = as(ANA, "get#Share", {shareId: shared.shareId})
++        // the viewer's live list (the app's People and the Maps screens read it), as the viewer
++        ec.user.internalLoginUser(USERNAMES[ANA])
++        shared.live = ec.resource.script("component://framework/service/org/moqui/maps/MapConfig.js").execute("liveShares", {})
 +    },
 +    then() {
 +        shared.first.errors == ""
@@ -3922,6 +3966,7 @@ index 000000000..7b9c967c7
 +        shared.read.trailCount == 3
 +        shared.read.trailList.map(row => row.latitude).join(",") == "40.1,40.2,40.3"
 +        shared.read.latest.batteryLevel == 81
++        Array.from(shared.live.locationShares).find(row => row.shareId == shared.shareId).latest.batteryLevel == 81
 +    }
 +})
 +
