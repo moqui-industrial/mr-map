@@ -984,6 +984,7 @@
         const o=t.options||{},notes=[];
         if(r.relaxed)notes.push("No route avoids everything you chose. This route uses some of it.");
         if(o.tolls && t.graph && !t.graph.edges.some(e=>e.toll))notes.push("Toll roads are not marked in the map data here.");
+        if(r.endGap>60)notes.push("The route ends at the closest road, "+metres(r.endGap)+" from the destination.");
         if(r.tolls)notes.push("This route has tolls.");
         if(r.unpaved)notes.push("This route has unpaved roads.");
         const ahead=reportsAlong(r);
@@ -1218,6 +1219,8 @@
         const offer=drive.offer?'<div class="offer">'+icon("bolt")+'<span>Faster route · saves '+escape(duration(drive.offer.saves))+'</span>'+
             button("take-faster","check","Take it","primary")+button("skip-faster","close","No thanks")+'</div>':"";
         const late=r.freeSeconds && r.seconds>r.freeSeconds*1.15;
+        // Another sheet (search along the route, a report, a card) stays open while the banner and the map update.
+        if(drive.sheet && drive.sheet!=="main"){render();return;}
         panel(duration(time),metres(left)+" · "+clock(time),
             button("stop-guide","close","Exit","exit")+button("steps","format_list_numbered","Steps")+button("along","search","Along route"),
             offer+'<p class="drive-note'+(late?" late":"")+'">'+escape(trafficNote())+'</p>');
@@ -1225,6 +1228,7 @@
     }
     // Search along the route ahead: places within 1 km of it, with the time the detour adds.
     async function alongPanel(text=""){
+        if(drive)drive.sheet="along";
         const kinds=[["Gas","local_gas_station"],["Food","restaurant"],["Coffee","local_cafe"],["Rest stops","airline_seat_recline_normal"],["EV charging","ev_station"],["Parking","local_parking"]];
         panel("Search along route","Ahead on your route",button(tracking?"back-drive":"explore","arrow_back","Back"),
             '<div class="chips along">'+kinds.map(([k,i])=>button("along-"+k,i,k)).join("")+'</div><div id="along-results">'+(text?"<p>Searching…</p>":"")+'</div>');
@@ -1276,6 +1280,7 @@
             "<p>"+escape("Nothing found along the route"+(status?" · "+status:"."))+"</p>";
     }
     function alongCard(h){
+        if(drive)drive.sheet="card";
         panel(h.name,(h.detour!=null?"+"+duration(h.detour)+" · ":"")+h.kind,button("add-stop","add_location_alt","Add stop","primary")+button("along","arrow_back","Back"));
         trip.pending=h;
     }
@@ -1294,15 +1299,17 @@
         itinerary=trip.routes.drive=joinLegs("drive",legs);trip.alternatives=[itinerary];
         newDrivePlan(itinerary,false);
         toast("Stop added: "+h.name);
-        driveView();
+        drive.sheet="main";driveView();
     }
     function reportCard(r){
+        if(drive)drive.sheet="card";
         const age=r.ageMinutes<1?"Just now":r.ageMinutes<60?r.ageMinutes+" min ago":Math.round(r.ageMinutes/60)+" h ago";
         const who=r.source==="feed"?(r.attribution||"Road agency"):r.confirmations?r.confirmations+(r.confirmations===1?" person":" people")+" confirmed":"Reported by a driver";
         panel(reportName(r),age+" · "+who,(r.source==="feed"?"":button("rep-yes-"+r.id,"thumb_up","Still there","primary")+button("rep-no-"+r.id,"thumb_down","Not there"))+
             button(driving()?"back-drive":"explore","arrow_back","Back"),r.description?"<p>"+escape(r.description)+"</p>":"");
     }
     function reportPanel(){
+        if(drive)drive.sheet="report";
         const types=["police","crash","hazard","closure","camera"].filter(reportShown);
         panel("What do you see?","Reported at your position for other drivers",button("back-drive","close","Cancel"),
             '<div class="report-grid">'+types.map(t=>'<button type="button" class="big" data-act="send-'+t+'">'+icon(reportIcons[t])+escape(dangerZone(t)?"Danger zone":reportNames[t])+'</button>').join("")+'</div>');
@@ -1322,10 +1329,12 @@
         }catch(_){}
         toast(ok?(dangerZone(type)?"Danger zone":reportNames[type])+" reported. Thank you.":"Could not send the report. Check the connection.");
         if(ok)newDriveAlerts();
+        if(drive)drive.sheet="main";
         driveView();
     }
     async function voteReport(id,still){
         $(".alert").hidden=true;
+        if(drive)drive.sheet="main";
         try{await roadRequest("roadReport",{operation:still?"confirm":"clear",reportId:id});}catch(_){}
         if(!still)road.reports=road.reports.filter(r=>r.id!==id);
         toast(still?"Thanks. The report stays.":"Thanks. Marked as gone.");
@@ -1348,7 +1357,7 @@
         case "along":return alongPanel();
         case "add-stop":return addStop(trip?.pending);
         case "report":return reportPanel();
-        case "back-drive":return driving()?driveView():explore();
+        case "back-drive":if(drive)drive.sheet="main";return driving()?driveView():explore();
         case "overview":if(drive){drive.follow=false;field.classList.remove("follow");bearing=0;fit(itinerary.line.slice());driveView();}return;
         case "recenter":if(drive){drive.follow=true;field.classList.add("follow");driveView();}return;
         case "take-faster":if(drive?.offer){const r=drive.offer.route;drive.offer=null;itinerary=trip.routes.drive=r;newDrivePlan(r,false);toast("Faster route");driveView();}return;
@@ -1358,7 +1367,8 @@
             $(".alert").hidden=true;
             return window.moquiDesktop?.pushCheckFix?.("notifications")?.catch?.(()=>toast("Open Android Settings → Apps → MR Map → Notifications."));
         case "arrive-parking":
-            if(picked){center=picked.point.slice();zoom=Math.max(1.2,zoom);return nearbyPlaces("Parking",picked.point);}
+            // About 1 km around the destination.
+            if(picked){center=picked.point.slice();zoom=.35;moved=true;render();return nearbyPlaces("Parking",picked.point);}
             return;
         case "drive-start":{
             if(!picked)return;

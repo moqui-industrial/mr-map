@@ -199,6 +199,8 @@ window.modeRouter = (() => {
     function routes(graph, mode, from, to, opts = {}, count = 3) {
         let used = opts, best = route(graph, mode, from, to, used), relaxed = false;
         if (!best && opts.avoid && Object.values(opts.avoid).some(Boolean)) { used = {...opts, avoid: null}; best = route(graph, mode, from, to, used); relaxed = !!best; }
+        // A pin far from any road (a field, a parking lot): the route ends at the closest road, up to 2 km away.
+        if (!best && used.limit === undefined) { used = {...used, limit: 2000}; best = route(graph, mode, from, to, used); }
         if (!best) return [];
         best.relaxed = relaxed;
         const kept = [best], penalty = new Map();
@@ -365,7 +367,7 @@ window.modeRouter = (() => {
                 speed: l.length / Math.max(.1, l.time) * 3.6, free: e ? e.speeds[mode] : null});
             offset += l.length;
         }
-        const steps = window.walkGuide.maneuvers(legs.filter(l => l.shape.length > 1).map(l => ({shape: l.shape, name: l.name, cost: l.length})));
+        let steps = window.walkGuide.maneuvers(legs.filter(l => l.shape.length > 1).map(l => ({shape: l.shape, name: l.name, cost: l.length})));
         if (steps[0]) steps[0].label = {drive: "Start driving", bike: "Start cycling", walk: "Start walking"}[mode];
         const at = o => parts.find(p => o >= p.offset && o < p.offset + p.length) || parts.at(-1);
         for (const s of steps) {
@@ -376,6 +378,25 @@ window.modeRouter = (() => {
             else if (mode === "drive" && (s.cue === "slightLeft" || s.cue === "slightRight")) s.label = s.cue === "slightLeft" ? "Keep left" : "Keep right";
             if (generic.test(s.name || "")) s.name = "";
         }
+        // A "turn" that the road's own shape makes (a kink where tile pieces join, a short jog) is no turn: compare the
+        // direction 40 m before and 40 m after it on the route, and keep only real turns.
+        const pointAt = d => {
+            let along = 0;
+            for (let i = 1; i < line.length; i++) {
+                const len = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+                if (along + len >= d) { const t = len ? (d - along) / len : 0; return [line[i - 1][0] + t * (line[i][0] - line[i - 1][0]), line[i - 1][1] + t * (line[i][1] - line[i - 1][1])]; }
+                along += len;
+            }
+            return line.at(-1);
+        };
+        steps = steps.filter((s, i) => {
+            if (!i || mode !== "drive" || s.exit || s.merge || s.offset < 40 || s.offset > metres - 40) return true;
+            const a = pointAt(s.offset - 40), b = pointAt(s.offset), c = pointAt(s.offset + 40);
+            const d = heading(b, c) - heading(a, b), turn = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180 / Math.PI;
+            if (turn >= 25) return true;
+            steps[i - 1].metres += s.metres;
+            return false;
+        });
         // "via": the named road with the most length on the route.
         const named = new Map();
         for (const p of parts) if (p.name && !generic.test(p.name)) named.set(p.name, (named.get(p.name) || 0) + p.length);
