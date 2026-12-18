@@ -55,7 +55,8 @@ test("People stays over the map and shares only after review and native consent"
     await people.handle("confirm");
     assert.deepEqual(writes,["createShare","stopShare"]);
     assert.equal(payload.precisionEnumId,"LspApproximate");
-    assert.equal(payload.keepTrail,"false");
+    // the path is kept for the circle; a timed share
+    assert.equal(payload.keepTrail,"true");
     assert.equal(payload.ongoing,"false");
     assert.ok(Math.abs(Number(payload.thruDate)-Date.now()-900000)<5000);
     assert.deepEqual(JSON.parse(payload.audience),[{audienceTypeEnumId:"LsaChatRoom",chatRoomId:"circle"}]);
@@ -240,4 +241,64 @@ test("Circles: create, invite, accept and leave; Pause hides a share and Resume 
         people.leave();
         field.remove();
     }
+});
+
+test("Until I stop shares with no end, the friend sees the battery and the path, and kept positions show as waiting",async()=>{
+    const field=document.createElement("main");
+    field.id="field";
+    field.innerHTML='<canvas></canvas><div id="people-pins"></div><div class="panel"><div class="content"></div><span id="people-status"></span></div>';
+    document.body.append(field);
+    const get=s=>field.querySelector(s);
+    let own=null,payload=null;
+    const peer={role:"viewer",shareId:"viewer",ownerName:"Friend",ongoing:true,latest:{latitude:0,longitude:0,ageSeconds:30,batteryLevel:64}};
+    const path=[{latitude:0,longitude:0,observedDate:1},{latitude:0.001,longitude:0.001,observedDate:2},{latitude:0.002,longitude:0.001,observedDate:3}];
+    const recorder=window.trackRecorder;
+    window.trackRecorder={shareWaiting:async account=>account==="test"?{mine:3}:{}};
+    try{
+        const people=window.mapPeople({field,escape:String,render(){},focus(){},directions(){},
+            panel(title,subtitle,actions,body){get(".content").innerHTML=title+" "+subtitle+actions+body;},
+            button(id,icon,label,style){return '<button class="'+style+'" data-act="'+id+'" aria-label="'+label+'">'+label+'</button>';},
+            host:{state:async()=>({signedIn:true,current:"test",deviceMode:"choose"})},
+            invoke:async cmd=>cmd==="location_allow"?true:cmd==="location_share_start"?"started":[],
+            request:async(url,options)=>{
+                const key=url.split("/").pop().split("?")[0];
+                const reply=data=>new Response(JSON.stringify(data));
+                if(key==="locationShares")return reply({locationShares:[peer,...(own?[own]:[])]});
+                if(key==="shareTargets")return reply({rooms:[],ongoingAllowed:true,trailMaxDays:30,maxShareHours:24});
+                if(key==="sharePeople")return reply({people:[{value:"U1",label:"Sam"}]});
+                if(key==="shareTrail")return reply({latest:peer.latest,trail:path,trailCount:3});
+                if(key==="createShare"){
+                    payload=Object.fromEntries(options.body);
+                    own={shareId:"mine",role:"owner",audience:[{name:"Sam"}],ongoing:true,thruDate:Date.now()+86400000};
+                    return reply({applied:true,shareId:"mine"});
+                }
+                throw Error("Unexpected request "+key);
+            }});
+        await people.open();
+        assert.ok(field.textContent.includes("Battery 64%"),field.textContent);
+        await people.handle("choose");
+        const form=get("#person-search");
+        form.querySelector("input").value="Sam";
+        form.requestSubmit();
+        await new Promise(resolve=>setTimeout(resolve,50));
+        await people.handle("user-0");
+        assert.ok(get('[data-act="person-min-0"]'),"Until I stop is offered");
+        await people.handle("min-0");
+        await people.handle("review");
+        assert.ok(field.textContent.includes("Until you stop it"),field.textContent);
+        assert.ok(field.textContent.includes("sent in order when the signal comes back"));
+        await people.handle("confirm");
+        assert.equal(payload.ongoing,"true");
+        assert.equal(payload.thruDate,"");
+        assert.equal(payload.keepTrail,"true");
+        await people.open();
+        assert.ok(field.textContent.includes("Until stopped"),field.textContent);
+        assert.ok(field.textContent.includes("3 positions waiting to send"),field.textContent);
+        await people.handle("view-0");
+        await new Promise(resolve=>setTimeout(resolve,50));
+        assert.ok(field.textContent.includes("Path: 3 positions"),field.textContent);
+        people.draw((lat,lon)=>[10+lat*1000,10+lon*1000]);
+        assert.equal(field.querySelectorAll(".friend-path polyline").length,1);
+        people.leave();
+    }finally{window.trackRecorder=recorder;field.remove();}
 });
