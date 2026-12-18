@@ -534,6 +534,13 @@ class MapGuide : Service(), LocationListener {
         ticker.removeCallbacks(tick)
         if (drive != null) ticker.postDelayed(tick, 250)
         android.util.Log.i("MapGuide", "Guidance started, ${next.lat.size} points, ${next.mode}")
+        // The route and its cues in the log, in lines the log holds: for a simulated drive on a test device.
+        if (next.mode == "drive") {
+            val text = JSONObject().put("metres", next.metres).put("cues", JSONArray(next.cues.map { it.optDouble("offset") }))
+                .put("line", JSONArray((next.lat.indices).map { JSONArray().put(next.lat[it]).put(next.lon[it]) })).toString()
+            val id = System.currentTimeMillis(); val n = (text.length + 2999) / 3000
+            for (i in 0 until n) android.util.Log.i("MapGuideRoute", "$id ${i + 1}/$n " + text.substring(i * 3000, min(text.length, (i + 1) * 3000)))
+        }
         if (next.reroute && replaced && System.currentTimeMillis() - reroutedAt > 10_000) { reroutedAt = System.currentTimeMillis(); cue("Rerouting.") }
         notifications.notify(GUIDE_NOTICE, notice("Guidance on"))
     }

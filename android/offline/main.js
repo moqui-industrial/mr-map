@@ -801,6 +801,8 @@
     const reportNames={police:"Police",crash:"Crash",hazard:"Hazard",closure:"Closure",camera:"Speed camera"};
     const reportIcons={police:"local_police",crash:"car_crash",hazard:"warning",closure:"block",camera:"photo_camera"};
     const dangerZone=type=>countryCode==="FR" && (type==="camera"||type==="police");
+    // A report's name: a city dispatch feed's police call is "Police activity", with its source.
+    const reportName=r=>dangerZone(r.type)?"Danger zone":r.type==="police" && r.source==="feed"?"Police activity":reportNames[r.type];
     // Road information from the signed-in server: traffic speeds by Overture segment, and reports. The state says
     // honestly what the times are based on.
     let road={speeds:new Map(),reports:[],at:0,state:"unknown",sources:[],bounds:null};
@@ -811,7 +813,7 @@
     };
     function trafficNote(){
         const age=road.at?Math.max(0,Math.round((Date.now()-road.at)/60000)):0;
-        return road.state==="ok"?"Traffic from MR Map drivers · updated "+(age?age+" min ago":"now"):
+        return road.state==="ok"?(road.provider||"Traffic from MR Map drivers")+" · updated "+(age?age+" min ago":"now"):
             road.state==="none"?"No traffic data here · Times use road speeds":
             road.state==="offline"?"Traffic needs a connection · Times use road speeds":
             road.state==="signed-out"?"Sign in to your server for traffic and reports · Times use road speeds":
@@ -837,7 +839,17 @@
         if(!answer || !Array.isArray(answer.reports)){road={...road,state:"unsupported"};return;}
         const speeds=new Map();
         for(const s of answer.speeds||[])if(s?.seg && Number.isFinite(+s.kmh))speeds.set(String(s.seg),+s.kmh);
-        road={speeds,at:Date.now(),state:speeds.size?"ok":"none",bounds,sources:answer.sources||[],
+        // A provider's flows are shapes, not Overture segments: each route part takes the speed of a flow within 20 m
+        // of its middle.
+        const flows=(answer.flows||[]).map(f=>({...f,line:(f.points||[]).map(q=>project(+q[0],+q[1]))})).filter(f=>f.line.length>1 && Number.isFinite(+f.kmh));
+        if(flows.length)for(const r of new Set([itinerary,...(trip?.alternatives||[])].filter(Boolean)))for(const part of r.parts||[]){
+            if(!part.seg || speeds.has(part.seg))continue;
+            const mid=pointAt(r,part.offset+part.length/2).point;
+            let best=null;
+            for(const f of flows){const {gap}=alongRoute({line:f.line},mid,0,Infinity);if(gap<20 && (!best || gap<best.gap))best={gap,kmh:+f.kmh};}
+            if(best)speeds.set(part.seg,best.kmh);
+        }
+        road={speeds,at:Date.now(),state:speeds.size?"ok":"none",bounds,sources:answer.sources||[],provider:answer.providerAttribution||null,
             reports:answer.reports.filter(r=>reportNames[r.type] && Number.isFinite(+r.lat) && Number.isFinite(+r.lon)).slice(0,500)
                 .map(r=>({...r,id:String(r.id),point:project(+r.lat,+r.lon)}))};
     }
@@ -845,7 +857,7 @@
     function reportsAlong(route){
         return road.reports.filter(r=>reportShown(r.type)).map(r=>{
             const {gap,at}=alongRoute(route,r.point,0,Infinity);
-            return gap<=40?{...r,along:at,type:r.type,text:dangerZone(r.type)?"Danger zone ahead":undefined}:null;
+            return gap<=40?{...r,along:at,type:r.type,text:dangerZone(r.type)?"Danger zone ahead":r.type==="police" && r.source==="feed"?"Police activity ahead":undefined}:null;
         }).filter(Boolean);
     }
     // The distance along a route of the closest point to `p`, searched from `from - 30` to `from + window` metres.
@@ -922,8 +934,14 @@
         if(picked.kind!=="Last shared position")remember(picked);
         const t=trip;
         panel("Getting driving directions",p.name+" → "+goal.name,button("clear","close","Cancel"));
-        refreshRoadInfo([p.point,goal.point]).catch(()=>{});
+        const info=refreshRoadInfo([p.point,goal.point]).catch(()=>{});
         await planModes(t,null,["drive"]);
+        // Traffic that comes after the first plan: plan again with it (the arrival time uses traffic).
+        info.then(async()=>{
+            if(trip!==t || tracking || !t.routes.drive)return;
+            if(road.speeds.size){await planModes(t,null,["drive"]);if(trip!==t || tracking)return;itinerary=t.routes.drive||itinerary;}
+            if($(".trip"))explore();
+        });
         if(trip!==t || request!==locationRequest)return;
         if(!t.routes.drive){
             panel("Could not get driving directions",t.state.drive||"No route",button("retry-drive","refresh","Retry","primary")+button("clear","close","Cancel"));
@@ -953,7 +971,8 @@
         if(r.tolls)notes.push("This route has tolls.");
         if(r.unpaved)notes.push("This route has unpaved roads.");
         const ahead=reportsAlong(r);
-        if(ahead.length)notes.push(ahead.length+" report"+(ahead.length>1?"s":"")+" on this route: "+[...new Set(ahead.map(a=>dangerZone(a.type)?"Danger zone":reportNames[a.type]))].join(", ")+".");
+        if(ahead.length)notes.push(ahead.length+" report"+(ahead.length>1?"s":"")+" on this route: "+[...new Set(ahead.map(reportName))].join(", ")+".");
+        for(const a of ahead.filter(a=>a.source==="feed").slice(0,3))notes.push(reportName(a)+" · "+(a.ageMinutes<60?a.ageMinutes+" min":Math.round(a.ageMinutes/60)+" h")+" ago · "+(a.attribution||"Road agency")+".");
         notes.push(trafficNote()+".");
         notes.push("Driving directions use mapped road rules. Check signs and closures.");
         return notes.map(n=>"<p>"+escape(n)+"</p>").join("");
@@ -1006,7 +1025,15 @@
         clearInterval(driveTimer);driveTimer=setInterval(driveTick,250);
         refreshRoadInfo().then(()=>{if(drive && id===guideId){newDriveAlerts();driveView();}}).catch(()=>{});
     }
+    // The route in the log, in chunks a log line holds: for a simulated drive on a test device (synthetic GPS).
+    function logRoute(route){
+        const text=JSON.stringify({metres:Math.round(route.metres),seconds:Math.round(route.seconds),
+            steps:route.steps.map(s=>[Math.round(s.offset),s.cue,s.name||""]),line:route.line.map(p=>degrees(p).map(v=>Math.round(v*1e6)/1e6))});
+        const id=Date.now(),n=Math.ceil(text.length/3000);
+        for(let i=0;i<n;i++)console.info("MRMAP-ROUTE "+id+" "+(i+1)+"/"+n+" "+text.slice(i*3000,(i+1)*3000));
+    }
     function newDrivePlan(route,reroute){
+        logRoute(route);
         drive.route=route;drive.along=0;drive.part=-1;
         drive.plan=driveGuide.planner(route,picked.point,{log:driveLog});
         drive.reportCue=driveGuide.reportCues(route,()=>reportsAlong(route));
@@ -1099,7 +1126,10 @@
         const i=r.parts.findIndex(p=>along>=p.offset && along<p.offset+p.length);
         if(i<0 || i===drive.part)return;
         const prev=drive.parts.get(drive.part);
-        if(prev && drive.part>0 && prev.part.length>=100 && prev.part.seg)drive.samples.push({seg:prev.part.seg,kmh:Math.round(prev.part.length/Math.max(1,(now-prev.at)/1000)*3.6)});
+        if(prev && drive.part>0 && prev.part.length>=100 && prev.part.seg){
+            const [lat,lon]=degrees(pointAt(r,prev.part.offset+prev.part.length/2).point);
+            drive.samples.push({seg:prev.part.seg,kmh:Math.round(prev.part.length/Math.max(1,(now-prev.at)/1000)*3.6),lat:+lat.toFixed(3),lon:+lon.toFixed(3)});
+        }
         drive.part=i;drive.parts.set(i,{part:r.parts[i],at:now});
         // The segment just entered is the last of the trip: drop the samples of the last part.
         if(drive.samples.length>=5 && i<r.parts.length-1){
@@ -1114,7 +1144,7 @@
             drive.prompted.add(rep.id);
             const box=$(".alert");
             if(!box || rep.source==="feed")continue;
-            box.innerHTML='<p>'+escape((dangerZone(rep.type)?"Danger zone":reportNames[rep.type])+" still there?")+'</p>'+
+            box.innerHTML='<p>'+escape(reportName(rep)+" still there?")+'</p>'+
                 button("rep-yes-"+rep.id,"thumb_up","Still there","primary big")+button("rep-no-"+rep.id,"thumb_down","Not there","big");
             box.hidden=false;
             setTimeout(()=>{if(box.innerHTML.includes("rep-yes-"+rep.id))box.hidden=true;},12000);
@@ -1237,6 +1267,12 @@
         toast("Stop added: "+h.name);
         driveView();
     }
+    function reportCard(r){
+        const age=r.ageMinutes<1?"Just now":r.ageMinutes<60?r.ageMinutes+" min ago":Math.round(r.ageMinutes/60)+" h ago";
+        const who=r.source==="feed"?(r.attribution||"Road agency"):r.confirmations?r.confirmations+(r.confirmations===1?" person":" people")+" confirmed":"Reported by a driver";
+        panel(reportName(r),age+" · "+who,(r.source==="feed"?"":button("rep-yes-"+r.id,"thumb_up","Still there","primary")+button("rep-no-"+r.id,"thumb_down","Not there"))+
+            button(driving()?"back-drive":"explore","arrow_back","Back"),r.description?"<p>"+escape(r.description)+"</p>":"");
+    }
     function reportPanel(){
         const types=["police","crash","hazard","closure","camera"].filter(reportShown);
         panel("What do you see?","Reported at your position for other drivers",button("back-drive","close","Cancel"),
@@ -1249,10 +1285,11 @@
         let ok=false;
         try{
             const res=await roadRequest("roadReport",{operation:"create",type,lat:lat.toFixed(6),lon:lon.toFixed(6),heading:drive?.heading!=null?Math.round(drive.heading):""});
-            ok=res.ok && !res.headers?.get?.("X-Moqui-Offline");
-            if(ok){const a=await res.json().catch(()=>null);if(a?.report)road.reports.push({...a.report,id:String(a.report.id),point:at.slice()});}
-            else if(res.status===401)return toast("Sign in to your server to report.");
-            else if(res.status===429)return toast("You reported this here a moment ago.");
+            const a=await res.json().catch(()=>null);
+            ok=res.ok && !res.headers?.get?.("X-Moqui-Offline") && !a?.error;
+            if(ok){if(a?.report && !a.merged)road.reports.push({...a.report,id:String(a.report.id),point:at.slice()});}
+            else if(res.status===401 || a?.error?.code==="notSignedIn")return toast("Sign in to your server to report.");
+            else if(res.status===429 || a?.error?.code==="tooSoon")return toast("You reported this here a moment ago.");
         }catch(_){}
         toast(ok?(dangerZone(type)?"Danger zone":reportNames[type])+" reported. Thank you.":"Could not send the report. Check the connection.");
         if(ok)newDriveAlerts();
@@ -1650,6 +1687,38 @@
         }catch(_){status="Partial map coverage";}
         finish(thermal && results.length?"Mapped springs · Access unknown":status);
     }
+    let typedHits=[];
+    async function nearTyped(text,target){
+        const live=()=>target?.isConnected && $("input").value.trim()===text.trim();
+        await new Promise(done=>setTimeout(done,250));
+        if(!live())return;
+        const box=viewBox(),bounds=geographic(box),origin=gps && Date.now()-fixTime<=120000?gps:center.slice();
+        const match=localMap.placeMatcher(text),hits=[];
+        const add=(name,kind,point,detail)=>{
+            if(hits.some(h=>h.name===name && distance(h.point,point)<30))return;
+            hits.push({name,kind:detail||kind,point,gap:distance(origin,point)});
+        };
+        try{
+            await stream.search(bounds,"places",project,box,streaming,live,places=>{
+                for(const [name,kind,x,y,,town,state,address] of places){
+                    if(kind==="Address" || !Number.isFinite(match(localMap.fold(name||""),localMap.fold(kind||""))))continue;
+                    add(name,kind,[x,y],[address,town,state].filter(Boolean).join(", ")||kind);
+                }
+            });
+        }catch(_){}
+        try{for(const h of await branches(text,origin,bounds))add(h.name,h.kind,h.point);}catch(_){}
+        if(!live() || !hits.length)return;
+        hits.sort((a,b)=>a.gap-b.gap);
+        const top=hits.slice(0,8);
+        const show=ranked=>{
+            if(!live())return;
+            typedHits=top;
+            target.innerHTML='<div class="eyebrow">Near you</div>'+top.map((h,i)=>'<button class="item" data-act="typed-'+i+'">'+icon("location_on")+'<span>'+escape(h.name)+
+                '<small>'+escape(h.kind)+" · "+metres(h.gap)+'</small></span><strong>'+(ranked && h.drive!=null?escape(duration(h.drive)):"")+'</strong></button>').join("");
+        };
+        show(false);
+        try{if(await driveTimes(origin,top)){top.sort((a,b)=>(a.drive??Infinity)-(b.drive??Infinity));show(true);}}catch(_){}
+    }
     async function searchAddress(text,target){
         const current=()=>target.isConnected && $("input").value.trim()===text.trim();
         if(!stream || !current())return;
@@ -1804,12 +1873,14 @@
             '<span>'+escape(p.name)+'<small>'+escape((p.note?p.note+" · ":"")+(p.postal?.locality||p.kind))+' · '+escape(regionName)+'</small></span></button>').join("");
         panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
             (!areas.length && q?button("near-name","travel_explore","Search this area","near-name"):"")+
-            '<div id="business"></div><div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>');
+            '<div id="near"></div><div id="business"></div><div id="areas">'+areas.map(areaRow).join("")+'</div>'+local+'<div id="other"></div>');
         const target=$("#other");
         if(!q){
             if(!results.length)$(".content small").textContent="Enter a place or address";
             return;
         }
+        // While typing: places near the car first, by drive time.
+        if(stream && q.length>=3 && !/^\d/.test(q) && !areas.length)nearTyped(text,$("#near")).catch(()=>{});
         // A new panel detaches the old target. Do not replace newer results after an asynchronous read.
         searchTimer=setTimeout(()=>settle(target,text,async()=>{
             if(!target.isConnected)return;
@@ -2146,6 +2217,7 @@
         }
         if(key.startsWith("region-"))return chooseArea(regionIds[Number(key.slice(7))]);
         if(key.startsWith("pick"))return select(results[+key.slice(4)]);
+        if(key.startsWith("typed-"))return select(typedHits[+key.slice(6)]);
         if(key.startsWith("find-"))return search(key.slice(5));
         if(key.startsWith("hike-"))return hikeAction(key);
         if(key.startsWith("trk-") || key.startsWith("bg-"))return trackAction(key);
@@ -2232,6 +2304,8 @@
         case "clear-stream":
             if(stream)stream.clear().then(()=>toast("Browsing cache cleared. Downloads kept."),()=>toast("Could not clear browsing cache."));
             return;
+        case "toggle-traffic":
+            localStorage.setItem("map.traffic.share",localStorage.getItem("map.traffic.share")==="on"?"off":"on");return regions();
         case "toggle-stream":
             streaming=!streaming;moved=streaming;
             localStorage.setItem("map.stream",streaming?"on":"off");render();return regions();
@@ -2372,6 +2446,9 @@
                 if(moving===null && hike.points.length<50)hike.points.push(degrees(p));
                 hikeUpdate();return showHike();
             }
+            // A report icon: its card with the type, the age and the confirmations.
+            const rep=road.reports.find(r=>reportShown(r.type) && distance(pixel(r.point),tapPoint)<24);
+            if(rep && (itinerary?.mode==="drive" || tracking))return reportCard(rep);
             if(!tracking && itinerary?.mode==="drive" && trip?.alternatives?.length>1){
                 const tapped=[...tapPoint];
                 const pick=trip.alternatives.map((r,i)=>({i,gap:Math.min(...r.line.map(q=>distance(pixel(q),tapped)))})).sort((a,b)=>a.gap-b.gap)[0];
@@ -2714,6 +2791,8 @@
             '<details><summary>Map settings</summary>'+
             button("toggle-stream","cloud","Stream map · "+(streaming?"On":"Off"))+
             '<small>Streaming saves recent tiles and sends visible map areas to Overture on AWS.</small>'+
+            button("toggle-traffic","traffic","Share anonymous speeds · "+(localStorage.getItem("map.traffic.share")==="on"?"On":"Off"))+
+            '<small>While you drive, the app sends your server the speed on each whole road segment, never the first or last of a trip, with no account or device. Other drivers see traffic from it.</small>'+
             '<input id="map-file" type="file" accept=".json,application/json" hidden>'+
             button("credits","info","Data licenses")+
             button("clear-stream","delete_sweep","Clear browsing cache")+button("import","file_open","Import file")+button("account","person","Sharing account")+"</details>");

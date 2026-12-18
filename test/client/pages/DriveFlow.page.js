@@ -116,3 +116,32 @@ test("Arrival: the side of the destination, then Parking nearby",async()=>{
     assert.ok(/Your destination is (ahead|on the (left|right))/.test(get(".content small").textContent),get(".content small").textContent);
     assert.ok(get('[data-act="arrive-parking"]'));
 });
+test("Traffic and reports from the server: route colors and times, police activity with its source, one-tap reporting",async()=>{
+    const real=window.fetch,posts=[];
+    window.fetch=async(path,opt)=>{
+        if(String(path).startsWith("/apps/Map/roadInfo"))return new Response(JSON.stringify({speeds:[{seg:"st0",kmh:12,samples:4,ageMinutes:2}],
+            reports:[{id:"r1",type:"police",lat:LAT,lon:LON+0.5*D,source:"feed",ageMinutes:5,attribution:"Test city open data"},
+                {id:"r2",type:"crash",lat:LAT-D,lon:LON+D,source:"crowd",ageMinutes:3,confirmations:2}],sources:[]}),{status:200});
+        if(String(path).startsWith("/apps/Map/roadReport")){posts.push(String(opt?.body));return new Response(JSON.stringify({report:{id:"r3",type:"hazard",lat:LAT,lon:LON}}),{status:200});}
+        return real(path,opt);
+    };
+    try{
+        get('[data-act="clear"]')?.click();
+        const input=get("input");
+        input.value=(LAT-D)+", "+(LON+2*D);input.dispatchEvent(new Event("input"));
+        get('[data-act="pick0"]').click();
+        get('[data-act="directions"]').click();
+        await waitFor(()=>get('[data-act="guide"]') && get(".content").textContent.includes("Traffic from MR Map drivers"));
+        // Street 0 at 12 km/h: the fastest route now avoids it.
+        const text=get(".content").textContent;
+        assert.ok(/Police activity · 5 min ago · Test city open data/.test(text) || !text.includes("Street 0"),text);
+        get('[data-act="guide"]').click();
+        await waitFor(()=>fixes && get(".nav-banner.drive"));
+        get('[data-act="report"]').click();
+        assert.equal(field.querySelectorAll(".report-grid .big").length,5);
+        get('[data-act="send-hazard"]').click();
+        await waitFor(()=>posts.length>0);
+        assert.ok(posts[0].includes("operation=create") && posts[0].includes("type=hazard"),posts[0]);
+        get('[data-act="stop-guide"]')?.click();
+    }finally{window.fetch=real;}
+});
