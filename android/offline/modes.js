@@ -401,7 +401,7 @@ window.modeRouter = (() => {
         const named = new Map();
         for (const p of parts) if (p.name && !generic.test(p.name)) named.set(p.name, (named.get(p.name) || 0) + p.length);
         const via = [...named].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
-        return {mode, line, metres, seconds, freeSeconds: free, traffic, parts, via, tolls: parts.some(p => p.toll), unpaved: parts.some(p => p.unpaved),
+        return {mode, line, metres, segments: mode === "drive" ? parts.filter(p => p.edge && p.length > 0).map(p => p.edge) : [], seconds, freeSeconds: free, traffic, parts, via, tolls: parts.some(p => p.toll), unpaved: parts.some(p => p.unpaved),
             highways: parts.some(p => p.highway), steps, startGap: start.gap, endGap: end.gap, incomplete: false};
     }
     return {build, route, routes, times, access, speed, carSpeeds, bikeSpeeds, generic};
