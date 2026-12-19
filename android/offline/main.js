@@ -425,9 +425,9 @@
                 routeClimb(itinerary));
             if(itinerary.climb?.profile)terrain.drawProfile($("#profile"),itinerary.climb.profile);
         } else if(picked) {
-            const place=!["GPS","Coordinates","Path","Track","Plan"].includes(picked.kind) && !/^GPS/.test(picked.kind||"") && !waterKind(picked.kind);
+            const place=!["GPS","Coordinates","Path","Track","Plan","Address"].includes(picked.kind) && !/^GPS/.test(picked.kind||"") && !waterKind(picked.kind);
             const far=gps && Date.now()-fixTime<=60000 && driveDefault(gps,picked.point);
-            panel(picked.name,(picked.postal?.locality||picked.kind)+" · "+distanceLabel(picked.point),
+            panel(picked.name,(picked.note?picked.note+" · ":"")+(picked.postal?.locality||picked.kind)+" · "+distanceLabel(picked.point),
                 (from?button("walk","directions_walk","Walk here","primary"):button("directions",far?"directions_car":"directions_walk","Directions","primary"))+
                 (!from && picked.name!=="My location"?button("drive-start","navigation","Start"):"")+
                 (place?placeLinks(picked):"")+
@@ -1808,8 +1808,73 @@
         status=partial||"Straight line";
         show();
     }
+    // A street address at any zoom: around the person (else the map center), in squares of 1.5, 4 and 10 km read
+    // nearest tile first, then 25 and 60 km from the tiles on the device. The exact house number wins; without
+    // it, the nearest number on that street. The map flies to the result and opens its card.
+    let addressRun=null;
+    async function addressResults(text){
+        clearTimeout(searchTimer);
+        tab="explore";
+        const key=localMap.addressKey(text);
+        if(!key)return search(text,true,false,false,true);
+        const fresh=gps && !outside && Date.now()-fixTime<=120000;
+        const origin=(fresh?gps:center).slice(),request=addressRun={text};
+        const live=()=>addressRun===request && $("input").value.trim()===text.trim();
+        const started=Date.now(),limit=window.mapSearchLimit||12000,fold=localMap.fold;
+        panel("Search results","Searching addresses near "+(fresh?"my location":"the map center")+"…","",'<div id="other"></div>');
+        const rows=[],seen=new Set(),done=new Set(),found=[];
+        const keep=list=>{
+            for(const r of list){
+                if(r[1]!=="Address" || !Array.isArray(r[4]) || !fold(r[4][0]+" "+r[4][1]).includes(key.word))continue;
+                const id=r[0]+"|"+Math.round(r[2])+"|"+Math.round(r[3]);
+                if(!seen.has(id)){seen.add(id);rows.push(r);}
+            }
+        };
+        const add=hit=>{if(!found.some(h=>h.name===hit.name && distance(h.point,hit.point)<5))found.push({...hit,gap:distance(origin,hit.point)});};
+        const exact=()=>found.filter(h=>!/^Nearest match/.test(h.note||""));
+        // Installed maps first: the open map and the saved ones.
+        if(!outside)for(const hit of api.search(text,origin))if(hit.kind==="Address")add(hit);
+        let saved=[];
+        try{saved=(await within(regionFiles.list(),limit))||[];}catch(_){}
+        for(const area of [...bundled.filter(a=>a.id!==activeId),...saved.filter(id=>id!==activeId).map(id=>({id}))]){
+            if(!live() || exact().length)break;
+            try{
+                const pack=await within(loadRegion(area.id),limit);
+                if(!pack)continue;
+                const grid=projection(pack.region),index=localMap.index({...pack,edges:[]},true);
+                for(const hit of index.search(text,grid.project(...degrees(origin))))if(hit.kind==="Address"){
+                    const point=project(...grid.degrees(hit.point));
+                    add({...hit,areaId:area.id,original:hit,point});
+                }
+            }catch(_){}
+        }
+        let status="";
+        if(stream)for(const r of placeSearch?.radii||[1500,4000,10000,25000,60000]){
+            if(!live())return;
+            if(exact().length || Date.now()-started>limit)break;
+            const stored=r>10000,box=[origin[0]-r,origin[1]-r,origin[0]+r,origin[1]+r],bounds=geographic(box);
+            const small=$(".content small");
+            if(small)small.textContent="Searching addresses within "+metres(r)+"…";
+            const tiles=await streetStream.nearTiles(bounds,"addresses",done,stored);
+            for(const t of tiles)done.add(t.key);
+            if(tiles.length){
+                const answer=await within(stream.search(bounds,"addresses",project,box,streaming && !stored,live,keep,tiles),Math.max(50,limit-(Date.now()-started)));
+                if(answer)status=answer;
+            }
+            if(!live())return;
+            if(rows.length)for(const hit of localMap.index({places:rows,edges:[]},true).search(text,origin))if(hit.kind==="Address")add(hit);
+        }
+        if(!live())return;
+        const best=(exact().length?exact():found).sort((a,b)=>a.gap-b.gap)[0];
+        // Not an address after all ("24 hour fitness"), or nowhere on the device: the place search.
+        if(!best)return window.placeSearch?placeResults(text):search(text,true,false,false,true);
+        $("input").value=text;
+        select(best);
+        if(best.note)toast(best.note+(status?" · "+status:""));
+    }
     async function nearbyPlaces(text,origin=center,useGPS=false){
         clearTimeout(searchTimer);
+        if(localMap.isAddress?.(text))return addressResults(text);
         tab="explore";
         if(useGPS && outside){origin=center=project(outside.latitude,outside.longitude);useGPS=false;}
         if(useGPS && (!gps || (!near?.gps && Date.now()-fixTime>60000)))return locate(false,{text});
@@ -1850,7 +1915,7 @@
             const searching=status==="Searching…";
             panel(title,(useGPS?"My location":"Visible map")+" · "+(rows||searching?(ranked?"By drive time":status||"Straight line"):"Nothing found"+(status?" · "+status:"")),"",
                 button("near-gps","my_location","Near me")+button("all-maps","search","Search all maps")+(pool.length?sortChips():"")+
-                (rows||'<p>'+(status==="Searching…"?status:pool.length?"None of these places is open now by its mapped hours.":"No matches in this view. Move or zoom the map.")+'</p>'),true);
+                (rows||'<p>'+(status==="Searching…"?status:pool.length?"None of these places is open now by its mapped hours.":"No matches in this view. Tap Search all maps to look farther.")+'</p>'),true);
             render();
         }
         resort=()=>show(shownStatus);
@@ -2194,6 +2259,8 @@
             const useGPS=q.endsWith(" near me") || (gps && distance(gps,center)<10 && Date.now()-fixTime<=60000);
             return nearbyPlaces(text,useGPS&&gps?gps:center,useGPS);
         }
+        // A submitted street address: found around the person at any zoom.
+        if(submitted && !all && !general && localMap.isAddress?.(text))return addressResults(text);
         // A submitted business, brand or place name: ranked places near the person, as a map app's search.
         if(submitted && !all && !general && window.placeSearch && q.length>=3 && !/^\d/.test(q) &&
             !bundled.some(a=>window.localMap.fold(a.name).includes(q) || a.aliases.includes(q)))return placeResults(text);

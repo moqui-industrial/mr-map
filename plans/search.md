@@ -54,6 +54,13 @@ Works for any place and any brand. Test data is synthetic or public places only.
 - The time zone of a place is the region file's `timeZone`, else its address country and region, else the phone's.
 - The phone parses the common opening_hours subset: day ranges and lists, split times, times past midnight, 24/7, off and PH. Months, weeks, sunrise and open ends give no hours rather than wrong ones.
 
+## Street addresses
+
+- `localMap.addressKey` reads a house number and a street in any case: `s`/`n`/`e`/`w` and `rd`, `st`, `ave`, `dr`, `ln`, `blvd` become words ("123 s main rd" = 123 South Main Road). "7 eleven" stays a name.
+- A submitted address searches at any zoom, around the position (else the map center): the open map, the saved maps, then address tiles nearest first in 1.5, 4 and 10 km squares (network reads when **Stream map** is on), then 25 and 60 km from tiles on the device only.
+- The exact house number wins. Without it, the nearest number on that street, marked "Nearest match on this street". The map flies to the result and opens its card with Directions.
+- No match: the place search, then the general search. No query says "needs a smaller area" or "Move or zoom the map".
+
 ## Limits
 
 - Phone-built sections and catalog downloads read Overture only. Overture has no hours, so those places show "Hours: not in the map data", and **Open now** hides them.
@@ -62,5 +69,5 @@ Works for any place and any brand. Test data is synthetic or public places only.
 
 ## Checks
 
-- Specs: `PlaceSearch` (ranking, details, hours) and `StarterPlaces` (the results sheet, chips and card). Each runs in a few seconds.
-- Emulator: `python3 test/acceptance/search_region.py OUT.json` writes a synthetic region in open sea (60,000 made-up places, Tahiti time). Import it in **Map settings → Import file**.
+- Specs: `PlaceSearch` (ranking, details, hours), `AddressSearch` (address forms and matching) and `StarterPlaces` (the results sheet, chips, card and the widening address search). Each runs in a few seconds.
+- Emulator: `python3 test/acceptance/search_region.py OUT.json` writes a synthetic region in open sea (60,000 made-up places, Tahiti time). Import it in **Map settings → Import file**. A second file argument writes a 3 km section of made-up addresses 7 km east.

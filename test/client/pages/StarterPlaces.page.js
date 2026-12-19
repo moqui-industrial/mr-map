@@ -30,8 +30,17 @@ const synthetic=[
     ["Northgate Pharmacy","pharmacy",700,300,{c:"health and medical pharmacy",h:closed}],
     ["Elm Street Pharmacy","pharmacy",400,-200,{c:"health and medical pharmacy",h:open}]
 ];
-let spans=[];
-function fixture(bounds,theme,project,box,online,current,accept){
+let spans=[],reads=[];
+// Synthetic addresses east of the position: the exact one 6 km away, the same number on another street nearer.
+const addresses=[["South Main Road","123",6000,0],["North Main Road","123",1000,0],["South Main Road","121",6100,40]];
+function fixture(bounds,theme,project,box,online,current,accept,given){
+    if(theme==="addresses" && current()){
+        reads.push({half:(box[2]-box[0])/2,online,tiles:given?.length});
+        const x=(box[0]+box[2])/2,y=(box[1]+box[3])/2;
+        accept(addresses.filter(([, ,dx])=>Math.abs(dx)<=(box[2]-box[0])/2)
+            .map(([street,number,dx,dy])=>[street+" "+number,"Address",x+dx,y+dy,[street,number,"","Testville","XX","00000","US"]]));
+        return Promise.resolve("");
+    }
     if(theme!=="places" || !current())return Promise.resolve("");
     spans.push(box[2]-box[0]);
     const x=(box[0]+box[2])/2,y=(box[1]+box[3])/2;
@@ -138,6 +147,26 @@ test("Coffee keeps the viewport search and its sort chips",async()=>{
         get('[data-act="sort-open"]').click();
         assert.ok(rows().every(r=>r.querySelector("small.open")) || /open now/.test(get(".content").textContent));
     }
+});
+
+test("A street address from a zoomed-out view: found around the person, the map flies to it",async()=>{
+    get('[data-act="close"]')?.click();
+    for(let i=0;i<9;i++)get('[data-act="minus"]').click();
+    reads=[];
+    submit("123 s main rd");
+    await waitFor(()=>get("h2")?.textContent==="South Main Road 123");
+    assert.ok(get('[data-act="directions"]'));
+    assert.ok(!/smaller area|Move or zoom/.test(field.textContent));
+    // 1.5 and 4 km squares hold only the other street; the 10 km square has the exact address.
+    assert.deepEqual(reads.map(r=>r.half),[1500,4000,10000]);
+    assert.ok(reads.every(r=>r.tiles>0));
+});
+
+test("Without the exact number, the nearest number on that street",async()=>{
+    get('[data-act="close"]')?.click();
+    submit("125 S Main Road");
+    await waitFor(()=>get("h2")?.textContent==="South Main Road 123" && status().startsWith("Nearest match on this street"));
+    assert.ok(!/smaller area|Move or zoom/.test(field.textContent));
 });
 
 test("An unknown name still ends with a reason",async()=>{

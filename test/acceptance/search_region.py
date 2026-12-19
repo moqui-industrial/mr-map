@@ -1,7 +1,8 @@
-"""Write a synthetic region file for the place search check: python3 search_region.py OUT.json
+"""Write synthetic region files for the place search check: python3 search_region.py OUT.json [ADDRESSES.json]
 
 Every name, place and number is made up. The square is open sea, so no real place or person is near it.
-Import the file in Maps -> Map settings -> Import file. See plans/search.md."""
+Import the file in Maps -> Map settings -> Import file. See plans/search.md.
+ADDRESSES.json is a 3 km section 7 km east with made-up house numbers, for the address search from a zoomed-out view."""
 import json
 import math
 import random
@@ -67,3 +68,24 @@ pack = {"release": "2026-11-18.0", "region": {"name": name, "bounds": [west, sou
 with open(sys.argv[1], "w") as out:
     json.dump(pack, out, separators=(",", ":"))
 print(len(places), "places,", len(edges), "edges,", len(hours), "hours rows")
+
+if len(sys.argv) > 2:
+    # 7 km east of the first square's center: outside the open map, inside the 10 km search square.
+    lon1 = lon0 + 7000 / scale
+    w2, e2 = lon1 - 1500 / scale, lon1 + 1500 / scale
+    s2, n2 = lat0 - 1.5 / 111.11, lat0 + 1.5 / 111.11
+    sc2 = 111320 * math.cos(math.radians((n2 + s2) / 2))
+    def at(dx, dy):
+        return [round(1500 + dx, 1), round(1500 + dy, 1)]
+    rows = []
+    for street, numbers, dy in (("South Main Road", range(101, 140, 2), 0), ("North Main Road", range(101, 140, 2), 600)):
+        for k, number in enumerate(numbers):
+            x, y = at(-1000 + k * 40, dy)
+            rows.append([f"{street} {number}", "Address", x, y, [street, str(number), "", "Testville", "", "00000", ""]])
+    road = [at(-1200, 0), at(1200, 0)]
+    pack2 = {"release": pack["release"], "region": {"name": "Synthetic addresses", "bounds": [w2, s2, e2, n2], "scale": sc2,
+             "credits": "Synthetic test data. No real places."},
+             "land": [], "roads": [["residential", "South Main Road", road]], "edges": [[0, 1, 3, "South Main Road", road]], "places": rows}
+    with open(sys.argv[2], "w") as out:
+        json.dump(pack2, out, separators=(",", ":"))
+    print(len(rows), "addresses in the second section")

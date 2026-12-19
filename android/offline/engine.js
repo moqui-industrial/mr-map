@@ -592,5 +592,20 @@
         if (!valid && !a.includes(".") && !b.includes(".")) return null;
         return {lat, lon, valid};
     }
-    window.localMap = {coordinates,retailMatches,projection,distance,index,fold,category,states,placeMatcher,springMatcher};
+    // A house number and a street, in any case and with short forms: "12 s main rd", "454n 1325w", "12B Oak Ave #4".
+    // `query` is the form the address index matches (South Main Road); `word` is the street word to look for in rows.
+    const streetTypes=new Set([...expansions.values()]);
+    function addressKey(text){
+        const query=canonical(spaced(String(text||"")).replace(/#/g," unit "));
+        const parts=/^(\d+[a-z]?) (.+)$/.exec(query);
+        if(!parts || coordinates(text))return null;
+        const road=parts[2].split(" ");
+        // "7 eleven" is a name. A street word, a direction or a longer number says address; a miss falls back to places.
+        if(!road.some(w=>streetTypes.has(w) || directions.has(w)) && !(parts[1].length>=2 && road.length>=2))return null;
+        const words=road.filter(w=>!directions.has(w) && !streetTypes.has(w) && !["unit","apt","suite"].includes(w));
+        const word=words.sort((a,b)=>b.length-a.length)[0]||road[0];
+        return {query,number:parts[1],road:parts[2],word};
+    }
+    const isAddress=text=>!!addressKey(text);
+    window.localMap = {coordinates,retailMatches,projection,distance,index,fold,category,states,placeMatcher,springMatcher,addressKey,isAddress,canonical};
 })();

@@ -88,6 +88,7 @@ The search starts at your position, or at the map center, and widens until it fi
 Sort with **Relevance**, **Open now** or **Distance**. Each row shows the category, the distance, open or closed and the address.
 The place card shows the brand, the address, the hours, the phone and the website. Tap **Call**, **Website**, **Share** or **Save**.
 Open and closed come from the phone clock, in the place's time zone. Hours come from OpenStreetMap in region files that include them.
+Type a street address, such as **123 s main rd**, at any zoom. The search looks around you and flies to the house number, or to the nearest number on that street.
 Downloaded and streamed Overture places have no hours: the card says so. There are no ratings, reviews or photos. See [place search](plans/search.md).
 
 ## Find nearby places
