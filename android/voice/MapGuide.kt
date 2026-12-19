@@ -329,24 +329,31 @@ internal object CueDistances {
  * Between fixes the position is the expected one from the speed, so a late fix never makes a cue late.
  */
 internal class DriveCues(private val cues: List<JSONObject>) {
+    /** A cue: the whole sentence for the system voice, and the bundled clips that say it without one. */
+    data class Cue(val text: String, val keys: List<String>)
     companion object {
         const val FIRST = 24.0; const val FIRST_MIN = 60.0; const val FIRST_MAX = 2000.0
         const val NOW = 6.0; const val NOW_MIN = 30.0; const val NOW_MAX = 150.0; const val THEN = 400.0; const val EARLY = 2000.0
         const val LEAD = 1.2
         private val SPOKEN = intArrayOf(50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000)
+        private val CLIPS = intArrayOf(50, 100, 200, 300, 500, 1000)
         fun floorSpoken(m: Double) = SPOKEN.lastOrNull { it <= m } ?: 0
         fun words(m: Int) = if (m >= 1000) { val km = m / 1000.0
             (if (km % 1.0 == 0.0) km.toInt().toString() else String.format(Locale.US, "%.1f", km)) + if (km == 1.0) " kilometer" else " kilometers" } else "$m meters"
+        /** The bundled distance clip at or under `m` ("In five hundred meters,"): it is said only with a turn clip after it. */
+        fun distanceClip(m: Int) = (CLIPS.lastOrNull { it <= m } ?: 50).let { CueDistances.clip(it) }
     }
     private val first = BooleanArray(cues.size); private val now = BooleanArray(cues.size); private val early = BooleanArray(cues.size)
     var cursor = 0; private set
     private var along = 0.0; private var speed = 0.0; private var at = 0L
-    fun update(a: Double, v: Double, time: Long): List<String> { along = a; speed = max(0.0, v); at = time; return due(a + max(3.0, speed) * LEAD, max(3.0, speed)) }
+    fun update(a: Double, v: Double, time: Long): List<Cue> { along = a; speed = max(0.0, v); at = time; return due(a + max(3.0, speed) * LEAD, max(3.0, speed)) }
     fun predict(time: Long) = along + speed * ((time - at) / 1000.0).coerceIn(0.0, 3.0)
-    fun tick(time: Long): List<String> = if (speed <= 0 || at == 0L) emptyList() else due(predict(time) + speed * LEAD, speed)
+    fun tick(time: Long): List<Cue> = if (speed <= 0 || at == 0L) emptyList() else due(predict(time) + speed * LEAD, speed)
     val next: JSONObject? get() = cues.getOrNull(cursor)
-    private fun due(ahead: Double, v: Double): List<String> {
-        val out = ArrayList<String>()
+    // The turn clip of a cue ("Turn left."), from the page's cue list; a missing one is "Continue straight."
+    private fun turn(c: JSONObject) = c.optString("clip").takeIf { it.matches(Regex("[A-Za-z]{2,20}")) } ?: "straight"
+    private fun due(ahead: Double, v: Double): List<Cue> {
+        val out = ArrayList<Cue>()
         while (cursor < cues.size && cues[cursor].optDouble("offset") < ahead - v * LEAD - 20) {
             android.util.Log.i("MapGuide", "Turn passed: ${cursor} at ${System.currentTimeMillis()} offset ${cues[cursor].optDouble("offset").roundToInt()}")
             cursor++
@@ -356,17 +363,18 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         val firstAt = (v * FIRST).coerceIn(FIRST_MIN, FIRST_MAX); val nowAt = (v * NOW).coerceIn(NOW_MIN, NOW_MAX)
         if (c.optString("early").isNotEmpty() && !early[i] && remaining <= EARLY && remaining > firstAt + 300) {
             early[i] = true
-            out.add("In ${words(floorSpoken(remaining + v * LEAD))}, ${c.optString("act")}.${c.optString("lanes")}")
+            val d = floorSpoken(remaining + v * LEAD)
+            out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
         }
         val combined = i > 0 && now[i - 1] && offset - cues[i - 1].optDouble("offset") < THEN
         if (!first[i] && !now[i] && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
             first[i] = true
             val d = floorSpoken(remaining + v * LEAD)
-            if (d >= 50) out.add("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}")
+            if (d >= 50) out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
         }
         // A turn within 50 m of the last one, said with it ("then"), is not said again.
         if (!now[i] && combined && offset - cues[i - 1].optDouble("offset") < 50 && c.optString("act").startsWith("your destination").not()) now[i] = true
-        if (!now[i] && remaining <= nowAt && remaining > -10) { now[i] = true; out.add(c.optString("now")) }
+        if (!now[i] && remaining <= nowAt && remaining > -10) { now[i] = true; out.add(Cue(c.optString("now"), listOf(turn(c)))) }
         return out
     }
 }
@@ -379,7 +387,8 @@ internal class DriveCues(private val cues: List<JSONObject>) {
  */
 internal class GuideVoice(private val context: Context) : TextToSpeech.OnInitListener {
     @Volatile var muted = false
-    @Volatile private var system = false
+    // null until the engine answers: a cue that comes first waits for it (up to 5 s), then speaks in full.
+    @Volatile private var system: Boolean? = null
     private val tts = TextToSpeech(context, this)
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -387,33 +396,56 @@ internal class GuideVoice(private val context: Context) : TextToSpeech.OnInitLis
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attributes).build()
     private val main = Handler(Looper.getMainLooper())
     private var track: AudioTrack? = null
+    private val waiting = ArrayList<Pair<String, List<String>>>()
+    // Utterances queued and not yet done: audio focus is kept until the last one ends, so music stays low between them.
+    private var open = 0
+    private var serial = 0
+    private val texts = HashMap<String, String>()
+    private var clipsUntil = 0L
     private val clips: JSONObject? by lazy {
         runCatching { JSONObject(context.assets.open("cues/voice.json").bufferedReader().use { it.readText() }) }
             .onFailure { android.util.Log.w("MapGuide", "Offline clips unavailable: " + it.javaClass.simpleName) }.getOrNull()
     }
+    init { main.postDelayed({ if (system == null) { android.util.Log.w("MapGuide", "Voice: system speech did not start in 5 s"); system = false; flushWaiting() } }, 5000) }
     override fun onInit(status: Int) {
-        system = status == TextToSpeech.SUCCESS && (tts.setLanguage(Locale.getDefault()) >= 0 || tts.setLanguage(Locale.US) >= 0)
-        if (system) {
+        val ok = status == TextToSpeech.SUCCESS && (tts.setLanguage(Locale.getDefault()) >= 0 || tts.setLanguage(Locale.US) >= 0)
+        if (ok) {
             tts.setAudioAttributes(attributes)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { audio.abandonAudioFocusRequest(focus) }
-                @Deprecated("Deprecated in Java") override fun onError(id: String?) { audio.abandonAudioFocusRequest(focus) }
+                override fun onStart(id: String?) { android.util.Log.i("MapGuide", "Spoken start $id at ${System.currentTimeMillis()}: ${texts[id]}") }
+                override fun onDone(id: String?) { android.util.Log.i("MapGuide", "Spoken done $id at ${System.currentTimeMillis()}"); main.post { ended(id) } }
+                override fun onStop(id: String?, interrupted: Boolean) { android.util.Log.w("MapGuide", "Spoken stopped $id at ${System.currentTimeMillis()}"); main.post { ended(id) } }
+                @Deprecated("Deprecated in Java") override fun onError(id: String?) { android.util.Log.w("MapGuide", "Spoken error $id"); main.post { ended(id) } }
             })
         }
-        android.util.Log.i("MapGuide", if (system) "Voice: system speech" else "Voice: offline clips")
+        android.util.Log.i("MapGuide", if (ok) "Voice: system speech (${tts.defaultEngine})" else "Voice: offline clips (system speech status $status)")
+        main.post { if (system == null) { system = ok; flushWaiting() } }
     }
-    /** Speak `text`, or play the clips `keys` in order without system speech. Answers what spoke. */
+    private fun ended(id: String?) {
+        texts.remove(id)
+        if (--open <= 0) { open = 0; audio.abandonAudioFocusRequest(focus) }
+    }
+    private fun flushWaiting() { val list = ArrayList(waiting); waiting.clear(); for ((t, k) in list) say(t, k) }
+    /**
+     * Speak the whole sentence `text` after any sentence still being spoken (never cut one off), or without system
+     * speech play the clips `keys` in order ("In five hundred meters," then "Turn left."). Answers what spoke.
+     */
     fun say(text: String, keys: List<String>): String {
         if (muted) return "muted"
-        if (system) {
-            audio.requestAudioFocus(focus)
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "guide")
-            return "system"
+        when (system) {
+            null -> { waiting.add(text to keys); return "waiting" }
+            true -> {
+                val id = "guide-${++serial}"
+                texts[id] = text
+                if (open++ == 0) audio.requestAudioFocus(focus)
+                if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.SUCCESS) return "system"
+                texts.remove(id); ended(id)
+            }
+            false -> {}
         }
         val pcm = keys.map { clip(it) ?: return tone() }
         if (pcm.isEmpty()) return tone()
-        return if (play(pcm)) "clips" else tone()
+        return if (play(pcm, text)) "clips" else tone()
     }
     private fun tone(): String {
         runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90).startTone(ToneGenerator.TONE_PROP_BEEP2, 400) }
@@ -434,24 +466,32 @@ internal class GuideVoice(private val context: Context) : TextToSpeech.OnInitLis
         require(rate in 8000..48000 && data != null)
         rate to data!!
     }.getOrNull()
-    private fun play(parts: List<Pair<Int, ByteArray>>): Boolean = runCatching {
+    // The clips of one cue in one track, after the clips still playing (never cut off).
+    private fun play(parts: List<Pair<Int, ByteArray>>, text: String): Boolean = runCatching {
         val rate = parts[0].first
         val out = java.io.ByteArrayOutputStream()
         for ((r, d) in parts) if (r == rate) out.write(d)
         val bytes = out.toByteArray()
-        track?.release()
-        val t = AudioTrack.Builder().setAudioAttributes(attributes)
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(bytes.size).build()
-        t.write(bytes, 0, bytes.size)
-        audio.requestAudioFocus(focus)
-        t.play()
-        track = t
-        main.postDelayed({ audio.abandonAudioFocusRequest(focus) }, bytes.size * 1000L / (rate * 2) + 300)
+        val length = bytes.size * 1000L / (rate * 2)
+        val start = max(System.currentTimeMillis(), clipsUntil)
+        clipsUntil = start + length + 150
+        main.postDelayed({
+            track?.release()
+            val t = AudioTrack.Builder().setAudioAttributes(attributes)
+                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(bytes.size).build()
+            t.write(bytes, 0, bytes.size)
+            audio.requestAudioFocus(focus)
+            t.play()
+            track = t
+            android.util.Log.i("MapGuide", "Spoken start clips at ${System.currentTimeMillis()}: $text")
+            main.postDelayed({ android.util.Log.i("MapGuide", "Spoken done clips at ${System.currentTimeMillis()}")
+                if (System.currentTimeMillis() >= clipsUntil - 200) audio.abandonAudioFocusRequest(focus) }, length + 300)
+        }, start - System.currentTimeMillis())
         true
     }.getOrDefault(false)
-    fun shutdown() { tts.shutdown(); track?.release(); track = null; audio.abandonAudioFocusRequest(focus) }
+    fun shutdown() { main.removeCallbacksAndMessages(null); tts.shutdown(); track?.release(); track = null; audio.abandonAudioFocusRequest(focus) }
 }
 
 class MapGuide : Service(), LocationListener {
@@ -492,12 +532,13 @@ class MapGuide : Service(), LocationListener {
     private val tick = object : Runnable {
         override fun run() {
             val d = drive ?: return
-            for (text in d.tick(System.currentTimeMillis())) cue(text)
+            for (c in d.tick(System.currentTimeMillis())) cue(c.text, c.keys)
             ticker.postDelayed(this, 250)
         }
     }
-    private fun cue(text: String) {
-        val by = voice?.say(text, listOf("ahead")) ?: "none"
+    // A driving cue: the whole sentence, or its clips without system speech (no clip: a tone, never a part sentence).
+    private fun cue(text: String, keys: List<String> = emptyList()) {
+        val by = voice?.say(text, keys) ?: "none"
         android.util.Log.i("MapGuide", "Cue at ${System.currentTimeMillis()} ($by): $text")
     }
     /**
@@ -580,7 +621,7 @@ class MapGuide : Service(), LocationListener {
             val id = System.currentTimeMillis(); val n = (text.length + 2999) / 3000
             for (i in 0 until n) android.util.Log.i("MapGuideRoute", "$id ${i + 1}/$n " + text.substring(i * 3000, min(text.length, (i + 1) * 3000)))
         }
-        if (next.reroute && replaced && System.currentTimeMillis() - reroutedAt > 10_000) { reroutedAt = System.currentTimeMillis(); cue("Rerouting.") }
+        if (next.reroute && replaced && System.currentTimeMillis() - reroutedAt > 10_000) { reroutedAt = System.currentTimeMillis(); cue("Rerouting.", listOf("reroute")) }
         notifications.notify(GUIDE_NOTICE, notice("Guidance on"))
     }
     fun stopGuide() { route = null; drive = null; ticker.removeCallbacks(tick); android.util.Log.i("MapGuide", "Guidance stopped"); idle() }
@@ -697,13 +738,13 @@ class MapGuide : Service(), LocationListener {
             misses++
             if (misses >= 2 && !off) {
                 off = true
-                if (System.currentTimeMillis() - reroutedAt > 10_000) { reroutedAt = System.currentTimeMillis(); cue("Rerouting.") }
+                if (System.currentTimeMillis() - reroutedAt > 10_000) { reroutedAt = System.currentTimeMillis(); cue("Rerouting.", listOf("reroute")) }
             }
         } else {
             misses = 0; off = false
             along = max(along, at)
             val d = drive
-            if (d != null) for (text in d.update(along, speed, System.currentTimeMillis())) cue(text)
+            if (d != null) for (c in d.update(along, speed, System.currentTimeMillis())) cue(c.text, c.keys)
             val v = max(3.0, speed)
             for (a in r.alerts) {
                 val id = a.optString("id"); val remaining = a.optDouble("along", -1.0) - along

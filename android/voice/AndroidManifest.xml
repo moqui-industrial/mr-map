@@ -5,6 +5,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- The guidance voice (MapGuide.kt GuideVoice): Android 11 and later hide the speech engine from an app that does
+        not name this service, so TextToSpeech found no engine and every driving cue fell back to the bundled clips. -->
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
     <application>
         <service android:name="org.moqui.mobile.SosService" android:exported="false" android:stopWithTask="false"
             android:foregroundServiceType="location|shortService" />

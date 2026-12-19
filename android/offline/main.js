@@ -816,15 +816,17 @@
     }
     async function planModes(t,mode,list){
         const ends=[t.from.point,...t.stops.filter(s=>!s.passed).map(s=>s.point),t.to.point].map(p=>degrees(p));
-        const [a,b]=[ends[0],ends.at(-1)],length=ends.slice(1).reduce((m,p,i)=>m+localMap.distance(project(...ends[i]),project(...p)),0);
+        // A route with stops reads the tiles around each stop too (streetStream.trip).
         try{
             if(!t.graph){
                 const read=window.moquiDesktop?.packages?.overture;
-                const km=Math.min(80,Math.ceil(length/1000)+4),band=Math.max(1200,Math.min(6000,length*.25));
+                // Every road near the start, the stops and the end, main roads between them, and the motorways and
+                // trunk roads the search needs however far from the straight line (streetStream.trip).
                 let wait;
-                const limit=new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("Directions took too long. Check the connection and retry.")),window.mapRouteLimit||45000);});
-                const built=await Promise.race([limit,streetStream.corridor(a,b,{km,band,read,online:streaming && !!read,limit:8000})]).finally(()=>clearTimeout(wait));
+                const limit=new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("Directions took too long. Check the connection and retry.")),window.mapRouteLimit||60000);});
+                const built=await Promise.race([limit,streetStream.trip(ends,{project,degrees,read,online:streaming && !!read,limit:8000})]).finally(()=>clearTimeout(wait));
                 if(trip!==t)return;
+                console.info("MRMAP "+JSON.stringify({type:"trip-tiles",tiles:built.tiles,full:built.full,main:built.main,fast:built.fast,rounds:built.rounds,fetched:built.fetched,missing:built.missing}));
                 t.graph=modeRouter.build(built.pieces,project);
                 t.missing=built.missing;
                 const traffic=window.discovery?.provider(localStorage.getItem("map.speedProvider"));
@@ -1158,7 +1160,7 @@
         for(const c of list){
             driveLog({type:"cue",kind:c.kind,text:c.text,along:Math.round(drive?.along||0),speed:Math.round((drive?.speed||0)*10)/10});
             cueText=c.text;
-            if(!muted && !trackRecorder.native)walkGuide.speakText?.(c.text);
+            if(!muted && !trackRecorder.native)walkGuide.speakText?.(c.text,c.keys||[]);
         }
     }
     async function startDrive(){
@@ -1265,7 +1267,7 @@
             itinerary=trip.routes.drive=r;trip.alternatives=[r];trip.choice=0;
             newDrivePlan(r,true);
             driveLog({type:"reroute",ms:Math.round(performance.now()-started),heading:Math.round(pointAt(r,15).heading)});
-            if(!muted && !trackRecorder.native)walkGuide.speakText?.("Rerouting.");
+            if(!muted && !trackRecorder.native)walkGuide.speakText?.("Rerouting.",["reroute"]);
             cueText="Rerouting";toast("Rerouting");
             return driveView();
         }
@@ -1722,7 +1724,8 @@
             const ends=[t.from.point,...t.stops.map(s=>s.point),t.to.point];
             const legs=ends.slice(1).map((q,i)=>reachPin(api.route(ends[i],q)||{line:[],steps:[],metres:0,incomplete:true},ends[i],q));
             t.routes.walk=legs.every(l=>l && !l.incomplete && l.line.length)?joinLegs("walk",legs.map(l=>({...l,seconds:l.metres/1.25}))):walk;
-            t.routes.drive=t.routes.bike=null;t.state.drive=t.state.bike="…";
+            // A stop anywhere on the map: read the roads around it too (streetStream.trip).
+            t.routes.drive=t.routes.bike=null;t.state.drive=t.state.bike="…";t.graph=null;
             itinerary=t.routes[mode==="walk"?"walk":"walk"];t.mode="walk";
             planModes(t).then(()=>{if(trip===t && mode!=="walk" && t.routes[mode]){t.mode=mode;itinerary=t.routes[mode];if(!tracking)explore();}});
             fit([...itinerary.line]);return explore();

@@ -28,6 +28,16 @@ window.driveGuide = (() => {
         return text;
     }
     const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+    // The bundled clips that say a cue with no system voice (android/regions/voice.py): a distance clip ("In five
+    // hundred meters,") is always followed by the turn clip ("Turn left."), so no cue ends at a comma.
+    const clipDistances = [50, 100, 200, 300, 500, 1000];
+    const distanceClip = m => { const d = [...clipDistances].reverse().find(x => x <= m) || 50; return d === 50 ? "ahead" : "ahead" + d; };
+    function turnClip(step) {
+        if (step.cue === "end") return "end";
+        if (step.exit) return step.cue === "left" || step.cue === "slightLeft" ? "slightLeft" : "slightRight";
+        if (step.merge) return "straight";
+        return ["left", "right", "straight", "slightLeft", "slightRight", "back"].includes(step.cue) ? step.cue : "straight";
+    }
     // The lanes to use for a turn, as Organic Maps chooses them (libs/routing/lanes/lanes_recommendation.cpp): the
     // lanes with the turn's own arrow; else an arrow close to it (a slight right for a right turn); else the first
     // lane with no arrows on the side of the turn. With none of these, no lanes show.
@@ -133,21 +143,21 @@ window.driveGuide = (() => {
             if (step.exit && !s.early && remaining <= EARLY && remaining > firstAt + 300) {
                 s.early = true;
                 const distance = floorSpoken(remaining + v * LEAD);
-                out.push({kind: "early", step, text: "In " + words(distance) + ", " + action(step) + "." + lanesText(step), remaining: step.offset - ahead + v * LEAD, distance});
+                out.push({kind: "early", step, text: "In " + words(distance) + ", " + action(step) + "." + lanesText(step), keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
             }
             // The first cue: a turn that comes right after the last one was said with it.
             const combined = previous && said[cursor - 1].now && step.offset - previous.offset < THEN;
             if (!s.first && !s.now && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
                 const distance = floorSpoken(remaining + v * LEAD);
                 s.first = true;
-                if (distance >= 50) out.push({kind: "first", step, text: texts(step, next, distance).first, remaining: step.offset - ahead + v * LEAD, distance});
+                if (distance >= 50) out.push({kind: "first", step, text: texts(step, next, distance).first, keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
             }
             // A turn within 50 m of the last one, said with it ("then"), is not said again (Organic Maps
             // kDistanceNotifyThresholdM).
             if (!s.now && combined && previous && step.offset - previous.offset < 50 && step.cue !== "end") s.now = true;
             if (!s.now && remaining <= nowAt && remaining > -10) {
                 s.now = true;
-                out.push({kind: "now", step, text: texts(step, next, 0).now, remaining: step.offset - ahead + v * LEAD});
+                out.push({kind: "now", step, text: texts(step, next, 0).now, keys: [turnClip(step)], remaining: step.offset - ahead + v * LEAD});
             }
             return out;
         }
@@ -176,8 +186,8 @@ window.driveGuide = (() => {
         return steps.map((s, i) => {
             const t = texts(s, steps[i + 1], 0), end = s.cue === "end";
             const act = end ? "your destination is " + (s.side === "ahead" ? "ahead" : "on the " + s.side) : action(s);
-            return {offset: Math.round(s.offset * 10) / 10, act, lanes: lanesText(s), now: t.now, early: t.early, title: cap(act)};
+            return {offset: Math.round(s.offset * 10) / 10, act, lanes: lanesText(s), now: t.now, early: t.early, title: cap(act), clip: turnClip(s)};
         });
     }
-    return {planner, plan, texts, recommend, action, side, partAt, words, floorSpoken, reportCues, cueList, FIRST, NOW, THEN, EARLY, LEAD};
+    return {planner, plan, texts, recommend, action, side, partAt, words, floorSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};
 })();

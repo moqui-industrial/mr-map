@@ -246,14 +246,16 @@ window.walkGuide = (() => {
             play([sounds[kind]]);
         }
     }
-    // A full sentence (driving cues): the device voice when it answers in time, else the short "ahead" clip.
-    async function speakText(text){
+    // A full sentence (driving cues): the device voice when it answers in time, else the bundled clips of the cue in
+    // order ("In five hundred meters," then "Turn left."). With no clips for it, nothing: never half a sentence.
+    async function speakText(text,keys=[]){
         if(!ctx || !text)return;
         silence();
         const current=playback;
         const audio=generated.get(text) || await Promise.race([request(text),new Promise(done=>setTimeout(()=>done(null),2500))]);
         if(current!==playback)return;
-        if(audio)play([audio]);else if(sounds?.ahead)play([sounds.ahead]);
+        const clips=keys.map(k=>sounds?.[k]);
+        if(audio)play([audio]);else if(clips.length && clips.every(Boolean))play(clips);
     }
     return {turn,maneuvers,progress,tracker,enable,say,silence,reset,prepare,instruction,cueDistances,speakText};
 })();

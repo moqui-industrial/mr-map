@@ -422,13 +422,12 @@ window.streetStream=(()=>{
         }
         return tiles;
     }
-    async function corridor(start,end,{km,band=null,read,online=true,progress=()=>{},signal,limit=10000,maxTiles=600}={}){
-        const tiles=corridorTiles(start,end,km,band),pieces=[];
-        if(tiles.length>maxTiles)throw Error("This trip is too long for directions from street tiles. Choose a closer destination.");
-        // A walking map file only fits the section sizes. Longer trips route in memory (modes.js).
-        const area=[3,6,12,24].includes(km)?areaDownload.create("Route map",(start[0]+end[0])/2,(start[1]+end[1])/2,km):null;
-        let pm=null,done=0,missing=0,fetched=0;
-        const queue=tiles.slice();
+    // One archive per reader keeps its directory cache between reads.
+    const archives=new WeakMap();
+    // The road pieces of z14 tiles, by tile key: from the device first (regions, then the browsing cache), then from
+    // the network when allowed. `keep(props)` chooses the pieces to keep. Four reads at a time.
+    async function tilePieces(tiles,{read,online=true,progress=()=>{},signal,limit=10000,keep=null,counts={done:0,missing:0,fetched:0},total=tiles.length}={}){
+        const out=new Map(),queue=tiles.slice();
         async function worker(){
           while(queue.length){
             const tile=queue.shift();
@@ -436,36 +435,131 @@ window.streetStream=(()=>{
             let bytes=null;
             try{bytes=(await stored(tile.key))?.bytes||null;}catch(_){}
             if(!bytes && online && read){
-                pm??=archive("transportation",read);
+                const pm=archives.get(read) || archives.set(read,archive("transportation",read)).get(read);
                 let wait;
                 try{
                     const result=await Promise.race([pm.getZxy(14,tile.x,tile.y),
                         new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("timeout")),limit);})]);
                     bytes=result?.data||new ArrayBuffer(0);
-                    fetched++;
+                    counts.fetched++;
                     try{await save(tile.key,bytes);}catch(_){}
                 }catch(_){bytes=null;}finally{clearTimeout(wait);}
             }
-            if(!bytes)missing++;
-            else if(bytes.byteLength)try{pieces.push(...segmentPieces(bytes,tile));}catch(_){missing++;}
-            progress(++done,tiles.length,fetched);
+            let pieces=[];
+            if(!bytes)counts.missing++;
+            else if(bytes.byteLength)try{pieces=joinEnds(segmentPieces(bytes,tile,keep));}catch(_){counts.missing++;}
+            out.set(tile.key,{tile,pieces,read:!!bytes});
+            progress(++counts.done,total,counts.fetched);
           }
         }
         await Promise.all([worker(),worker(),worker(),worker()]);
-        // A vertex used by two pieces, or a piece end, is a junction.
+        return out;
+    }
+    // The z14 tiles drop the shortest segments (a few metres), so a path can end a few metres from the way it
+    // meets; they also drop the junction point from a straight line. Within one tile, a piece end that meets nothing
+    // joins the closest point of another piece within 9 tile pixels (about 4 m), or the middle of a line within 6,
+    // except on a bridge or in a tunnel (another level).
+    function joinEnds(pieces){
+        const uses=new Map(),parsed=new Map();
+        for(const p of pieces)for(const [i,k] of p.keys.entries())uses.set(k,(uses.get(k)||0)+(i===0 || i===p.keys.length-1?2:1));
+        const pixel=k=>{if(k.startsWith("e:"))return null;let q=parsed.get(k);if(!q){q=k.split(":").map(Number);parsed.set(k,q);}return q;};
+        const level=p=>/is_bridge|is_tunnel/.test(String(p.props.road_flags||""));
+        const cell=32,cellOf=q=>Math.floor(q[0]/cell)+":"+Math.floor(q[1]/cell);
+        // The ends that meet nothing, and the cells around them: only lines and points there are looked at.
+        const ends=[],near=new Set();
+        for(const p of pieces){
+            if(level(p))continue;
+            for(const i of [0,p.keys.length-1]){
+                const q=pixel(p.keys[i]);
+                if(!q || uses.get(p.keys[i])!==2)continue;
+                ends.push([p,i]);
+                const cx=Math.floor(q[0]/cell),cy=Math.floor(q[1]/cell);
+                for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)near.add((cx+dx)+":"+(cy+dy));
+            }
+        }
+        if(!ends.length)return pieces;
+        const points=new Map(),lines=new Map();
+        const put=(map,c,v)=>{if(!near.has(c))return;if(!map.has(c))map.set(c,[]);map.get(c).push(v);};
+        const indexLines=p=>{
+            for(let j=0;j+1<p.keys.length;j++){
+                const u=pixel(p.keys[j]),v=pixel(p.keys[j+1]);
+                if(!u || !v)continue;
+                const steps=Math.max(1,Math.ceil(Math.hypot(v[0]-u[0],v[1]-u[1])/cell));
+                let last="";
+                for(let s=0;s<=steps;s++){
+                    const c=cellOf([u[0]+(v[0]-u[0])*s/steps,u[1]+(v[1]-u[1])*s/steps]);
+                    if(c!==last)put(lines,c,[p,j]);
+                    last=c;
+                }
+            }
+        };
+        for(const p of pieces){
+            if(level(p))continue;
+            p.keys.forEach((k,j)=>{const q=pixel(k);if(q)put(points,cellOf(q),[q,k,p,p.coords[j]]);});
+            indexLines(p);
+        }
+        const around=(map,q,f)=>{const cx=Math.floor(q[0]/cell),cy=Math.floor(q[1]/cell);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const v of map.get((cx+dx)+":"+(cy+dy))||[])f(v);};
+        for(const [p,i] of ends){
+            const k=p.keys[i],q=pixel(k);
+            if(uses.get(k)!==2)continue;
+            let best=null;
+            around(points,q,([r,key,other,at])=>{
+                if(other===p || key===k || key===p.keys[p.keys.length-1-i])return;
+                const d=Math.hypot(r[0]-q[0],r[1]-q[1]);
+                if(d<=9 && (!best || d<best.d))best={d,key,at};
+            });
+            if(best){p.keys[i]=best.key;p.coords[i]=best.at;continue;}
+            // The tiles also drop the junction point from a straight road: the end then meets the middle of a line
+            // of another piece. That line gets a point there, with the end's key.
+            let hit=null;
+            around(lines,q,([other,j])=>{
+                if(other===p)return;
+                const u=pixel(other.keys[j]),v=pixel(other.keys[j+1]);
+                if(!u || !v)return;
+                const ex=v[0]-u[0],ey=v[1]-u[1],len=ex*ex+ey*ey;
+                if(!len)return;
+                const t=((q[0]-u[0])*ex+(q[1]-u[1])*ey)/len;
+                if(t<=0 || t>=1)return;
+                const d=Math.hypot(u[0]+t*ex-q[0],u[1]+t*ey-q[1]);
+                if(d<=6 && (!hit || d<hit.d))hit={d,other,j,t};
+            });
+            if(!hit)continue;
+            const o=hit.other,c0=o.coords[hit.j],c1=o.coords[hit.j+1];
+            o.keys.splice(hit.j+1,0,k);
+            o.coords.splice(hit.j+1,0,[c0[0]+(c1[0]-c0[0])*hit.t,c0[1]+(c1[1]-c0[1])*hit.t]);
+            p.coords[i]=o.coords[hit.j+1];
+            uses.set(k,3);
+            indexLines(o);
+        }
+        return pieces;
+    }
+    // The two pieces of a segment cut at a tile edge share one key, but each tile computes its own cut point.
+    // Each junction key keeps one position, so the nodes of the route map agree (regionFiles.validate).
+    function joinPieces(pieces){
         const uses=new Map();
         for(const p of pieces)for(const [i,k] of p.keys.entries()){
             if(i===0 || i===p.keys.length-1)uses.set(k,(uses.get(k)||0)+2);
             else uses.set(k,(uses.get(k)||0)+1);
         }
-        // The two pieces of a segment cut at a tile edge share one key, but each tile computes its own cut point.
-        // Each junction key keeps one position, so the nodes of the route map agree (regionFiles.validate).
         const placed=new Map();
         for(const p of pieces)p.keys.forEach((k,i)=>{
             if(uses.get(k)<2)return;
             const c=placed.get(k);
             if(c)p.coords[i]=c;else placed.set(k,p.coords[i]);
         });
+        return uses;
+    }
+    async function corridor(start,end,{km,band=null,read,online=true,progress=()=>{},signal,limit=10000,maxTiles=600}={}){
+        const tiles=corridorTiles(start,end,km,band);
+        if(tiles.length>maxTiles)throw Error("This trip is too long for directions from street tiles. Choose a closer destination.");
+        // A walking map file only fits the section sizes. Longer trips route in memory (modes.js).
+        const area=[3,6,12,24].includes(km)?areaDownload.create("Route map",(start[0]+end[0])/2,(start[1]+end[1])/2,km):null;
+        const counts={done:0,missing:0,fetched:0};
+        const read_=await tilePieces(tiles,{read,online,progress,signal,limit,counts});
+        const pieces=[...read_.values()].flatMap(t=>t.pieces);
+        const missing=counts.missing,fetched=counts.fetched;
+        // A vertex used by two pieces, or a piece end, is a junction.
+        const uses=joinPieces(pieces);
         const parse=v=>{if(typeof v!=="string")return v;try{return JSON.parse(v);}catch(_){return undefined;}};
         for(const p of area?pieces:[]){
             const coords=p.coords,props=p.props;
@@ -486,13 +580,121 @@ window.streetStream=(()=>{
         }
         return {area,pieces,tiles:tiles.length,missing,fetched};
     }
+    // The road pieces for a drive between points (start, stops, end), chosen with a road hierarchy as Organic Maps
+    // (index_graph_starter, cross-mwm leaps) and OSRM do. Three levels of tiles:
+    //   every road: within 3 km of each point, and along the straight line of a leg up to 15 km;
+    //   main roads (motorway to tertiary and their links): along the straight line of a leg of 15 to 150 km (1.5 to 4 km);
+    //   fast roads (motorways and trunk roads and their links, and within 12 km of the ends the primary roads that lead
+    //   to them): where the search needs them, up to 8 km or a quarter of the leg from the straight line.
+    // The search (modeRouter.frontier, an A* over the roads read so far) chooses these tiles: when it reaches a
+    // fast or primary road at the edge of the tiles read, at a time that could still give a faster route, the tile
+    // beyond is read and the search runs again. So a freeway far from the straight line is in the graph, and a long
+    // trip reads few tiles. At the end, the tiles the best route crosses are read with every road, for a reroute.
+    const roadLevels={motorway:1,trunk:1,primary:2,secondary:3,tertiary:3};
+    // `source(tiles, keep)` replaces the tile reader in a spec (a synthetic network): it answers a Map of tile key to
+    // {tile, pieces}.
+    async function trip(points,{project,degrees,read,online=true,signal,limit=8000,progress=()=>{},maxTiles=700,batch=96,source=null,log=null}={}){
+        const n=16384,tiles=new Map(),level=new Map(),counts={done:0,missing:0,fetched:0};
+        const tileAt=(x,y)=>({x,y,n,key:[areaDownload.release,"transportation",14,x,y].join("/")});
+        const around=(p,r)=>{
+            const [la,lo]=p,dx=r/(111320*Math.cos(la*Math.PI/180)),dy=r/111110,out=[];
+            const l=Math.floor((lo-dx+180)*n/360),rr=Math.floor((lo+dx+180)*n/360),t=Math.floor(tileY(la+dy,n)),b=Math.floor(tileY(la-dy,n));
+            for(let x=l;x<=rr;x++)for(let y=t;y<=b;y++){
+                const clon=lon(x+.5,n),clat=lat(y+.5,n),size=40075016*Math.cos(clat*Math.PI/180)/n;
+                if(Math.hypot((clon-lo)*111320*Math.cos(clat*Math.PI/180),(clat-la)*111110)<=r+size*.75)out.push(tileAt(x,y));
+            }
+            return out;
+        };
+        // Read tiles at a level (4 every road, 3 main roads, 2 primary and fast roads, 1 fast roads); a tile read at a
+        // lower level is read again.
+        async function load(list,at){
+            const want=[...new Map(list.filter(t=>(level.get(t.key)||0)<at).map(t=>[t.key,t])).values()];
+            if(!want.length)return;
+            for(const t of want)level.set(t.key,at);
+            const keep=at>=4?null:p=>(roadLevels[p.class]||9)<=at;
+            const got=source?await source(want,keep):await tilePieces(want,{read,online,signal,limit,counts,total:counts.done+want.length,progress,keep});
+            for(const [k,v] of got)tiles.set(k,v);
+        }
+        const metres=(a,b)=>Math.hypot((b[1]-a[1])*111320*Math.cos(a[0]*Math.PI/180),(b[0]-a[0])*111110);
+        // How far from the straight line a fast road may be: 8 km, or a quarter of the leg (at most 30 km).
+        const reach=leg=>Math.max(8000,Math.min(30000,leg/4));
+        const lineGap=(p,a,b)=>{
+            const k=111320*Math.cos(a[0]*Math.PI/180),px=(p[1]-a[1])*k,py=(p[0]-a[0])*111110,dx=(b[1]-a[1])*k,dy=(b[0]-a[0])*111110,q=dx*dx+dy*dy;
+            const u=q?Math.max(0,Math.min(1,(px*dx+py*dy)/q)):0;
+            return Math.hypot(px-u*dx,py-u*dy);
+        };
+        const legs=points.slice(1).map((b,i)=>[points[i],b]);
+        await load(points.flatMap(p=>around(p,3000)),4);
+        for(const [a,b] of legs){
+            const leg=metres(a,b);
+            if(leg<=15000)await load(corridorTiles(a,b,Math.ceil(leg/1000)+4,Math.max(1200,leg*.25)),4);
+            // Over 150 km, the main roads come only near the points and along the fast roads the search reads.
+            else if(leg<=150000)await load(corridorTiles(a,b,Math.ceil(leg/1000)+8,Math.max(1500,Math.min(4000,leg*.06))),3);
+        }
+        const pieces=()=>{const out=[...tiles.values()].flatMap(t=>t.pieces);joinPieces(out);return out;};
+        let rounds=0,graph=null;
+        while(tiles.size<maxTiles){
+            rounds++;
+            graph=modeRouter.build(pieces(),project);
+            const open=new Map();
+            for(const [a,b] of legs){
+                const now=modeRouter.route(graph,"drive",project(...a),project(...b));
+                // Only a way that could save over 3 % of the time is worth more tiles (the journey check allows 5 %).
+                for(const o of modeRouter.frontier(graph,"drive",project(...a),project(...b),{bound:now?now.seconds*.97:undefined}).open){
+                    // Only a fast road (motorway, trunk) or a primary road that leaves the tiles read leads on: into a
+                    // tile of fast roads, or of primary and fast roads.
+                    const e=graph.at[o.node]?.filter(e=>roadLevels[e.cls]<=2).sort((x,y)=>roadLevels[y.cls]-roadLevels[x.cls])[0];
+                    if(!e)continue;
+                    const want=roadLevels[e.cls],[lo,la]=graph.places[o.node];
+                    if(lineGap([la,lo],a,b)>reach(metres(a,b)))continue;
+                    // A primary road leads on only near the ends of the leg: there it may join a far freeway.
+                    if(want===2 && Math.min(metres([la,lo],a),metres([la,lo],b))>12000)continue;
+                    // The tile beyond the edge, and the next ones in the road's direction: a freeway goes on.
+                    const from=graph.places[e.a===o.node?e.b:e.a];
+                    const fx=(lo+180)*n/360,fy=tileY(la,n),gx=fx-((from[0]+180)*n/360),gy=fy-tileY(from[1],n),g=Math.hypot(gx,gy)||1;
+                    const add=(x,y)=>{
+                        const t=tileAt(x,y),now=open.get(t.key);
+                        if((level.get(t.key)||0)>=want)return;
+                        if(!now || now.f>o.f || now.at<want)open.set(t.key,{t,f:Math.min(o.f,now?.f??Infinity),at:Math.max(want,now?.at||0)});
+                    };
+                    for(const x of new Set([Math.floor(fx-1e-6),Math.floor(fx+1e-6)]))for(const y of new Set([Math.floor(fy-1e-6),Math.floor(fy+1e-6)]))add(x,y);
+                    add(Math.floor(fx+gx/g*1.2),Math.floor(fy+gy/g*1.2));
+                    if(want===1)for(const k of [2.2,3.2,4.2,5.2])add(Math.floor(fx+gx/g*k),Math.floor(fy+gy/g*k));
+                }
+            }
+            log?.({round:rounds,open:open.size,tiles:tiles.size});
+            if(!open.size)break;
+            const next=[...open.values()].sort((x,y)=>x.f-y.f).slice(0,Math.max(1,Math.min(batch,maxTiles-tiles.size)));
+            await load(next.filter(o=>o.at===1).map(o=>o.t),1);
+            await load(next.filter(o=>o.at===2).map(o=>o.t),2);
+        }
+        // The tiles the best route of each leg crosses, with every road in them.
+        graph=modeRouter.build(pieces(),project);
+        const crossed=new Map();
+        for(const [a,b] of legs){
+            const r=modeRouter.route(graph,"drive",project(...a),project(...b));
+            for(let i=0;r && i<r.line.length;i++){
+                const p=r.line[i],q=r.line[i+1]||p,steps=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/400));
+                for(let s=0;s<steps;s++){
+                    const [la,lo]=degrees([p[0]+(q[0]-p[0])*s/steps,p[1]+(q[1]-p[1])*s/steps]);
+                    const t=tileAt(Math.floor((lo+180)*n/360),Math.floor(tileY(la,n)));
+                    crossed.set(t.key,t);
+                }
+            }
+        }
+        await load([...crossed.values()],4);
+        const levels=[...level.values()];
+        return {pieces:pieces(),tiles:tiles.size,full:levels.filter(l=>l===4).length,main:levels.filter(l=>l===3).length,
+            fast:levels.filter(l=>l<=2).length,rounds,missing:counts.missing,fetched:counts.fetched};
+    }
     // Road pieces of one tile, as degrees with their global tile-grid keys. Each line is cut at the tile edge, so
     // that the two pieces of a segment that crosses it end at one shared key: the segment ID and the edge.
-    function segmentPieces(bytes,tile){
+    // `keep(props)` skips a feature before its geometry is read (a tile of main roads reads only those).
+    function segmentPieces(bytes,tile,keep=null){
         const layer=vectorMaps.decode(bytes).segment,out=[];
         for(let i=0;i<(layer?.length||0);i++){
             const f=layer.feature(i),p=f.properties;
-            if(f.type!==2 || (p.subtype && p.subtype!=="road"))continue;
+            if(f.type!==2 || (p.subtype && p.subtype!=="road") || (keep && !keep(p)))continue;
             const e=f.extent,ox=tile.x*e,oy=tile.y*e;
             const edgeKey=(x,y)=>{
                 const id=p.id||"";
@@ -767,5 +969,5 @@ window.streetStream=(()=>{
         return [...out];
     }
     return {create,visible,archive,parse,searchTiles,nearTiles,searchPoints,sections,install,removeSection,ranges,
-        elevationPlan,complete,outdated,describe,item:permanent,corridor,corridorTiles,segmentPieces,stored,save,keep,put,placeAreas};
+        elevationPlan,complete,outdated,describe,item:permanent,corridor,corridorTiles,segmentPieces,trip,tilePieces,joinPieces,joinEnds,stored,save,keep,put,placeAreas};
 })();

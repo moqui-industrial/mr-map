@@ -1,0 +1,30 @@
+{
+  "about": "Public trips for the journey check (plans/android-release.md#journey-check). Ends are public landmarks, never a person's place.",
+  "region": "Each trip names the Geofabrik extract that the reference router (Valhalla) uses.",
+  "trips": [
+    {"id": "slc-ogden", "mode": "drive", "extract": "north-america/us/utah",
+     "from": {"name": "Utah State Capitol", "lat": 40.7774, "lon": -111.8882},
+     "to": {"name": "Weber State University", "lat": 41.1925, "lon": -111.9412},
+     "note": "City to city with a freeway choice: I-15 against US-89 along the bench."},
+    {"id": "provo-slc", "mode": "drive", "extract": "north-america/us/utah",
+     "from": {"name": "Brigham Young University", "lat": 40.2518, "lon": -111.6493},
+     "to": {"name": "Utah State Capitol", "lat": 40.7774, "lon": -111.8882},
+     "note": "Over 60 km on I-15, longer than the old 80 km tile box."},
+    {"id": "wilmington-dover", "mode": "drive", "extract": "north-america/us/delaware",
+     "from": {"name": "Wilmington station", "lat": 39.7366, "lon": -75.5517},
+     "to": {"name": "Legislative Hall, Dover", "lat": 39.1573, "lon": -75.5196},
+     "note": "Another state: DE-1 against US-13."},
+    {"id": "luxembourg-esch", "mode": "drive", "extract": "europe/luxembourg",
+     "from": {"name": "Luxembourg station", "lat": 49.6000, "lon": 6.1335},
+     "to": {"name": "Esch-sur-Alzette station", "lat": 49.4958, "lon": 5.9806},
+     "note": "Another country: the A4 motorway against the N4."},
+    {"id": "luxembourg-bike", "mode": "bike", "extract": "europe/luxembourg",
+     "from": {"name": "Luxembourg station", "lat": 49.6000, "lon": 6.1335},
+     "to": {"name": "Philharmonie Luxembourg", "lat": 49.6185, "lon": 6.1407},
+     "note": "A bike ride across the city and the Pont Grande-Duchesse Charlotte."},
+    {"id": "ensign-peak", "mode": "walk", "extract": "north-america/us/utah",
+     "from": {"name": "Ensign Peak trailhead", "lat": 40.7912, "lon": -111.8885},
+     "to": {"name": "Ensign Peak", "lat": 40.7965, "lon": -111.8890},
+     "note": "A short public hike with a climb."}
+  ]
+}

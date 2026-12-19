@@ -48,6 +48,9 @@ window.areaDownload=(()=>{
         for(const r of rules){
             const when=r.when||{};
             if(r.access_type!=="denied" || (when.mode?.length && !when.mode.includes("foot")))continue;
+            // A size rule (a low bridge: height over 16 ft) binds vehicles, never a walker; a "recognized" rule binds
+            // only permit holders or staff.
+            if(when.vehicle?.length || when.recognized?.length)continue;
             // Like access=destination: a walker may use it to reach a place on it.
             if(when.using?.some(u=>["at_destination","as_customer"].includes(u)))continue;
             // A one-way street binds vehicles. A walker goes both ways unless the rule names foot (oneway:foot).

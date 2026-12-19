@@ -1,0 +1,124 @@
+// Routing: A* gives Dijkstra's answer with fewer nodes, the trip tile choice finds a freeway far from the straight
+// line, a car is not held by a truck's size rule, junctions cost time, and a path end the tiles cut short is joined.
+// Synthetic roads near 0°, 0°: no real place.
+const project=(lat,lon)=>[lon*111320,-lat*111110],degrees=([x,y])=>[-y/111110,x/111320],at=p=>project(...p);
+const piece=(id,props,...pts)=>({props:{id,subtype:"road",...props},keys:pts.map(p=>p.join(":")),coords:pts.map(([lat,lon])=>[lon,lat])});
+// A pseudo-random grid (fixed seed): 12 × 12 nodes 400 m apart with mixed road classes and some one-way streets.
+function randomGrid(seed){
+    let s=seed;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+    const d=0.0036,classes=["residential","tertiary","secondary","primary","residential","unclassified"],pieces=[];
+    for(let i=0;i<12;i++)for(let j=0;j<11;j++){
+        const one=rnd()<.15?[{access_type:"denied",when:{heading:"backward"}}]:undefined;
+        pieces.push(piece("h"+i+"-"+j,{class:classes[Math.floor(rnd()*6)],"@name":"Row "+i,access_restrictions:one&&JSON.stringify(one)},[i*d,j*d],[i*d,(j+1)*d]));
+        pieces.push(piece("v"+j+"-"+i,{class:classes[Math.floor(rnd()*6)],"@name":"Column "+j},[j*d,i*d],[(j+1)*d,i*d]));
+    }
+    return {d,graph:modeRouter.build(pieces,project)};
+}
+test("A* gives the same route time as Dijkstra on random grids, and visits fewer nodes",()=>{
+    let fewer=0,pairs=0;
+    for(const seed of [7,42,99]){
+        const {d,graph}=randomGrid(seed);
+        for(const [a,b] of [[[0,0],[11*d,11*d]],[[3*d,0],[8*d,11*d]],[[11*d,2*d],[0,9*d]]]){
+            const fast=modeRouter.route(graph,"drive",at(a),at(b)),plain=modeRouter.route(graph,"drive",at(a),at(b),{heuristic:false});
+            assert.ok(fast && plain,"route "+seed);
+            assert.ok(Math.abs(fast.seconds-plain.seconds)<1e-6,seed+": A* "+fast.seconds+" s, Dijkstra "+plain.seconds+" s");
+            assert.ok(fast.visited<=plain.visited,seed+": visited "+fast.visited+" > "+plain.visited);
+            if(fast.visited<plain.visited)fewer++;
+            pairs++;
+        }
+    }
+    assert.ok(fewer>=pairs/2,"A* visited fewer nodes on "+fewer+" of "+pairs);
+});
+// A synthetic tile source for streetStream.trip: roads of horizontal and vertical segments, cut at the z14 tile edges
+// with a shared "e:" key, as segmentPieces cuts the real tiles.
+function tileSource(roads,log){
+    const n=16384,lonOf=x=>x/n*360-180,latOf=y=>Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
+    return async(tiles,keep)=>{
+        const out=new Map();
+        for(const t of tiles){
+            log.add(t.key);
+            const west=lonOf(t.x),east=lonOf(t.x+1),north=latOf(t.y),south=latOf(t.y+1),pieces=[];
+            for(const r of roads){
+                if(keep && !keep(r.props))continue;
+                for(let i=1;i<r.points.length;i++){
+                    let [la1,lo1]=r.points[i-1],[la2,lo2]=r.points[i];
+                    const flip=la1===la2?lo1>lo2:la1>la2;
+                    if(flip)[la1,lo1,la2,lo2]=[la2,lo2,la1,lo1];
+                    const pts=[];
+                    if(la1===la2){
+                        if(la1<south || la1>=north || lo2<=west || lo1>=east)continue;
+                        const a=Math.max(lo1,west),b=Math.min(lo2,east);
+                        pts.push([la1,a,a===west && a!==lo1],[la1,b,b===east && b!==lo2]);
+                    }else{
+                        if(lo1<west || lo1>=east || la2<=south || la1>=north)continue;
+                        const a=Math.max(la1,south),b=Math.min(la2,north);
+                        pts.push([a,lo1,a===south && a!==la1],[b,lo1,b===north && b!==la2]);
+                    }
+                    if(flip)pts.reverse();
+                    const key=([la,lo,edge])=>(edge?"e:"+r.props.id+":":"")+la.toFixed(7)+":"+lo.toFixed(7);
+                    pieces.push({props:r.props,keys:pts.map(key),coords:pts.map(([la,lo])=>[lo,la])});
+                }
+            }
+            out.set(t.key,{tile:t,pieces,read:true});
+        }
+        return out;
+    };
+}
+test("A drive takes a freeway 8 km from the straight line, which a straight band of tiles leaves out, and reads few tiles",async()=>{
+    // From (0, 0) to (0, 0.45°), 50 km east. A trunk road on the straight line has a main road crossing every 450 m
+    // (a signal each); a motorway 0.07° (7.8 km) north has no junctions; primary roads join both at the ends.
+    const roads=[],lat=0.07,cross=0.004;
+    const trunk=[[0,0]];
+    for(let lo=cross;lo<0.45;lo+=cross){trunk.push([0,lo]);roads.push({props:{id:"x"+roads.length,class:"primary","@name":"Cross "+roads.length},points:[[-0.002,lo],[0,lo],[0.002,lo]]});}
+    trunk.push([0,0.45]);
+    roads.push({props:{id:"trunk",class:"trunk","@name":"Old Highway"},points:trunk});
+    roads.push({props:{id:"m",class:"motorway","@name":"Freeway 1"},points:[[lat,0],[lat,0.45]]});
+    roads.push({props:{id:"west",class:"primary","@name":"West Road"},points:[[0,0],[lat,0]]});
+    roads.push({props:{id:"east",class:"primary","@name":"East Road"},points:[[lat,0.45],[0,0.45]]});
+    const read=new Set(),a=[0,0.0001],b=[0,0.4499];
+    const built=await streetStream.trip([a,b],{project,degrees,source:tileSource(roads,read)});
+    const graph=modeRouter.build(built.pieces,project),r=modeRouter.route(graph,"drive",at(a),at(b));
+    assert.ok(r,"route");
+    assert.equal(r.via,"Freeway 1",JSON.stringify(r.parts.map(p=>p.name)));
+    // Without the freeway the trunk road is slower: its 112 signals cost about 15 min.
+    const slow=modeRouter.build(built.pieces.filter(p=>p.props.id!=="m"),project),s=modeRouter.route(slow,"drive",at(a),at(b));
+    assert.ok(s && s.seconds>r.seconds*1.1,"trunk "+s?.seconds+" s, freeway "+r.seconds+" s");
+    // The 0.1.46 tile choice: a band of at most 6 km around the straight line, which leaves the freeway out.
+    const band=streetStream.corridorTiles(a,b,Math.min(80,50+4),6000),n=16384,row=Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n);
+    assert.ok(band.every(t=>t.y!==row),"the old band holds the freeway row");
+    assert.ok(read.size<200,"tiles read "+read.size);
+});
+test("A truck's size rule (a low bridge) does not close a road to cars; a rule a car meets does",()=>{
+    const low={access_restrictions:JSON.stringify([{access_type:"denied",when:{vehicle:[{dimension:"height",comparison:"greater_than",value:16,unit:"ft"}]}}])};
+    const tiny={access_restrictions:JSON.stringify([{access_type:"denied",when:{vehicle:[{dimension:"height",comparison:"greater_than",value:1,unit:"ft"}]}}])};
+    const heavy={access_restrictions:JSON.stringify([{access_type:"denied",when:{vehicle:[{dimension:"weight",comparison:"greater_than",value:3.5,unit:"t"}]}}])};
+    const permit={access_restrictions:JSON.stringify([{access_type:"denied",when:{recognized:["as_employee"]}}])};
+    assert.equal(modeRouter.access({class:"trunk",...low},"drive").mask,3);
+    assert.equal(modeRouter.access({class:"trunk",...heavy},"drive").mask,3);
+    assert.equal(modeRouter.access({class:"trunk",...permit},"drive").mask,3);
+    assert.equal(modeRouter.access({class:"trunk",...tiny},"drive").mask,0);
+    // A walker is no vehicle.
+    assert.equal(areaDownload.directions({class:"secondary",access_restrictions:JSON.parse(tiny.access_restrictions)}),3);
+});
+test("Junctions cost time: two main roads that cross wait about 8 s, a main road past a minor street none",()=>{
+    const d=0.0045,pieces=[
+        piece("a",{class:"primary","@name":"Main"},[0,0],[0,d]),piece("b",{class:"primary","@name":"Main"},[0,d],[0,2*d]),
+        piece("c",{class:"secondary","@name":"Cross"},[-d,d],[0,d]),piece("c2",{class:"secondary","@name":"Cross"},[0,d],[d,d]),
+        piece("e",{class:"primary","@name":"Other"},[2*d,0],[2*d,d]),piece("f",{class:"primary","@name":"Other"},[2*d,d],[2*d,2*d]),
+        piece("g",{class:"residential","@name":"Lane"},[2*d,d],[3*d,d])];
+    const graph=modeRouter.build(pieces,project);
+    const signal=modeRouter.route(graph,"drive",at([0,0]),at([0,2*d])),quiet=modeRouter.route(graph,"drive",at([2*d,0]),at([2*d,2*d]));
+    assert.ok(Math.abs(signal.seconds-quiet.seconds-8)<.01,"signal "+signal.seconds+" s, quiet "+quiet.seconds+" s");
+});
+test("A path that the tiles cut 3 m short of a road, or that ends on the middle of a road line, joins it",()=>{
+    // Tile-pixel keys as segmentPieces makes them: "x:y".
+    const road={props:{id:"r",class:"residential"},keys:["1000:1000","1200:1000"],coords:[[0,0],[0.001,0]]};
+    const near={props:{id:"p",class:"footway"},keys:["1203:1002","1203:1100"],coords:[[0.001,-0.00001],[0.001,-0.0005]]};
+    const middle={props:{id:"q",class:"footway"},keys:["1100:1003","1100:1200"],coords:[[0.0005,-0.00001],[0.0005,-0.001]]};
+    const pieces=[road,near,middle];
+    streetStream.joinEnds(pieces);
+    assert.equal(near.keys[0],"1200:1000");
+    assert.ok(road.keys.includes("1100:1003"),JSON.stringify(road.keys));
+    const graph=modeRouter.build(pieces,project);
+    assert.ok(graph.edges.length>=4,"edges "+graph.edges.length);
+});

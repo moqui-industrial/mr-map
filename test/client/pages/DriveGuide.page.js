@@ -86,3 +86,34 @@ test("Up to three routes, avoid options, a reroute in the car's direction and dr
     assert.equal(driveGuide.side([[0,0],[100,0]],[100,-20]),"left");
     assert.equal(driveGuide.side([[0,0],[100,0]],[100,20]),"right");
 });
+test("Every cue is a whole sentence spoken before its turn: the fallback clips say a turn after each distance, and noisy GPS at 30 m/s still gives both cues",()=>{
+    const {graph,d}=grid();
+    const route=modeRouter.route(graph,"drive",at(P(0,0)),at(P(4*d,3*d)));
+    const plan=driveGuide.planner(route,at(P(4*d,3*d))),cues=[];
+    // A fix each second with up to 8 m of GPS noise along the route (the service keeps the largest distance).
+    let along=0,seed=11;
+    const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    for(let t=0;t*30<=route.metres+40;t+=0.25){
+        const now=t*1000,truth=Math.min(route.metres,t*30);
+        if(Number.isInteger(t)){along=Math.max(along,truth+(rnd()-.5)*16);for(const c of plan.update(along,30,now))cues.push({...c,t});}
+        else for(const c of plan.tick(now))cues.push({...c,t});
+    }
+    const turns=plan.steps.filter(s=>s.cue!=="end");
+    for(const s of turns){
+        const mine=cues.filter(c=>c.step.offset===s.offset);
+        assert.ok(mine.some(c=>c.kind==="now"),"no second cue at "+s.offset+": "+JSON.stringify(cues.map(c=>c.text)));
+        for(const c of mine)assert.ok(c.t*30<s.offset,"cue after its turn: "+c.text);
+    }
+    for(const c of cues){
+        assert.match(c.text,/^[A-Z].*\.$/,"not a sentence: "+c.text);
+        assert.ok(!/,\s*$/.test(c.text),"ends at a comma: "+c.text);
+        assert.ok(Array.isArray(c.keys) && c.keys.length,"no clips: "+c.text);
+        // A distance clip ("In five hundred meters,") never ends a cue: a turn clip follows it.
+        assert.ok(!/^ahead/.test(c.keys.at(-1)),"ends with a distance clip: "+JSON.stringify(c.keys));
+        if(c.kind==="first")assert.match(c.keys[0],/^ahead\d*$/,JSON.stringify(c.keys));
+    }
+    // The native service gets the same turn clip for each cue.
+    for(const c of driveGuide.cueList(route,at(P(4*d,3*d))))assert.ok(/^(left|right|straight|slightLeft|slightRight|back|end)$/.test(c.clip),JSON.stringify(c));
+    assert.equal(driveGuide.distanceClip(820),"ahead500");
+    assert.equal(driveGuide.distanceClip(60),"ahead");
+});
