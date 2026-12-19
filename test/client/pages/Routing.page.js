@@ -122,3 +122,22 @@ test("A path that the tiles cut 3 m short of a road, or that ends on the middle 
     const graph=modeRouter.build(pieces,project);
     assert.ok(graph.edges.length>=4,"edges "+graph.edges.length);
 });
+test("A fork at a small angle is said: leaving a motorway at a split is an exit, going on past a ramp is nothing",()=>{
+    // A motorway east; at 3 km a second unnamed motorway splits off 10° to the north; a ramp leaves at 1.5 km.
+    const k=0.009,pieces=[
+        piece("m1",{class:"motorway","@name":"Interstate 1"},[0,0],[0,k*1.5]),
+        piece("m2",{class:"motorway","@name":"Interstate 1"},[0,k*1.5],[0,k*3]),
+        piece("ramp",{class:"motorway",subclass:"link"},[0,k*1.5],[0.002,k*2]),
+        piece("m3",{class:"motorway","@name":"Interstate 1"},[0,k*3],[0,k*6]),
+        piece("split",{class:"motorway"},[0,k*3],[k*0.5,k*6])];
+    const graph=modeRouter.build(pieces,project);
+    const r=modeRouter.route(graph,"drive",at([0,0]),at([k*0.5,k*6]));
+    const exits=r.steps.filter(s=>s.exit);
+    assert.equal(exits.length,1,JSON.stringify(r.steps.map(s=>[Math.round(s.offset),s.cue,s.label])));
+    assert.ok(Math.abs(exits[0].offset-3*k*111320)<50,"exit at "+exits[0].offset);
+    const cues=driveGuide.planner(r,at([k*0.5,k*6])).steps.map(s=>driveGuide.texts(s,null,800).first);
+    assert.ok(cues.some(t=>/^In 800 meters, take the exit/.test(t)),JSON.stringify(cues));
+    // Going on along Interstate 1: no step at the ramp or the split.
+    const on=modeRouter.route(graph,"drive",at([0,0]),at([0,k*6]));
+    assert.ok(!on.steps.slice(1).some(s=>s.exit || s.fork),JSON.stringify(on.steps.map(s=>[Math.round(s.offset),s.cue,s.label])));
+});

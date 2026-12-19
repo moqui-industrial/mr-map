@@ -21,6 +21,33 @@ crashes, police and closures. The reference is Google Maps (Mobbin flows below).
 | 12 | Arrive | "Your destination is on the right". The app offers parking nearby, and ends guidance. | — |
 | 13 | Lock screen | A notification shows the next turn and the arrival time. Guidance goes on with the screen off. | [Live Activities](https://mobbin.com/flows/76379bad-c786-49fe-949d-bc5dfb70553e) |
 
+## How routing works
+
+The phone plans a drive offline from the public Overture transportation tiles (z14 vector tiles, one per about 2 km).
+Code: `android/offline/stream.js` (`trip`, the tiles) and `android/offline/modes.js` (the graph and the search).
+
+| Part | What the app does |
+|---|---|
+| Data | Overture road segments: class, speed limits, one-way and access rules, turn bans. A rule for a vehicle size ("denied when height over 16 ft", a low bridge) binds trucks only. A path end that the tiles cut short (up to about 4 m, or on the middle of a line) joins the way it meets. Overture has no traffic signals or stop signs. |
+| Speed per road | The posted limit × 0.9, else a class speed: motorway 110, trunk 85, primary 65, secondary 55, tertiary 45, residential 28 km/h. Town speeds (primary 50, secondary 45 km/h) for a road with no limit and a junction every 150 m or less. Never over 130 km/h. HERE or crowd traffic speeds replace a road speed when they are slower. |
+| Cost | Travel time: each road at its speed, a right turn 3 s, a left turn 7 s, a U-turn 600 s, and the expected wait at each junction from the classes that meet: two main roads 8 s (most have signals), a minor road onto a main road 8 s, a main road into a minor road 3 s, minor streets 3 s, none on a motorway. Turn bans and one-way rules apply. |
+| Tiles | Every road within 3 km of the start, each stop and the end (and along the line of a leg up to 15 km). Main roads along the line of a longer leg. Motorways, trunk roads and (near the ends) primary roads wherever an A* search over the roads read so far reaches the edge of the tiles at a time that could still save over 3 %. No 80 km box. The tiles the best route crosses are then read with every road, for a reroute. |
+| Search | Edge-based A* (each state is a directed road, so turns and bans apply) with the heuristic straight distance / the fastest road of the graph. It never overestimates, so the route is the one Dijkstra finds (spec `Routing`). Up to three routes: the next ones with the roads of the first made slower. |
+
+Why it is fast enough on a phone: the graph holds only the roads the trip can use (56,000 edges for a 46 km trip,
+121,000 with the 0.1.46 straight band), and A* visits fewer nodes than Dijkstra (55,000 against 59,000 on that trip;
+8,000 against 22,000 on a 3 km bike ride). One route takes 0.3 to 1.7 s in Node on this machine; choosing the tiles
+takes 6 to 30 s for 18 to 80 km trips, most of it reading and decoding tiles. A downloaded region reads no network.
+
+What was wrong in 0.1.46 (the real drive with a slow route):
+- A size rule closed the road to cars. Near Salt Lake City 460 road pieces had one. Where it covered a whole piece
+  (US-89 at the I-84 junction, ramps, main streets), no car could pass, and the route went around it.
+- The tiles came from a straight band of at most 6 km and a box of at most 80 km. A freeway outside the band was not
+  in the graph; a longer trip found no route.
+- There was no cost for signals or stops, so a highway with many signals looked as fast as a freeway.
+
+The [journey check](android-release.md#journey-check) compares each release with a reference router.
+
 ## Data sources
 
 - **Routes:** Overture transportation (car access, one-way, speed limits, turn restrictions), on the phone, offline.

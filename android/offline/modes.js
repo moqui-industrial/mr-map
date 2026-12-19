@@ -530,15 +530,35 @@ window.modeRouter = (() => {
         if (!finish) return null;
         if (finish.direct) return Object.assign(result(mode, [finish.direct], finish.start, end), {visited});
         // The legs from the end back to the start, each with the wait before it (turn and junction).
-        const legs = [{shape: finish.tail, length: finish.length, name: end.e.name, time: finish.length / speedOf(end.e), edge: end.e, wait: finish.wait}];
+        const legs = [{shape: finish.tail, length: finish.length, name: end.e.name, time: finish.length / speedOf(end.e), edge: end.e, wait: finish.wait,
+            fork: mode === "drive" ? fork(finish.d, {edge: end.e, from: finish.d.to, shape: finish.tail}) : null}];
         let first = null;
         for (let d = finish.d; d; d = prev.get(d.id)) {
             const p = prev.get(d.id);
-            legs.push({shape: shapeOf(d), length: d.length, name: d.edge.name, time: d.real ?? realOf(d), edge: d.edge, wait: p ? transition(p, d, d.from) : 0});
+            legs.push({shape: shapeOf(d), length: d.length, name: d.edge.name, time: d.real ?? realOf(d), edge: d.edge, wait: p ? transition(p, d, d.from) : 0,
+                fork: p && mode === "drive" ? fork(p, d) : null});
             first = d;
         }
         legs.reverse();
         return Object.assign(result(mode, legs, first.start, end), {visited});
+        // A fork: the car goes on at a small angle while another way also goes on ahead (a motorway split, an exit
+        // ramp, a slip lane). It is said as "keep left" or "keep right", or as an exit when the road it leaves goes on.
+        function fork(p, d) {
+            const mine = angle(p, d), same = (x, y) => x.name === y.name && x.cls === y.cls && !!x.link === !!y.link;
+            // Going on along the same road past an exit or a slip lane is no fork.
+            if (Math.abs(mine) >= 45 || same(p.edge, d.edge)) return null;
+            let other = null;
+            for (const n of out.get(d.from) || []) {
+                if (n.edge === d.edge || n.edge === p.edge || avoided(n.edge, opts.avoid)) continue;
+                const t = angle(p, n);
+                if (Math.abs(t) < 45 && (!other || Math.abs(t) < Math.abs(other.t))) other = {t, n};
+            }
+            // The main road going on from a ramp's end, a ramp that only splits off a road of the same class: no fork.
+            if (!other || (other.n.edge.link && !d.edge.link && d.edge.cls === p.edge.cls)) return null;
+            const cue = mine > other.t ? "slightRight" : "slightLeft";
+            const leaves = p.edge.highway && (other.n.edge.name === p.edge.name || other.n.edge.seg === p.edge.seg) && d.edge.name !== p.edge.name;
+            return {cue, exit: leaves};
+        }
     }
     // Names that are only a road class, never spoken or shown as a street.
     const generic = /^(footway|path|pedestrian|residential|unclassified|tertiary|secondary|primary|trunk|motorway|cycleway|track|bridleway|service|living_street|unknown)$/i;
@@ -569,12 +589,23 @@ window.modeRouter = (() => {
             offset += l.length;
         }
         let steps = window.walkGuide.maneuvers(legs.filter(l => l.shape.length > 1).map(l => ({shape: l.shape, name: l.name, cost: l.length})));
+        // Forks found by the search (search: fork) get a step where the turn shape alone made none.
+        for (let i = 0, o = 0; i < legs.length; o += legs[i].length, i++) {
+            const f = legs[i].fork;
+            if (!f) continue;
+            let s = steps.find(x => Math.abs(x.offset - o) < 3);
+            if (!s) { s = {point: legs[i].shape[0], name: legs[i].name, metres: 0, offset: o, cue: f.cue, label: ""}; steps.push(s); }
+            s.cue = f.cue; s.fork = true; if (f.exit) s.forkExit = true;
+        }
+        steps.sort((x, y) => x.offset - y.offset);
+        for (let i = 1; i < steps.length; i++) steps[i - 1].metres = steps[i].offset - steps[i - 1].offset;
+        if (steps.length) steps.at(-1).metres = metres - steps.at(-1).offset;
         if (steps[0]) steps[0].label = {drive: "Start driving", bike: "Start cycling", walk: "Start walking"}[mode];
         const at = o => parts.find(p => o >= p.offset && o < p.offset + p.length) || parts.at(-1);
         for (const s of steps) {
             const after = at(s.offset + 1), before = s.offset > 1 ? at(s.offset - 1) : null;
             s.road = after?.cls; s.highway = !!after?.highway;
-            if (mode === "drive" && before?.highway && after?.link) { s.exit = true; s.label = s.cue === "slightLeft" || s.cue === "left" ? "Take the exit on the left" : "Take the exit"; }
+            if (mode === "drive" && ((before?.highway && after?.link) || s.forkExit)) { s.exit = true; s.label = s.cue === "slightLeft" || s.cue === "left" ? "Take the exit on the left" : "Take the exit"; }
             else if (mode === "drive" && before?.link && after?.highway) { s.merge = true; s.label = "Merge"; }
             else if (mode === "drive" && (s.cue === "slightLeft" || s.cue === "slightRight")) s.label = s.cue === "slightLeft" ? "Keep left" : "Keep right";
             if (generic.test(s.name || "")) s.name = "";
@@ -591,7 +622,7 @@ window.modeRouter = (() => {
             return line.at(-1);
         };
         steps = steps.filter((s, i) => {
-            if (!i || mode !== "drive" || s.exit || s.merge || s.offset < 40 || s.offset > metres - 40) return true;
+            if (!i || mode !== "drive" || s.exit || s.merge || s.fork || s.offset < 40 || s.offset > metres - 40) return true;
             const a = pointAt(s.offset - 40), b = pointAt(s.offset), c = pointAt(s.offset + 40);
             const d = heading(b, c) - heading(a, b), turn = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180 / Math.PI;
             if (turn >= 25) return true;

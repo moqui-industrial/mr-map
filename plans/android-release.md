@@ -217,3 +217,29 @@ On these emulators a text to `+15551234567` comes back to the same phone's inbox
 
 The emulator check does not cover a real GPS receiver, a real magnetometer near metal, a real cell network or vendor battery limits.
 
+
+## Journey check
+
+Every release with a user flow runs real trips the way a person uses the app, before it is published. Specs and
+emulator steps check parts one at a time; they passed on 0.1.46, and its real drive still failed. Tools and
+commands: [test/journey](../test/journey/README.md). Use public places and synthetic positions only.
+
+1. **Trips.** [trips.json](../test/journey/trips.json) holds at least 5 public trips in different places: a city to
+   city drive with a freeway choice (Salt Lake City to Ogden: I-15 or US-89), drives in another state and another
+   country, a bike ride and a hike. Never a person's home or real place.
+2. **Reference router.** Run `free -g` first. Download the Geofabrik extracts of the trips into
+   `~/.cache/mr-map-ref/osm/` and build Valhalla tiles in a container (`--memory=3g`, image
+   `ghcr.io/valhalla/valhalla`). Serve them on `127.0.0.1:18602` (never 18190 or 18080). Delete the extracts after.
+3. **Compare.** `node test/journey/route.mjs`, then `node test/journey/compare.mjs`. Valhalla times our path
+   (`trace_route`) and its own route. A trip fails when our path is more than 5 % slower, or when our line covers
+   under 80 % of the reference's main road (drives and walks). Fix the cause, never the threshold.
+4. **Replay.** Install the release APK on the emulator. Open each drive, bike and walk trip, tap **Start**, start the
+   screen recording, and run `python3 test/journey/replay.py TRIP DIR`: one fix a second at the road speeds of the
+   route, slower at turns, with 4 m of correlated GPS noise, to arrival. The transcript lists every utterance from
+   the voice (`Spoken start` and `Spoken done` in the `MapGuide` log) with its distance to the turn. Every cue must be
+   a whole sentence, end before its turn, and each turn gets its second cue.
+5. **Review.** A separate reviewer with no build context watches the frames and reads the transcript as a driver
+   would, and lists the problems. Its blocking findings are fixed before the release.
+6. Proof goes to `~/.cache/mr-map-android/proof/journey/`. Stop the emulator and the router after.
+
+The check does not prove real audio, Bluetooth, a real GPS receiver (tunnels, urban canyons) or vendor battery limits.

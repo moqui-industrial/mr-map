@@ -86,6 +86,8 @@ async function drive(t, mode) {
         tiles: built.tiles, full: built.full, main: built.main, fast: built.fast, rounds: built.rounds, fetched: built.fetched, missing: built.missing, tilesMs: Math.round(tilesMs),
         edges: graph.edges.length, roads: [...roads].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([n, m]) => [n, Math.round(m)]),
         steps: r.steps.map(s => [Math.round(s.offset), s.cue, s.label || "", s.name || ""]),
+        // The speed profile for the emulator replay (replay.py): [offset m, length m, km/h].
+        speeds: r.parts.map(p => [Math.round(p.offset), Math.round(p.length), Math.round(p.speed)]),
         line: r.line.map(p => degrees(p).map(v => Math.round(v * 1e6) / 1e6))};
 }
 
