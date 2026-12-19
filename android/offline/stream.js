@@ -159,8 +159,10 @@ window.streetStream=(()=>{
             }else if(!address && p["@name"]){
                 let address;
                 try{address=JSON.parse(p.addresses||"[]")?.[0];}catch(_){}
+                // Brand, category words, phone, website and socials go last, for the place card and the ranking.
                 places.push([p["@name"],(p.basic_category||"Place").replaceAll("_"," "),x,y,null,
-                    address?.locality||"",(address?.region||"").split("-").at(-1),address?.freeform||""]);
+                    address?.locality||"",(address?.region||"").split("-").at(-1),address?.freeform||"",
+                    ...(window.placeSearch?[window.placeSearch.details(p)]:[])]);
                 for(const fields of areaDownload.venueAddresses(p.addresses))
                     places.push([p["@name"]+" · "+fields[1]+" "+fields[0],"Address",x,y,fields]);
             }
