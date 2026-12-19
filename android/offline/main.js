@@ -1462,11 +1462,13 @@
             const to=modeRouter.times(graph,"drive",origin,top.map(h=>h.point),{traffic:road.speeds});
             top.forEach((h,i)=>{
                 const back=to[i]===null?null:modeRouter.times(graph,"drive",h.point,[picked.point],{traffic:road.speeds})[0];
+                h.to=to[i];h.back=back;
                 h.detour=to[i]!==null && back!==null?Math.max(0,to[i]+back-leftTime):null;
             });
             top.sort((a,b)=>(a.detour??1e9)-(b.detour??1e9));
         }
-        console.info("MRMAP "+JSON.stringify({type:"along",hits:hits.length,graph:!!graph,origin:!!origin,detours:top.map(h=>h.detour==null?null:Math.round(h.detour))}));
+        console.info("MRMAP "+JSON.stringify({type:"along",hits:hits.length,graph:!!graph,origin:!!origin,detours:top.map(h=>h.detour==null?null:Math.round(h.detour)),
+            to:top.map(h=>h.to==null?null:Math.round(h.to)),back:top.map(h=>h.back==null?null:Math.round(h.back)),left:Math.round(leftTime)}));
         results=top;
         target.innerHTML=top.length?top.map((h,i)=>'<button class="item" data-act="alongpick-'+i+'">'+icon("location_on")+'<span>'+escape(h.name)+'<small>'+escape(h.kind)+'</small></span><strong>'+
             escape(h.detour===null||h.detour===undefined?metres(h.gap)+" off route":"+"+duration(h.detour))+'</strong></button>').join(""):

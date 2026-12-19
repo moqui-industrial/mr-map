@@ -37,6 +37,8 @@ function gridTiles(){
             line({id:"av"+id,"@name":"Avenue "+i,class:"residential"},(bike?[0,.5,1,2,3,4,5]:[0,1,2,3,4,5]).map(j=>[la-j*D,lo+i*D]));
         }
         line({id:"cy1","@name":"River Cycle Path",class:"cycleway"},[0,1,2,3,4,5].map(j=>[BLAT-D/2,BLON+j*D]));
+        // A lone driveway 5 m from Far Fuel that joins no street, as real map data has: the closest way to the place.
+        line({id:"dw1",class:"service"},[[LAT-D+.00005,LON+3*D+.00015],[LAT-D-.00005,LON+3*D+.00015]]);
         const pts=places.map(([name,la,lo])=>({name,pt:local(la,lo)})).filter(({pt})=>pt.x>=0 && pt.y>=0 && pt.x<=e && pt.y<=e)
             .map(({name,pt})=>({type:1,extent:e,properties:{"@name":name,basic_category:"gas_station"},loadGeometry:()=>[[pt]]}));
         return {segment:{length:features.length,feature:i=>features[i]},place:{length:pts.length,feature:i=>pts[i]}};

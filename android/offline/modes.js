@@ -232,7 +232,11 @@ window.modeRouter = (() => {
     // Drive time in seconds from one point to many (no turn rules): a node Dijkstra, then the part of each target's
     // edge. A target off the network, or out of reach, gets null.
     function times(graph, mode, from, targets, opts = {}) {
-        const limit = opts.limit ?? 250, start = snap(graph, mode, from, limit);
+        // Both ends snap to the main connected network, as route() does: the closest way to a place is often a lone
+        // parking aisle or driveway that joins nothing, and no time reaches it.
+        const limit = opts.limit ?? 250, parts = components(graph, mode), root = parts.main;
+        const near = p => { const s = snap(graph, mode, p, limit); return !s || root === null || parts.of(s.e) === root ? s : snap(graph, mode, p, limit, root) || s; };
+        const start = near(from);
         if (!start) return targets.map(() => null);
         const out = new Map();
         for (const e of graph.edges) {
@@ -254,7 +258,7 @@ window.modeRouter = (() => {
             for (const [m, t] of out.get(n) || []) if (c + t < (best.get(m) ?? Infinity)) { best.set(m, c + t); push(c + t, m); }
         }
         return targets.map(p => {
-            const s = snap(graph, mode, p, limit);
+            const s = near(p);
             if (!s) return null;
             if (s.e === start.e) return Math.abs(split(s).lb - S.lb) / v;
             const T = split(s), w = edgeSpeed(s.e, mode, opts) / 3.6, m = s.e.rules[mode].mask;
