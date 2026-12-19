@@ -104,3 +104,17 @@ feature("The fill job with limit 0 reads no tile", {
         shared.fill.filled == 0 && shared.fill.failed == 0
     }
 })
+feature("A job run with no limit reads the queue; an unreachable source leaves the tile Pending with one attempt", {
+    when() {
+        ec.artifactExecution.disableAuthz()
+        // A test run sends nothing to the network, so the read of the queued tile fails at once.
+        shared.run = ec.service.sync().name("mr.map.MapHoursServices.fill#HoursTiles").call()
+        ec.message.clearErrors()
+        shared.tile = ec.entity.find("mr.map.MapHoursTile").condition("tileKey", "12/1821/2406").one()
+        ec.artifactExecution.enableAuthz()
+    },
+    then() {
+        shared.run.failed >= 1
+        shared.tile.statusId == "Pending" && shared.tile.attemptCount == 1
+    }
+})

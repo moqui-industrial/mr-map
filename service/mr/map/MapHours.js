@@ -126,8 +126,8 @@ function fillTile(p) {
         if (!/^https:\/\//.test(url)) throw new Error("the Overpass URL is not https")
         const r = ec.service.rest().uri(url + "?data=" + encodeURIComponent(overpassQuery(bounds))).timeout(120).denyInternal()
             .addHeader("Accept", "application/json").addHeader("User-Agent", "MR-Map-Server/1.0 (opening hours tiles, one server cache)").call()
-        // Too many requests: leave the tile Pending and stop this run.
-        if (r.statusCode === 429 || r.statusCode === 504) return {status: "busy", code: r.statusCode}
+        // Too many requests or an overloaded source: leave the tile Pending, count no attempt, stop this run.
+        if ([429, 502, 503, 504].includes(r.statusCode)) return {status: "busy", code: r.statusCode}
         if (r.statusCode < 200 || r.statusCode >= 300) throw new Error("HTTP " + r.statusCode)
         const data = JSON.parse(r.text(64 * 1024 * 1024))
         // Overpass answers 200 with a "remark" when its own timeout or memory limit stopped the query.
@@ -152,7 +152,8 @@ function fillTile(p) {
 function fillTiles(p) {
     const source = String(System.getProperty("mr_map_hours_source") || "overpass")
     if (source === "off") return {filled: 0, failed: 0, note: "mr_map_hours_source is off"}
-    const asked = num(p.limit), limit = Math.min(60, asked >= 0 ? asked : prop("mr_map_hours_fill_limit", 8)), started = Date.now()
+    // A job run passes no limit (null): the property, else 8.
+    const asked = p.limit == null || p.limit === "" ? NaN : num(p.limit), limit = Math.min(60, asked >= 0 ? asked : prop("mr_map_hours_fill_limit", 8)), started = Date.now()
     let filled = 0, failed = 0, note = null
     if (!limit) return {filled, failed, note: "limit 0"}
     const queue = Array.from(find(TILE).condition("statusId", "Pending").orderBy("requestedDate").limit(limit).list()).map(r => r.tileKey)
@@ -171,6 +172,7 @@ function fillTiles(p) {
     // Hour counters older than a day go.
     const old = new Date(started - 86400000).toISOString().slice(0, 13)
     find(USAGE).condition("providerId", "like", "hours|%").condition("month", "less-than", old).deleteAll()
+    if (queue.length) ec.logger.info("Opening hours fill: " + filled + " ready, " + failed + " failed of " + queue.length + (note ? "; " + note : ""))
     return {filled, failed, note}
 }
 

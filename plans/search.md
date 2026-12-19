@@ -94,6 +94,7 @@ Overture has no hours. OpenStreetMap `opening_hours` (ODbL) has them for many sh
 
 - Hours need a signed-in MR Moqui server with this component. Without one, downloads have no hours, and **Open now** hides those places.
 - A new area has hours only after the server has read its tiles: often within a minute, longer when many tiles wait.
+- Public Overpass often answers HTTP 502 when it is busy. The job then keeps the tile Pending and tries again the next minute. On 2026-12-19, 12 tiles took about 20 minutes. A server with many users should use its own Overpass instance.
 - Many places in OpenStreetMap have no `opening_hours`. Those places show no hours.
 - The phone has no holiday calendar. A place with PH rules shows "Holiday hours may differ".
 
