@@ -1787,16 +1787,31 @@
             toast(name?"Saved "+name+(trackRecorder.native?" in Downloads":""):"Could not save the file.");
         }catch(_){toast("Could not save the file.");}
     }
+    // A list name typed in the sheet: the app's own pages may not open prompt() dialogs on Android.
+    let nameDone=null;
+    function askName(title,value,done,back){
+        nameDone={done,back};
+        panel(title,"Name of the list",button("bm-name-ok","check","Save","primary")+button("bm-name-cancel","close","Cancel"),
+            '<input id="bm-name" type="text" maxlength="80" aria-label="List name" autocomplete="off" value="'+escape(value||"")+'">');
+        const input=$("#bm-name");
+        input.focus();
+        input.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();bookmarkAction("bm-name-ok");}};
+    }
     function bookmarkAction(key){
+        if(key==="bm-name-ok" || key==="bm-name-cancel"){
+            const n=nameDone,value=$("#bm-name")?.value??"";
+            nameDone=null;
+            if(!n)return savedLists();
+            return key==="bm-name-ok"?n.done(value):n.back();
+        }
         marks=bookmarkLists.load();
         const index=+key.replace(/^\D+/,"");
         const current=bookmarkLists.list(marks,markList);
-        if(key==="bm-new"){
-            const name=prompt("Name of the new list");
-            if(name===null)return;
-            try{bookmarkLists.create(marks,name);}catch(e){return toast(e.message);}
-            return storeMarks(savedLists);
-        }
+        if(key==="bm-new")return askName("New list","",name=>{
+            marks=bookmarkLists.load();
+            try{bookmarkLists.create(marks,name);}catch(e){toast(e.message);return;}
+            storeMarks(savedLists);
+        },savedLists);
         if(key.startsWith("bmopen-"))return savedList(index);
         if(key.startsWith("bmshow-")){
             const l=marks.lists[index];
@@ -1813,12 +1828,11 @@
         if(!current)return savedLists();
         const at=marks.lists.indexOf(current);
         switch(key){
-            case "bm-rename":{
-                const name=prompt("New name of the list",current.name);
-                if(name===null)return;
-                try{bookmarkLists.rename(marks,current.id,name);}catch(e){return toast(e.message);}
-                return storeMarks(()=>savedList(at));
-            }
+            case "bm-rename":return askName("Rename "+current.name,current.name,name=>{
+                marks=bookmarkLists.load();
+                try{bookmarkLists.rename(marks,current.id,name);}catch(e){toast(e.message);return;}
+                storeMarks(()=>savedList(at));
+            },()=>savedList(at));
             case "bm-delete":{
                 const n=bookmarkLists.count(marks,current.id);
                 if(!confirm("Delete the list "+current.name+(n?" and its "+n+" place"+(n===1?"":"s"):"")+" from this device?"))return;

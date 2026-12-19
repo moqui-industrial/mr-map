@@ -12,9 +12,10 @@ function waitFor(check,ms=6000){
     });
 }
 const LAT=-0.5,LON=20.5;
-const answers=[];
-window.prompt=()=>answers.shift()??null;
+// The app's own pages may not open prompt() on Android: a list name is typed in the sheet.
+window.prompt=()=>{throw Error("prompt() is refused on the app's origin");};
 window.confirm=()=>true;
+function typeName(name){const input=get("#bm-name");assert.ok(input,get(".content").textContent);input.value=name;click("bm-name-ok");}
 const stored=()=>JSON.parse(localStorage.getItem("map.bookmarks.v1"));
 const click=act=>{const b=get('[data-act="'+act+'"]');assert.ok(b,"no button "+act+" in "+get(".content").textContent);b.click();};
 // A list's row by its name (the row text after the icon).
@@ -45,8 +46,8 @@ test("Save puts a place in Saved; a new list makes Save ask which list; a bookma
     click("saved");
     assert.ok(/1 place/.test(rowOf("Saved").textContent),rowOf("Saved").textContent);
     assert.ok(get('[data-act="history"]'),"Destinations");
-    answers.push("Weekend trip");
     click("bm-new");
+    typeName("Weekend trip");
     assert.ok(rowOf("Weekend trip"),get(".content").textContent);
     // With two lists, Save asks which one.
     await place(LAT-.01,LON+.01);
@@ -68,8 +69,8 @@ test("Save puts a place in Saved; a new list makes Save ask which list; a bookma
 test("A list renames, hides from the map and shows again, opens on the map, and exports as GPX and KML",async()=>{
     click("saved");
     rowOf("Weekend trip").click();
-    answers.push("Coast weekend");
     click("bm-rename");
+    typeName("Coast weekend");
     assert.ok(get("h2").textContent==="Coast weekend",get("h2").textContent);
     // Export: the files the phone saves in Downloads.
     const files=[],real=trackRecorder.exportGpx;
