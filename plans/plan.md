@@ -86,7 +86,9 @@ Short names in the tables:
 | Two close turns together, early exit cue | OM: same file | **Works**: DriveGuide "Two turns 150 m apart …" | P0 |
 | Reroute forward within 3 s | OM: `libs/routing/router.hpp` | **Works**: DriveFlow "a missed turn reroutes forward within 3 s" | P0 |
 | Voice with the screen locked, over Bluetooth | OM: `TtsPlayer.java` | **Partly**: `MapGuide.kt` uses `USAGE_ASSISTANCE_NAVIGATION` and audio focus. No phone test | P0 |
-| Real drive in a real car | — | **Not done** | P0 |
+| Fastest route over a whole region (freeway choice, no 80 km box) | OM: `index_graph_starter.cpp`, cross-mwm leaps · OSRM/Valhalla | **Works** on public trips: `Routing` spec (A* = Dijkstra, a freeway 8 km off the line, size rules, junction waits, forks), [journey check](android-release.md#journey-check) within 3 % of Valhalla on 4 drives, a bike ride and a hike | P0 |
+| Every cue a whole sentence, the exit said | OM: `turns_notification_manager.cpp`, `TtsPlayer.java` | **Works** on the emulator: DriveGuide "Every cue is a whole sentence …", journey replay transcripts (each utterance logged from start to end, before its turn). No phone test | P0 |
+| Real drive in a real car | — | **Not done**: the 0.1.46 drive failed (slow route, cues cut short); 0.1.47 is fixed and checked only on the emulator | P0 |
 | Speed limit, red over the limit | OM: `SpeedLimitView.kt` · GM: [Starting navigation](https://mobbin.com/flows/d86212fa-6491-479f-bd6a-b641182430e8) | **Works**: DriveFlow (speed shows) | P1 |
 | Lanes | OM: `LanesView.java` | **Works** where the map has lanes (OpenStreetMap `turn:lanes`, chosen per turn as in OM `lanes_recommendation.cpp`): DriveMore "Lanes …". Overture tiles have no lanes, so most roads show none and the emulator drive showed none ([P1 drive check](android-release.md#p1-drive-on-the-emulator) step 1) | P1 |
 | Arrival side, then parking nearby | GM: [Drive](https://mobbin.com/flows/7311aba7-b5eb-4614-9fda-a3e820206a95) | **Works**: DriveFlow "Arrival" | P1 |

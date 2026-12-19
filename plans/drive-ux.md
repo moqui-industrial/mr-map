@@ -46,6 +46,16 @@ What was wrong in 0.1.46 (the real drive with a slow route):
   in the graph; a longer trip found no route.
 - There was no cost for signals or stops, so a highway with many signals looked as fast as a freeway.
 
+What was wrong with the voice in 0.1.46 ("in X meters and then nothing"):
+- With no system voice, every driving cue played only the bundled clip "In fifty meters," and then nothing. Android
+  11 and later hide the speech engine from an app that does not declare the TTS service, so on a phone the system
+  voice can fail to start. 0.1.47 declares it, waits up to 5 s for the engine, and without it plays the distance clip
+  and then the turn clip.
+- A new cue cut off the cue being spoken (`QUEUE_FLUSH`). Cues now queue and keep the audio focus until the last ends.
+- A fork at a small angle onto an unnamed road (a motorway split, a ramp) made no step, so the exit was never said:
+  28 min of silence on I-15 in the first journey replay. A fork where the other way goes on is now "Keep left",
+  "Keep right" or "Take the exit", with the early cue 2 km before an exit.
+
 The [journey check](android-release.md#journey-check) compares each release with a reference router.
 
 ## Data sources

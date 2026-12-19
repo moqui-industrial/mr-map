@@ -372,8 +372,9 @@ internal class DriveCues(private val cues: List<JSONObject>) {
             val d = floorSpoken(remaining + v * LEAD)
             if (d >= 50) out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
         }
-        // A turn within 50 m of the last one, said with it ("then"), is not said again.
-        if (!now[i] && combined && offset - cues[i - 1].optDouble("offset") < 50 && c.optString("act").startsWith("your destination").not()) now[i] = true
+        // A turn within 120 m of the last one, said with it ("then"), is not said again: its own cue could only come
+        // after the first turn, too late.
+        if (!now[i] && combined && offset - cues[i - 1].optDouble("offset") < 120 && c.optString("act").startsWith("your destination").not()) now[i] = true
         if (!now[i] && remaining <= nowAt && remaining > -10) { now[i] = true; out.add(Cue(c.optString("now"), listOf(turn(c)))) }
         return out
     }

@@ -123,6 +123,7 @@ Choose a place and tap **Directions**. The sheet shows From and To with **Swap**
 It shows the time, the distance and the arrival time. Tap **Steps** for each turn with its distance. Tap **Add stop**, then tap the map or search.
 Directions read the street tiles along the trip, first from the device, then from the network when **Stream map** is on.
 Driving follows the mapped road rules: road class speeds, speed limits, one-way streets and turn restrictions. Cars never use footways or paths.
+A drive takes the fastest route over the whole area, also a freeway far from the straight line, and counts a wait at busy junctions. See [how routing works](plans/drive-ux.md#how-routing-works).
 Tap **Start**. The top banner shows the next turn, its street and the turn after it. The bottom bar shows the time left, the distance, the arrival time, **Exit** and **Mute**.
 When the pin is off the mapped ways, the route ends with a straight line to the pin. The sheet says that this part has no mapped path.
 

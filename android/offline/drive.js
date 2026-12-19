@@ -152,9 +152,9 @@ window.driveGuide = (() => {
                 s.first = true;
                 if (distance >= 50) out.push({kind: "first", step, text: texts(step, next, distance).first, keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
             }
-            // A turn within 50 m of the last one, said with it ("then"), is not said again (Organic Maps
-            // kDistanceNotifyThresholdM).
-            if (!s.now && combined && previous && step.offset - previous.offset < 50 && step.cue !== "end") s.now = true;
+            // A turn within 120 m of the last one, said with it ("then"), is not said again: its own cue could come
+            // only after the first turn, too late (journey replay; Organic Maps uses 50 m, kDistanceNotifyThresholdM).
+            if (!s.now && combined && previous && step.offset - previous.offset < 120 && step.cue !== "end") s.now = true;
             if (!s.now && remaining <= nowAt && remaining > -10) {
                 s.now = true;
                 out.push({kind: "now", step, text: texts(step, next, 0).now, keys: [turnClip(step)], remaining: step.offset - ahead + v * LEAD});
