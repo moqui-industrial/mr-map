@@ -243,3 +243,22 @@ commands: [test/journey](../test/journey/README.md). Use public places and synth
 6. Proof goes to `~/.cache/mr-map-android/proof/journey/`. Stop the emulator and the router after.
 
 The check does not prove real audio, Bluetooth, a real GPS receiver (tunnels, urban canyons) or vendor battery limits.
+
+### Results (2026-12-19, 0.1.47)
+
+Reference: Valhalla built from the Geofabrik extracts of Utah, Delaware and Luxembourg. "Reference time of our path" is
+Valhalla's time for our line (`trace_route`), so both routes are timed by one model. Replay: Android 15 emulator,
+release APK, 4 m GPS noise, the road speeds of the route. Proof: `~/.cache/mr-map-android/proof/journey/`.
+
+| Trip | Mode | Ours in the app | Reference route | Reference time of our path | 0.1.46 | Path | Voice on the replay |
+|---|---|---|---|---|---|---|---|
+| Salt Lake City → Ogden | Drive | 42 min, 50.1 km | 34 min, 50.4 km | −0.5 % | +25 % (I-15 then a slow detour) | Yes: I-15, the US-89 exit | 24 cues, all whole and before the turn but one (ended 6 m past a turn 72 m after another; fixed after the run) |
+| Provo → Salt Lake City | Drive | 54 min, 74.3 km (Node) | 47 min | −2.8 % | No route | Yes: I-15 | Not replayed |
+| Wilmington → Dover | Drive | 57 min, 81.0 km | 51 min | +2.0 % | No route | Yes: I-95, DE-1 | 20 cues; one began 21 m before its turn and ended 13 m past; the arrival was not said |
+| Luxembourg → Esch-sur-Alzette | Drive | 20 min, 18.4 km | 13 min | +0.3 % | +12.6 % | Yes: A4 | 14 cues before their turns; the arrival cue was cut after 0.4 s (fixed after the run) |
+| Luxembourg station → Philharmonie | Bike | 16 min, 3.1 km | 12 min | −16 % (faster in the reference's own model) | −14 % | Another way than the reference, over a flight of steps | 50 cues: too many; 4 ended after their turn |
+| Ensign Peak | Walk | 28 min, 2.1 km (streamed tiles) | 14 min, 1.1 km | −8.4 % with a downloaded walking section (1.1 km); +78 % on streamed tiles | — | Yes with a download; a 1 km detour and a U-turn on streamed tiles | 23 cues, all before their turns |
+
+Our times are higher than the reference's: the app counts waits at junctions, and its class speeds are lower. Open:
+the late cue on the Wilmington trip (the service's position was about 5 s behind the replay; cause not found), the
+bike cue count and steps on a bike route, and walks on streamed tiles (the tiles drop short links such as crossings).
