@@ -95,8 +95,13 @@ test("A long press drops a pin; a tap on the empty map closes the card",async()=
         assert.equal(get("h2").textContent,"Dropped pin");
         assert.ok(get('[data-act="directions"]'));
         assert.ok(!get('[data-act="route-from"]'),"From is chosen in the directions sheet");
+        // One primary action on the card, as in Google Maps: Directions (Start is in the directions sheet).
+        assert.ok(!get('[data-act="drive-start"]'),"the card has a second Start");
         for(const type of ["pointerdown","pointerup"])canvas.dispatchEvent(new PointerEvent(type,{pointerId:3,clientX:x+40,clientY:y+60}));
         assert.notEqual(get("h2").textContent,"Dropped pin");
+        // The map's own sheet has a plain title, never "Route map + 1 joined".
+        assert.equal(get("h2").textContent,"Explore");
+        assert.ok(!/joined|\+ \d/.test(get(".content small").textContent),get(".content small").textContent);
     }finally{canvas.setPointerCapture=capture;}
 });
 test("Directions: From and To are the fields, Add stop sits under them, avoid options fold away; Start and Steps only",async()=>{

@@ -348,6 +348,7 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         fun distanceClip(m: Int) = (CLIPS.lastOrNull { it <= m } ?: 50).let { CueDistances.clip(it) }
     }
     private val first = BooleanArray(cues.size); private val now = BooleanArray(cues.size); private val early = BooleanArray(cues.size)
+    private val cont = BooleanArray(cues.size)
     // A turn's own "now" cue was spoken (a turn said only with the last one's "then" is not).
     private val spoken = BooleanArray(cues.size)
     var cursor = 0; private set
@@ -368,6 +369,17 @@ internal class DriveCues(private val cues: List<JSONObject>) {
             cursor++
         }
         if (cursor >= cues.size) return out
+        val firstAt0 = (v * FIRST).coerceIn(FIRST_MIN, FIRST_MAX)
+        // "Continue on I-15 North for 30 kilometers": about 3 s after the turn onto a long road (the page sets `cont`),
+        // when no other cue comes in the next kilometer.
+        if (cursor > 0) {
+            val p = cues[cursor - 1]; val road = p.optString("cont"); val left = cues[cursor].optDouble("offset") - ahead
+            if (road.isNotEmpty() && !cont[cursor - 1] && ahead - v * LEAD - p.optDouble("offset") >= max(20.0, v * 3)) {
+                cont[cursor - 1] = true
+                val busy = max(firstAt0, if (cues[cursor].optString("early").isNotEmpty()) EARLY else 0.0)
+                if (left - busy > 1000) out.add(Cue("Continue on $road for ${words(max(1, ((left + v * LEAD) / 1000).toInt()) * 1000)}.", listOf("straight")))
+            }
+        }
         // The turn to speak: the next one as soon as this one's second cue is done (a turn 30 m after the last is not
         // missed while the car passes the last); before the car passes, only its second cue can come.
         var i = cursor
@@ -388,8 +400,11 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         }
         // A turn within 120 m of the last one, said with it ("then"), is not said again: its own cue could only come
         // after the first turn, too late.
-        if (!now[i] && combined && offset - cues[i - 1].optDouble("offset") < 120 && c.optString("act").startsWith("your destination").not()) now[i] = true
-        if (!now[i] && remaining <= nowAt && remaining > -10) { now[i] = true; spoken[i] = true; out.add(Cue(c.optString("now"), listOf(turn(c)))) }
+        val stop = c.optBoolean("stop")
+        if (!now[i] && combined && !stop && offset - cues[i - 1].optDouble("offset") < 120 && c.optString("act").startsWith("your destination").not()) now[i] = true
+        // A stop is said as the car reaches it ("You reached your stop, Chevron.").
+        if (!now[i] && stop && remaining <= 0 && remaining > -40) { now[i] = true; spoken[i] = true; out.add(Cue(c.optString("now"), listOf("straight"))) }
+        else if (!now[i] && !stop && remaining <= nowAt && remaining > -10) { now[i] = true; spoken[i] = true; out.add(Cue(c.optString("now"), listOf(turn(c)))) }
         return out
     }
 }

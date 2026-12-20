@@ -236,6 +236,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             rooms=Array.isArray(data.rooms)?data.rooms:[];
             const choices=rooms.map((room,i)=>action("room-"+i,"groups",escape(room.label),"item")).join("");
             show(tripMode?"Who sees your ETA?":"Who can see you?",tripMode?"Choose one person or circle":"1 of 3 · Choose one person or circle",away(),
+                (tripMode?'<p class="trip-end">'+escape(tripEndWords(tripMode.eta))+'</p>':"")+
                 '<form id="person-search"><input aria-label="Find a person" placeholder="Find a person" autocomplete="off" required minlength="2">'+
                 '<button type="submit">Find</button></form><div id="person-results" aria-live="polite"></div>'+
                 (choices?'<div class="eyebrow">Circles</div>'+choices:""));
@@ -728,6 +729,10 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
     }
     // The ETA of a drive: who sees it, then the same Android question as a share; updated as the drive goes.
     const tripKey=()=>store("trip");
+    // The share's latest end, as the server sets it (service/mr/map/Share.js startTrip): 2 h after the arrival time,
+    // within the server's longest share. Android's question names this time ("until 17:05"), so the sheet says it too.
+    const tripLatest=eta=>Math.min(Date.now()+limit*3600000-60000,Math.max(eta||0,Date.now())+2*3600000);
+    const tripEndWords=eta=>"Sharing ends when you arrive or tap Exit, and at "+clock(tripLatest(eta))+" at the latest. Android asks with that time.";
     function loadTrip(){try{trip=JSON.parse(localStorage.getItem(tripKey())||"null");}catch(_){trip=null;}}
     async function tripChoose(){
         const info=tripInfo();
@@ -742,9 +747,9 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         view="trip-review";
         show("Share ETA",target.label,action("choose","arrow_back","Change"),
             '<p>'+escape("To "+tripMode.name+" · arrives about "+clock(tripMode.eta))+'</p>'+
-            '<p>'+escape(target.label+" sees your position, your route and your arrival time until you arrive.")+'</p>'+
+            '<p>'+escape(target.label+" sees your position, your route and your arrival time.")+'</p><p class="trip-end">'+escape(tripEndWords(tripMode.eta))+'</p>'+
             (target.link?"":'<label class="approx"><input type="checkbox" id="trip-link"> Also make a link for a person with no account</label>')+
-            "<small>Android asks before sending. The ETA share ends when you arrive or tap Exit.</small>"+
+
             action("trip-go","share_location","Share ETA","primary")+action("trip-cancel","close","Cancel"));
     }
     async function tripConfirm(){
@@ -764,7 +769,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             if(await invoke("location_share_start",{share:{shareId:created}})!=="started")throw Error();
             trip={shareId:created,label:target.label,eta:info.eta,sentAt:Date.now()};
             localStorage.setItem(tripKey(),JSON.stringify(trip));
-            note="Sharing your ETA with "+target.label+".";
+            note="Sharing your ETA with "+target.label+" until you arrive.";
             if(out.linkUrl)link={url:out.linkUrl,pathOnly:!/^https?:/.test(out.linkUrl),end:info.eta};
         }catch(_){
             if(created)await mapCall("tripEnd",{shareId:created,arrived:"false"},true);

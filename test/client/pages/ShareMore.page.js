@@ -144,6 +144,9 @@ test("Share ETA from a drive: choose a circle, Android asks, the ETA goes; updat
     await ui.people.handle("trip");
     assert.deepEqual(ui.sheets,["people"]);
     assert.ok(ui.field.textContent.includes("Who sees your ETA?"));
+    // The sheet names the same end as Android's question ("until <time>"): the arrival, and 2 h after the ETA at the latest.
+    const latest=new Date(info.eta+2*3600000).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",hour12:window.mapClockHour12?.()});
+    assert.ok(ui.field.textContent.includes("Sharing ends when you arrive or tap Exit, and at "+latest+" at the latest."),ui.field.textContent);
     // The tap on the circle shares the ETA (no confirm page); Android asks once.
     await ui.people.handle("room-0");
     const start=ui.asked.find(a=>a.key==="tripStart").params;

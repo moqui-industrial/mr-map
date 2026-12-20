@@ -7,6 +7,8 @@
 // makes a cue late. The Android service (android/voice/MapGuide.kt, DriveCues) uses the same numbers and texts.
 window.driveGuide = (() => {
     const FIRST = 24, FIRST_MIN = 60, FIRST_MAX = 2000, NOW = 6, NOW_MIN = 30, NOW_MAX = 150, THEN = 400, EARLY = 2000;
+    // A road held this far after a turn gets "Continue on I-15 North for 30 kilometers" after the turn, as in Google Maps.
+    const CONTINUE = 5000;
     // The time between the decision and the first sound: the GPS delay and the start of speech.
     const LEAD = 1.2;
     const spoken = [50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000];
@@ -21,7 +23,7 @@ window.driveGuide = (() => {
     const clean = name => { const n = String(name || "").replace(/[<>\x00-\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100); return generic.test(n) ? "" : n; };
     // The action of a step, lower case: "turn right onto Main Street", "take the exit", "keep left".
     function action(step) {
-        if (/^Stop\b/.test(step.label || "")) return "your stop" + (step.name ? ", " + String(step.name).slice(0, 80) + "," : "") + " is ahead";
+        if (isStop(step)) return "your stop" + (step.name ? ", " + String(step.name).slice(0, 80) + "," : "") + " is ahead";
         // A highway: its number ("I-15 North") before its name; another road: its name, else its number.
         const ref = clean(step.ref), name = (step.merge || step.highway) && ref ? ref : clean(step.name) || ref;
         if (step.exit) {
@@ -43,6 +45,12 @@ window.driveGuide = (() => {
         return clean(step.name) || clean(step.ref);
     }
     const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+    const isStop = step => /^Stop\b/.test(step.label || "");
+    const stopName = step => step.name ? ", " + String(step.name).slice(0, 80) : "";
+    // The road a step goes onto, for "Continue on ...": a highway by its number, another road by its name.
+    const roadOf = step => { const ref = clean(step.ref); return (step.merge || step.highway) && ref ? ref : clean(step.name) || ref; };
+    // "Continue on I-15 North for 30 kilometers.": whole kilometers, rounded down.
+    const continueText = (road, metres) => "Continue on " + road + " for " + words(Math.max(1, Math.floor(metres / 1000)) * 1000) + ".";
     // The bundled clips that say a cue with no system voice (android/regions/voice.py): a distance clip ("In five
     // hundred meters,") is always followed by the turn clip ("Turn left."), so no cue ends at a comma.
     const clipDistances = [50, 100, 200, 300, 500, 1000];
@@ -104,6 +112,9 @@ window.driveGuide = (() => {
         const first = arrive ? "In " + words(distance) + ", " + dest + "." : "In " + words(distance) + ", " + act + "." + lanes;
         let now = arrive ? cap(dest) + "." : cap(act) + ".";
         if (!arrive && next && next.offset - step.offset < THEN) now = cap(act) + ", then " + (next.cue === "end" ? destOf(next) : action(next)) + ".";
+        // A stop is said when the car reaches it: "You reached your stop, Chevron.", with the next turn when it is close.
+        if (isStop(step)) now = "You reached your stop" + stopName(step) + "." + (next && next.offset - step.offset < THEN ?
+            " Then " + (next.cue === "end" ? destOf(next) : action(next)) + "." : "");
         const early = step.exit ? "In " + words(EARLY) + ", " + act + "." + lanes : "";
         return {first, now, early};
     }
@@ -118,6 +129,12 @@ window.driveGuide = (() => {
             if (lanes) s.lanes = lanes;
         }
         steps.push({cue: "end", label: "Arrive", name: "", offset: route.metres, side: side(route.line, pin)});
+        // A long stretch on one road after a turn: "Continue on ..." once the turn is passed. Not after an exit (the
+        // ramp) or a stop.
+        steps.forEach((s, i) => {
+            const road = roadOf(s), next = steps[i + 1];
+            if (next && road && !s.exit && !isStop(s) && s.cue !== "end" && next.offset - s.offset >= CONTINUE) s.cont = road;
+        });
         return steps;
     }
     // The speed limit and the road at a distance along the route.
@@ -128,7 +145,7 @@ window.driveGuide = (() => {
     // speed in m/s, and answers the cues due now. `predict(now)` is the expected distance along the route at `now`.
     function planner(route, pin, {log = () => {}} = {}) {
         const steps = plan(route, pin);
-        const said = steps.map(() => ({first: false, now: false, early: false, distance: 0}));
+        const said = steps.map(() => ({first: false, now: false, early: false, cont: false, distance: 0}));
         let cursor = 0, last = null;
         function update(along, speed, at = Date.now()) {
             last = {along, speed: Math.max(0, speed || 0), at};
@@ -151,6 +168,14 @@ window.driveGuide = (() => {
             }
             if (!steps[cursor]) return out;
             const firstAt = Math.max(FIRST_MIN, Math.min(FIRST_MAX, v * FIRST)), nowAt = Math.max(NOW_MIN, Math.min(NOW_MAX, v * NOW));
+            // "Continue on I-15 North for 30 kilometers": about 3 s after the turn onto a long road, when no other cue
+            // comes in the next kilometer.
+            const passed = steps[cursor - 1], left = steps[cursor].offset - ahead;
+            if (passed?.cont && !said[cursor - 1].cont && ahead - v * LEAD - passed.offset >= Math.max(20, v * 3)) {
+                said[cursor - 1].cont = true;
+                if (left - Math.max(firstAt, steps[cursor].exit ? EARLY : 0) > 1000)
+                    out.push({kind: "continue", step: passed, text: continueText(passed.cont, left + v * LEAD), keys: ["straight"], remaining: left});
+            }
             // The turn to speak: the next one as soon as this one's second cue is done, so a turn 30 m after the last
             // is not missed while the car is still passing the last. Before the car passes, only its second cue
             // ("Turn right") can come; the first ("In 300 meters, ...") waits, so it is never said before the last turn.
@@ -176,8 +201,12 @@ window.driveGuide = (() => {
             }
             // A turn within 120 m of the last one, said with it ("then"), is not said again: its own cue could come
             // only after the first turn, too late (journey replay; Organic Maps uses 50 m, kDistanceNotifyThresholdM).
-            if (!s.now && combined && previous && step.offset - previous.offset < 120 && step.cue !== "end") s.now = true;
-            if (!s.now && remaining <= nowAt && remaining > -10) {
+            if (!s.now && combined && previous && step.offset - previous.offset < 120 && step.cue !== "end" && !isStop(step)) s.now = true;
+            // A stop: said as the car reaches it.
+            if (!s.now && isStop(step) && remaining <= 0 && remaining > -40) {
+                s.now = true; s.spoken = true;
+                out.push({kind: "now", step, text: texts(step, next, 0).now, keys: ["straight"], remaining: step.offset - ahead + v * LEAD});
+            } else if (!s.now && !isStop(step) && remaining <= nowAt && remaining > -10) {
                 s.now = true; s.spoken = true;
                 out.push({kind: "now", step, text: texts(step, next, 0).now, keys: [turnClip(step)], remaining: step.offset - ahead + v * LEAD});
             }
@@ -208,7 +237,8 @@ window.driveGuide = (() => {
         return steps.map((s, i) => {
             const t = texts(s, steps[i + 1], 0), end = s.cue === "end";
             const act = end ? "your destination is " + (s.side === "ahead" ? "ahead" : "on the " + s.side) : action(s);
-            return {offset: Math.round(s.offset * 10) / 10, act, lanes: lanesText(s), now: t.now, early: t.early, title: cap(act), clip: turnClip(s)};
+            return {offset: Math.round(s.offset * 10) / 10, act, lanes: lanesText(s), now: t.now, early: t.early, title: cap(act), clip: turnClip(s),
+                ...(isStop(s) ? {stop: true} : {}), ...(s.cont ? {cont: s.cont} : {})};
         });
     }
     return {planner, plan, texts, recommend, action, signText, side, partAt, words, floorSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};

@@ -3,6 +3,8 @@
     const {projection,distance} = window.localMap;
     let {degrees,project,inside,size} = projection();
     let regionName,activeId,regionIds=[];
+    // The map's own sheet, with no place open (Google Maps: "Explore").
+    const IDLE_TITLE="Explore";
     const field = document.createElement("main");
     field.id = "field";
     document.body.append(field);
@@ -408,7 +410,7 @@
         field.classList.toggle("locating",title==="Finding your location…" && !itinerary);
         field.classList.toggle("searching",title==="Search results");
         $(".content").innerHTML='<div class="rowline"><div><h2>'+escape(title)+'</h2><small>'+escape(subtitle)+'</small></div>'+
-            (title===regionName&&!picked&&!from&&!body || opts.noClose?"":button("close","close","Close","",false))+
+            (title===IDLE_TITLE&&!picked&&!from&&!body || opts.noClose?"":button("close","close","Close","",false))+
             '</div>'+(actions?'<div class="actions">'+actions+'</div>':"")+body;
         $(".content").scrollTop=0;
         field.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.act===tab));
@@ -519,7 +521,6 @@
             const far=gps && Date.now()-fixTime<=60000 && driveDefault(gps,picked.point);
             panel(picked.name,(picked.note?picked.note+" · ":"")+(picked.postal?.locality||picked.kind)+" · "+distanceLabel(picked.point),
                 (from?button("walk","directions_walk","Walk here","primary"):button("directions",far?"directions_car":"directions_walk","Directions","primary"))+
-                (!from && picked.name!=="My location"?button("drive-start","navigation","Start"):"")+
                 (place?placeLinks(picked):"")+
                 button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))||savedAnywhere(picked)?"Remove":"Save")+button("share","share","Share")+trailActions(picked)+(picked.name==="My location"?hereActions():""),
                 (waterKind(picked.kind)?'<p class="water-note">'+escape(waterNote(picked.kind))+"</p>":"")+
@@ -527,7 +528,7 @@
             if(place && picked.drive==null && gps && Date.now()-fixTime<=60000)cardDrive(picked);
         } else if(from) panel("Choose a destination","From "+from.name,button("clear","close","Cancel"));
         // The map alone, as in Google Maps: search above, Locate and SOS on the side, the tabs below.
-        else panel(regionName,"Available offline · Long-press the map to drop a pin");
+        else panel(IDLE_TITLE,regionName+" offline · Long-press the map to drop a pin");
         render();
     }
     // Call and Website open the phone's dialer and browser. The numbers and addresses come from the map data.
@@ -746,7 +747,10 @@
         if(window.modeRouter && window.driveGuide && (autostart || driveDefault(p.point,goal.point)))return driveTrip(p,goal,autostart);
         const valid=()=>request===locationRequest && destination===goal;
         $(".notice").textContent="";
-        if(regionFiles.covers(data,p.point) && regionFiles.covers(data,goal.point))return showWalk(p);
+        // The open map holds both ends: walk on it. With no walking path on it (a map saved for a drive), read the street
+        // tiles along the walk instead; the saved maps are not opened again (opening one ends this request).
+        const here=regionFiles.covers(data,p.point) && regionFiles.covers(data,goal.point);
+        if(here && showWalk(p,true))return;
         const start=degrees(p.point),end=degrees(goal.point);
         // A file that holds either end. Its neighbours open with it, so the joined map may hold both.
         const covers=([w,s,e,n])=>[start,end].some(([lat,lon])=>lat>=s && lat<=n && lon>=w && lon<=e);
@@ -762,7 +766,7 @@
             showWalk(origin);
             return true;
         }
-        for(const area of [...ids.map(id=>({id,bounds:JSON.parse(id)})),...bundled]){
+        if(!here)for(const area of [...ids.map(id=>({id,bounds:JSON.parse(id)})),...bundled]){
             if(!valid())return;
             if(covers(area.bounds))try{if(await use(area.id))return;}catch(_){}
         }
@@ -1701,10 +1705,13 @@
         return {...route,line,steps,metres:(route.metres||0)+(gapStart>1?gapStart:0)+(gapEnd>1?gapEnd:0),incomplete:false,accepted:true,
             approach:undefined,unmapped:{start:gapStart>1?gapStart:0,end:gapEnd>1?gapEnd:0}};
     }
-    function showWalk(p){
+    // A walk on the open map. `quiet`: answer false with no message when there is none, so the caller can try the
+    // street tiles (a map saved for a drive covers both ends with no walking path between them).
+    function showWalk(p,quiet=false){
         const direct=api.route(p.point,destination.point);
         const found=(!direct || direct.incomplete)?api.pathApproach(p.point,destination.point)||direct:direct;
         const route=reachPin(found,p.point,destination.point);
+        if(!route && quiet)return false;
         if(!route){
             const gap=[p.point,destination.point].find(q=>!regionFiles.covers(data,q));
             if(gap)return missingMap(gap,(gap===p.point?"The start":"The destination")+" is outside your downloaded walking maps.");
@@ -1715,6 +1722,7 @@
         $("input").blur();$("input").value="";
         if(picked.kind!=="Last shared position")remember(picked);
         fit([...route.line,picked.point]);explore();
+        return true;
     }
     function routeGPS(){
         const request=++locationRequest;
@@ -3943,7 +3951,9 @@
         if(ticket!==opening || (request!==undefined && request!==locationRequest))return false;
         leaveOverview();
         stopGuide();moved=false;planning=false;field.classList.remove("planning");data=next;activeId=id;
-        regionName=(data.region?.name || "Central Florence")+(data.joined?.length>1?" + "+(data.joined.length-1)+" joined":"");
+        // A plain name: "Utah", "Utah and 1 more map"; a map saved for a route is a "Route area".
+        regionName=String(data.region?.name || "Central Florence").replace(/^Route map$/,"Route area")+
+            (data.joined?.length>1?" and "+(data.joined.length-1)+" more map"+(data.joined.length>2?"s":""):"");
         ({degrees,project,inside,size}=projection(data.region));
         personalKey="map.device.pins.v1"+id;
         pins=[];

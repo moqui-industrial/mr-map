@@ -10,14 +10,18 @@ See [the release step](../../plans/android-release.md#journey-check) and [how ro
 | [route.mjs](route.mjs) | Our route for each trip: time, path, tiles read, nodes visited, milliseconds |
 | [compare.mjs](compare.mjs) | Our route against Valhalla built locally: fails a trip over 5 % slower or off the main road |
 | [replay.py](replay.py) | Emulator replay of a trip at real speed with GPS noise, with a transcript of every spoken cue |
+| [gps.py](gps.py) | The emulator's test GPS: keeps the test provider up, checks every fix, holds a point a fix a second |
 
 Run from the repository root, with Valhalla on `http://127.0.0.1:18602`:
 
 ```sh
 node test/journey/route.mjs            # all trips; one trip: node test/journey/route.mjs slc-ogden
 node test/journey/compare.mjs          # writes ~/.cache/mr-map-ref/compare.json
-python3 test/journey/replay.py slc-ogden ~/.cache/mr-map-android/proof/journey/slc-ogden
+python3 test/journey/replay.py slc-ogden ~/.cache/mr-map-android/proof/journey/slc-ogden --wait 300
 ```
+
+Start the replay before the taps: with `--wait N` it holds the trip's start a fix a second until you tap **Start**.
+A test fix reaches only a location request that is already open, so one fix sent before a tap gives the page none.
 
 `MR_MAP_OFFLINE=dir` loads the routing scripts of another release (for a before and after) and `--old` uses the
 0.1.46 tile choice.

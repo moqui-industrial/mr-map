@@ -130,3 +130,24 @@ test("A chain of close turns: each turn not named in a spoken \"then\" still get
         assert.ok(cues.some(c=>c.text.includes(st.name) && (c.t+driveGuide.LEAD)*10<st.offset),"not said before the turn: "+st.name+" "+JSON.stringify(cues.map(c=>c.text)));
     assert.ok(named(cues.map(c=>c.text).join(" ")).length>=3);
 });
+test("A long road after a turn gets \"Continue on ... for N kilometers\" after the turn, and a stop is said when the car reaches it",()=>{
+    // A synthetic route: a turn onto a long road at 500 m, a stop at 7 km, a turn at 9 km.
+    const line=[[0,0],[0,-500],[9000,-500],[9000,-1500]];
+    const route={metres:10500,line,steps:[{cue:"start",offset:0,name:"First Street"},{cue:"left",offset:500,name:"Long Road",merge:true,ref:"I-9 North"},
+        {cue:"straight",offset:7000,name:"Chevron",label:"Stop 1"},{cue:"right",offset:9500,name:"Exit Road"}]};
+    const {cues}=drive(route,25,line.at(-1));
+    const texts=cues.map(c=>c.text),why=JSON.stringify(cues.map(c=>[c.t,c.text]));
+    const cont=cues.find(c=>c.kind==="continue");
+    assert.ok(cont && /^Continue on I-9 North for 6 kilometers\.$/.test(cont.text),why);
+    // After the turn's own cue, and after the turn.
+    const merge=cues.find(c=>c.kind==="now" && /^Merge onto I-9 North/.test(c.text));
+    assert.ok(merge && cont.t>merge.t && cont.t*25>500,why);
+    // The stop: said once the car is at it, never before its last 40 m.
+    const stop=cues.find(c=>/^You reached your stop, Chevron\.$/.test(c.text));
+    assert.ok(stop && Math.abs(stop.t*25-7000)<40,why);
+    // A stop with no long stretch after it gets no "Continue" (the turn after it is 2.5 km on).
+    assert.equal(texts.filter(t=>/^Continue on/.test(t)).length,1,why);
+    // The cue list for the Android service carries the same: the stop flag and the road of the long stretch.
+    const list=driveGuide.cueList(route,line.at(-1));
+    assert.ok(list.some(c=>c.stop && /^You reached your stop/.test(c.now)) && list.some(c=>c.cont==="I-9 North"),JSON.stringify(list));
+});
