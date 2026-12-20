@@ -492,6 +492,8 @@ internal class GuideVoice(private val context: Context) : TextToSpeech.OnInitLis
         }, start - System.currentTimeMillis())
         true
     }.getOrDefault(false)
+    /** Whether a cue is being spoken or waits to be: the service stays until it ends (the arrival cue). */
+    val busy: Boolean get() = open > 0 || waiting.isNotEmpty() || System.currentTimeMillis() < clipsUntil
     fun shutdown() { main.removeCallbacksAndMessages(null); tts.shutdown(); track?.release(); track = null; audio.abandonAudioFocusRequest(focus) }
 }
 
@@ -642,9 +644,13 @@ class MapGuide : Service(), LocationListener {
     }
     private var gapNext = true
     private val filter = TrackFilter()
+    private var idleWaits = 0
     /** Stop the service when there is nothing left to do. */
     fun idle() {
-        if (route != null || recording) return
+        if (route != null || recording) { idleWaits = 0; return }
+        // "Your destination is on the right" is still being said: stop the service after it, at most 10 s later.
+        if (voice?.busy == true && idleWaits++ < 40) { ticker.postDelayed({ idle() }, 250); return }
+        idleWaits = 0
         (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
