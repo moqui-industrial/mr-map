@@ -1404,10 +1404,14 @@
             (["police","crash","hazard","closure","camera"].some(reportShown)?button("report","add_comment","Report","report",true):"");
         let speedo=$(".speedo");
         if(!speedo){speedo=document.createElement("div");speedo.className="speedo";field.append(speedo);}
-        const part=driveGuide.partAt(r,along),limit=part?.limit,mph=limit?.unit==="mph",k=mph?2.23694:3.6;
-        const now=Math.round(drive.speed*k),over=limit && now>limit.value+(mph?2:3);
+        // One unit for the whole route (mph where its limits are in mph), and a smoothed speed: a speed from two
+        // noisy fixes jumps.
+        r.mph??=(r.parts||[]).some(p=>p.limit?.unit==="mph");
+        const part=driveGuide.partAt(r,along),limit=part?.limit,mph=r.mph,k=mph?2.23694:3.6;
+        drive.shownSpeed=drive.shownSpeed===undefined?drive.speed:drive.shownSpeed*.6+drive.speed*.4;
+        const now=Math.round(drive.shownSpeed*k),over=limit && limit.unit===(mph?"mph":"km/h") && now>limit.value+(mph?2:3);
         speedo.innerHTML='<div class="speed'+(over?" over":"")+'"><b>'+(drive.fixAt?now:"--")+'</b><small>'+(mph?"mph":"km/h")+'</small></div>'+
-            (limit?'<div class="limit'+(mph?" us":"")+'" aria-label="Speed limit">'+(mph?"<small>SPEED<br>LIMIT</small>":"")+'<b>'+limit.value+'</b></div>':"");
+            (limit?'<div class="limit'+(limit.unit==="mph"?" us":"")+'" aria-label="Speed limit">'+(limit.unit==="mph"?"<small>SPEED<br>LIMIT</small>":"")+'<b>'+limit.value+'</b></div>':"");
         const offer=drive.offer?'<div class="offer">'+icon("bolt")+'<span>Faster route · saves '+escape(duration(drive.offer.saves))+'</span>'+
             button("take-faster","check","Take it","primary")+button("skip-faster","close","No thanks")+'</div>':"";
         const late=r.freeSeconds && r.seconds>r.freeSeconds*1.15;

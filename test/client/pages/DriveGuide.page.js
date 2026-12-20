@@ -117,3 +117,16 @@ test("Every cue is a whole sentence spoken before its turn: the fallback clips s
     assert.equal(driveGuide.distanceClip(820),"ahead500");
     assert.equal(driveGuide.distanceClip(60),"ahead");
 });
+test("A chain of close turns: each turn not named in a spoken \"then\" still gets its own cue",()=>{
+    // Five turns 30 to 80 m apart at the end of a drive (a town centre), at 10 m/s.
+    const d=0.0045,s=0.0007,pieces=[piece("a",{class:"residential","@name":"First Street"},P(0,0),P(0,d))];
+    let lat=0,lon=d;
+    const names=["Grand Street","Saint Street","Wall Street","Gate Street","Last Street"],gaps=[s,s*.5,s*.9,s*.6,s*.8];
+    names.forEach((n,i)=>{const [la,lo]=i%2?[lat,lon+gaps[i]]:[lat+gaps[i],lon];pieces.push(piece("p"+i,{class:"residential","@name":n},P(lat,lon),P(la,lo)));lat=la;lon=lo;});
+    const graph=modeRouter.build(pieces,project),route=modeRouter.route(graph,"drive",at(P(0,0)),at(P(lat,lon)));
+    const {cues,steps}=drive(route,10,at(P(lat,lon)));
+    const named=t=>steps.filter(x=>x.name && t.includes(x.name));
+    for(const st of steps.filter(x=>x.cue!=="end" && x.name))
+        assert.ok(cues.some(c=>c.text.includes(st.name)),"never said: "+st.name+" "+JSON.stringify(cues.map(c=>c.text)));
+    assert.ok(named(cues.map(c=>c.text).join(" ")).length>=3);
+});

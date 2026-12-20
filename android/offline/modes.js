@@ -8,7 +8,8 @@ window.modeRouter = (() => {
         residential: 28, living_street: 10, service: 15, unknown: 30, track: 5};
     const carLinks = {motorway: 60, trunk: 50, primary: 40, secondary: 35, tertiary: 30};
     const bikeSpeeds = {cycleway: 18, residential: 16, living_street: 12, unclassified: 15, tertiary: 15, secondary: 14,
-        primary: 12, trunk: 8, service: 12, track: 10, path: 12, footway: 6, pedestrian: 6, steps: 2, bridleway: 8, unknown: 12};
+        primary: 12, trunk: 8, service: 12, track: 10, path: 12, footway: 6, pedestrian: 6, bridleway: 8, unknown: 12};
+    // No steps on a bike: a rider cannot ride them (the journey check sent a bike up a flight of steps).
     const vehicles = new Set(["vehicle", "motor_vehicle", "car", "motorcar"]);
     const parse = v => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch (_) { return undefined; } };
     const modes = ["drive", "walk", "bike"];

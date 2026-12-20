@@ -344,12 +344,17 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         fun distanceClip(m: Int) = (CLIPS.lastOrNull { it <= m } ?: 50).let { CueDistances.clip(it) }
     }
     private val first = BooleanArray(cues.size); private val now = BooleanArray(cues.size); private val early = BooleanArray(cues.size)
+    // A turn's own "now" cue was spoken (a turn said only with the last one's "then" is not).
+    private val spoken = BooleanArray(cues.size)
     var cursor = 0; private set
     private var along = 0.0; private var speed = 0.0; private var at = 0L
     fun update(a: Double, v: Double, time: Long): List<Cue> { along = a; speed = max(0.0, v); at = time; return due(a + max(3.0, speed) * LEAD, max(3.0, speed)) }
     fun predict(time: Long) = along + speed * ((time - at) / 1000.0).coerceIn(0.0, 3.0)
     fun tick(time: Long): List<Cue> = if (speed <= 0 || at == 0L) emptyList() else due(predict(time) + speed * LEAD, speed)
     val next: JSONObject? get() = cues.getOrNull(cursor)
+    /** The arrival cue when it was not said (the page ended guidance at the destination first). */
+    fun arrival(): Cue? = cues.lastOrNull()?.takeIf { !now[cues.size - 1] && it.optString("act").startsWith("your destination") }
+        ?.let { now[cues.size - 1] = true; Cue(it.optString("now"), listOf("end")) }
     // The turn clip of a cue ("Turn left."), from the page's cue list; a missing one is "Continue straight."
     private fun turn(c: JSONObject) = c.optString("clip").takeIf { it.matches(Regex("[A-Za-z]{2,20}")) } ?: "straight"
     private fun due(ahead: Double, v: Double): List<Cue> {
@@ -366,7 +371,7 @@ internal class DriveCues(private val cues: List<JSONObject>) {
             val d = floorSpoken(remaining + v * LEAD)
             out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
         }
-        val combined = i > 0 && now[i - 1] && offset - cues[i - 1].optDouble("offset") < THEN
+        val combined = i > 0 && spoken[i - 1] && offset - cues[i - 1].optDouble("offset") < THEN
         if (!first[i] && !now[i] && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
             first[i] = true
             val d = floorSpoken(remaining + v * LEAD)
@@ -375,7 +380,7 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         // A turn within 120 m of the last one, said with it ("then"), is not said again: its own cue could only come
         // after the first turn, too late.
         if (!now[i] && combined && offset - cues[i - 1].optDouble("offset") < 120 && c.optString("act").startsWith("your destination").not()) now[i] = true
-        if (!now[i] && remaining <= nowAt && remaining > -10) { now[i] = true; out.add(Cue(c.optString("now"), listOf(turn(c)))) }
+        if (!now[i] && remaining <= nowAt && remaining > -10) { now[i] = true; spoken[i] = true; out.add(Cue(c.optString("now"), listOf(turn(c)))) }
         return out
     }
 }
@@ -627,7 +632,10 @@ class MapGuide : Service(), LocationListener {
         if (next.reroute && replaced && System.currentTimeMillis() - reroutedAt > 10_000) { reroutedAt = System.currentTimeMillis(); cue("Rerouting.", listOf("reroute")) }
         notifications.notify(GUIDE_NOTICE, notice("Guidance on"))
     }
-    fun stopGuide() { route = null; drive = null; ticker.removeCallbacks(tick); android.util.Log.i("MapGuide", "Guidance stopped"); idle() }
+    fun stopGuide() {
+        // At the destination the page ends guidance, sometimes before the arrival cue: say it, then stop.
+        route?.let { r -> if (r.mode == "drive" && r.metres - along < 150) drive?.arrival()?.let { cue(it.text, it.keys) } }
+        route = null; drive = null; ticker.removeCallbacks(tick); android.util.Log.i("MapGuide", "Guidance stopped"); idle() }
     fun record(on: Boolean) {
         val state = TrackStore.state(this)
         val started = runCatching { JSONObject(state.readText()).optLong("startedAt") }.getOrDefault(0L)
@@ -719,8 +727,10 @@ class MapGuide : Service(), LocationListener {
                             val due = CueDistances.advance(r.mode, speed).filter { it < warnedAt && remaining <= it * 1.1 && remaining >= it * .6 }.maxOrNull()
                             if (due != null) {
                                 warnedAt = due
-                                if (speak) alert("${CueDistances.words(due)}, ${action.replaceFirstChar { it.lowercase() }}.",
-                                    listOf(CueDistances.clip(due), turn), longArrayOf(0, 120))
+                                // The last step off the path ("Walk 6 m to the destination") is said as it is, with no
+                                // distance before it.
+                                val text = if (action.startsWith("Walk ")) "$action." else "${CueDistances.words(due)}, ${action.replaceFirstChar { it.lowercase() }}."
+                                if (speak) alert(text, listOf(CueDistances.clip(due), turn), longArrayOf(0, 120))
                             }
                         }
                     }

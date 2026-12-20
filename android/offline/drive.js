@@ -146,7 +146,9 @@ window.driveGuide = (() => {
                 out.push({kind: "early", step, text: "In " + words(distance) + ", " + action(step) + "." + lanesText(step), keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
             }
             // The first cue: a turn that comes right after the last one was said with it.
-            const combined = previous && said[cursor - 1].now && step.offset - previous.offset < THEN;
+            // Said with the last turn ("then"): only when that turn's own cue was spoken, never along a chain of
+            // turns that were not.
+            const combined = previous && said[cursor - 1].spoken && step.offset - previous.offset < THEN;
             if (!s.first && !s.now && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
                 const distance = floorSpoken(remaining + v * LEAD);
                 s.first = true;
@@ -156,7 +158,7 @@ window.driveGuide = (() => {
             // only after the first turn, too late (journey replay; Organic Maps uses 50 m, kDistanceNotifyThresholdM).
             if (!s.now && combined && previous && step.offset - previous.offset < 120 && step.cue !== "end") s.now = true;
             if (!s.now && remaining <= nowAt && remaining > -10) {
-                s.now = true;
+                s.now = true; s.spoken = true;
                 out.push({kind: "now", step, text: texts(step, next, 0).now, keys: [turnClip(step)], remaining: step.offset - ahead + v * LEAD});
             }
             return out;
