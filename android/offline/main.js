@@ -566,7 +566,12 @@
             if(tab==="track" && $(".content h2")?.textContent==="Track recording")trackPanel(false);else render();
         }
         // The service ended a walk or ride with the screen off (it said "End of the route"): show the end now.
-        if(m.type==="fix" && m.ended && tracking && itinerary?.mode!=="drive"){stopGuide();explore();toast("End of mapped route. Check the destination pin.");}
+        // The position is the service's last one, and the card says the walk ended (not the trip's first step).
+        if(m.type==="fix" && m.ended && tracking && itinerary?.mode!=="drive"){
+            const goal=picked;stopGuide();
+            if(Number.isFinite(m.lat) && Number.isFinite(m.lon)){gps=project(m.lat,m.lon);fixTime=Date.now();center=gps.slice();}
+            panel("You have arrived",(goal?goalName(goal)+" · ":"")+"End of the mapped route. Check the destination pin.","","");render();
+        }
         if(m.type==="error")toast(m.message);
     }
     async function recoverTrack(){
