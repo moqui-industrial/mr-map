@@ -907,6 +907,12 @@
         }catch(error){
             for(const m of list||(mode?[mode]:["drive","bike"]))if(!t.routes[m])t.state[m]=String(error.message||"Unavailable").slice(0,80);
         }
+        // Street tiles that did not come (the first reads in a new area, journey replay 0.1.49: 23 of 59 tiles):
+        // read once more by itself before "Streets not on this device"; the tiles that came are cached.
+        if(trip===t && t.missing && streaming && !t.reread && (list||(mode?[mode]:["drive","bike"])).some(m=>!t.routes[m])){
+            t.reread=true;t.graph=null;
+            return planModes(t,mode,list);
+        }
         if(trip===t && !tracking && $(".trip"))tripSheet();
     }
     function joinLegs(mode,legs){
