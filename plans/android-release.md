@@ -255,9 +255,15 @@ release APK, 4 m GPS noise, the road speeds of the route. Proof: `~/.cache/mr-ma
 | Salt Lake City → Ogden | Drive | 42 min, 50.1 km | 34 min, 50.4 km | −0.5 % | +25 % (I-15 then a slow detour) | Yes: I-15, the US-89 exit | 24 cues, all whole and before the turn but one (ended 6 m past a turn 72 m after another; fixed after the run) |
 | Provo → Salt Lake City | Drive | 54 min, 74.3 km (Node) | 47 min | −2.8 % | No route | Yes: I-15 | Not replayed |
 | Wilmington → Dover | Drive | 57 min, 81.0 km | 51 min | +2.0 % | No route | Yes: I-95, DE-1 | 20 cues; one began 21 m before its turn and ended 13 m past; the arrival was not said |
-| Luxembourg → Esch-sur-Alzette | Drive | 20 min, 18.4 km | 13 min | +0.3 % | +12.6 % | Yes: A4 | 14 cues before their turns; the arrival cue was cut after 0.4 s (fixed after the run) |
-| Luxembourg station → Philharmonie | Bike | 16 min, 3.1 km | 12 min | −16 % (faster in the reference's own model) | −14 % | Another way than the reference, over a flight of steps | 50 cues: too many; 4 ended after their turn |
+| Luxembourg → Esch-sur-Alzette | Drive | 20 min, 18.6 km | 13 min | +0.3 % | +12.6 % | Yes: A4 | Run 3 (all fixes): 17 cues, every turn said, the arrival said in full; one cue for a turn 29 m after the last ended 4 m past it. Runs 1 and 2 found the cut arrival and the silent last turns |
+| Luxembourg station → Philharmonie | Bike | 16 min, 3.1 km (replay); 3.5 km after the fix with no steps | 12 min | −16 % over steps; +14.9 % with no steps: fails | −14 % | Over a flight of steps (fixed: bikes use no steps); now a slower way than the reference | 50 cues: too many; 4 ended after their turn (bike cues not changed) |
 | Ensign Peak | Walk | 28 min, 2.1 km (streamed tiles) | 14 min, 1.1 km | −8.4 % with a downloaded walking section (1.1 km); +78 % on streamed tiles | — | Yes with a download; a 1 km detour and a U-turn on streamed tiles | 23 cues, all before their turns |
+
+Review (a separate agent with no build context, frames and transcripts only): 2 blocking findings, the silent last
+turns in Luxembourg and the bike over steps, both fixed and the Luxembourg drive replayed again. Fixed from its major
+findings: the arrival not said, the speed unit that changed between km/h and mph, and the jumping speed. Still open:
+"take the exit" with no exit number or direction (Overture `destinations` are not used yet), road numbers such as
+I-15 never said (names only), long silence on a freeway, the arrival card with coordinates for a coordinate search.
 
 Our times are higher than the reference's: the app counts waits at junctions, and its class speeds are lower. Open:
 the late cue on the Wilmington trip (the service's position was about 5 s behind the replay; cause not found), the
