@@ -268,3 +268,22 @@ I-15 never said (names only), long silence on a freeway, the arrival card with c
 Our times are higher than the reference's: the app counts waits at junctions, and its class speeds are lower. Open:
 the late cue on the Wilmington trip (the service's position was about 5 s behind the replay; cause not found), the
 bike cue count and steps on a bike route, and walks on streamed tiles (the tiles drop short links such as crossings).
+
+### Results (2026-12-20, 0.1.48)
+
+Same reference and method; replays with the 0.1.48 release build. Proof: `~/.cache/mr-map-android/proof/ui-simple/journey/`.
+
+| Trip | Mode | Reference time of our path | Voice on the replay |
+|---|---|---|---|
+| Salt Lake City → Ogden | Drive | −0.5 % | 23 cues, all whole and before their turn; "Merge onto I-15 North", "Take the exit toward US-89 North, South Ogden" |
+| Provo → Salt Lake City | Drive | −2.8 % | Not replayed |
+| Wilmington → Dover | Drive | +2.0 % | 22 cues, all before their turn; the service no longer falls behind (it lagged 7–11 s at the end in 0.1.47; now under 0 s), the arrival said |
+| Luxembourg → Esch-sur-Alzette | Drive | +0.3 % | 16 cues, all before their turn, the arrival said |
+| Luxembourg station → Philharmonie | Bike | +0.3 % (was +14.9 %) | Screen off: 37 cues on 3.8 km (50 on 3.1 km in 0.1.47); then the "now" cue moved to 4.5 s ahead and a warning waits for the last turn (after this replay) |
+| Ensign Peak | Walk | −8.4 % | Not replayed |
+
+UI journey (a first-time user: search, directions, start, add a stop, share the ETA, arrive): 13 taps, as in Google
+Maps; 17 drive cues, all before their turn. See [ui-simple.md](ui-simple.md). Open: a long freeway stretch has no
+cue between the merge and the exit early cue; a walk or bike with the map open is spoken by the page, which the
+replay does not log.
+
