@@ -99,7 +99,8 @@ window.driveGuide = (() => {
     function side(line, pin) {
         if (!pin || line.length < 2) return "ahead";
         let i = line.length - 2;
-        while (i > 0 && Math.hypot(line.at(-1)[0] - line[i][0], line.at(-1)[1] - line[i][1]) < 8) i--;
+        // The heading of the last 25 m: a last bend of a few metres (into a parking lot) is not where the driver looks.
+        while (i > 0 && Math.hypot(line.at(-1)[0] - line[i][0], line.at(-1)[1] - line[i][1]) < 25) i--;
         const a = line[i], b = line.at(-1), dx = b[0] - a[0], dy = b[1] - a[1], px = pin[0] - b[0], py = pin[1] - b[1];
         if (Math.hypot(px, py) < 4) return "ahead";
         // A pin almost straight on (within 35° of the last stretch) is "ahead": a side said there is a guess that is

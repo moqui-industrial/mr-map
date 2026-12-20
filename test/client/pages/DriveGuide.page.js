@@ -90,6 +90,8 @@ test("Up to three routes, avoid options, a reroute in the car's direction and dr
     // An exit onto a long road gets "Continue" with the road from its sign.
     const ex={metres:20000,line:[[0,0],[0,-20000]],steps:[{cue:"start",offset:0},{cue:"slightRight",offset:1000,exit:true,toward:"US-89 North, South Ogden"},{cue:"right",offset:15000,name:"Main Street"}]};
     assert.ok(driveGuide.cueList(ex,[0,-20000]).some(c=>c.cont==="US-89 North"),JSON.stringify(driveGuide.cueList(ex,[0,-20000])));
+    // North 100 m, then an 8 m bend to the right; the pin east of the bend: not "left" (y is south in the local grid).
+    assert.notEqual(driveGuide.side([[0,0],[0,-100],[6,-95]],[9,-100]),"left");
     // Straight on, past the end of the road: ahead, not a side.
     assert.equal(driveGuide.side([[0,0],[100,0]],[106,3]),"ahead");
 });
