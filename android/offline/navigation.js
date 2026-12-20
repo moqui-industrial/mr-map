@@ -53,9 +53,9 @@ window.walkGuide = (() => {
         return best;
     }
     // When to speak, by travel mode: advance warnings in metres, then the turn. A bike gets one warning, about 20 s
-    // ahead at 18 km/h, and the turn (MapGuide.kt CueDistances says the same).
+    // ahead at 18 km/h, and the turn about 5.5 s ahead, so a long name ends before it (MapGuide.kt CueDistances).
     function cueDistances(mode){
-        return mode==="drive"?{advance:[300,100],now:25}:mode==="bike"?{advance:[100],now:20}:{advance:[50],now:10};
+        return mode==="drive"?{advance:[300,100],now:25}:mode==="bike"?{advance:[100],now:28}:{advance:[50],now:10};
     }
     function tracker(route){
         const cues=cueDistances(route.mode);

@@ -48,19 +48,26 @@ internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps:
     val y = DoubleArray(lat.size) { (lat[it] - lat0) * 111110.0 }
     fun local(la: Double, lo: Double) = doubleArrayOf((lo - lon[0]) * kx, (la - lat0) * 111110.0)
     /** Gap to the route and distance along it, searched from `from - 30` m to `from + window` m. */
-    fun progress(la: Double, lo: Double, from: Double, window: Double): DoubleArray {
+    fun progress(la: Double, lo: Double, from: Double, window: Double, firstNear: Boolean = false): DoubleArray {
         val (px, py) = local(la, lo).let { it[0] to it[1] }
-        var along = 0.0; var bestGap = Double.MAX_VALUE; var bestAt = 0.0
+        var along = 0.0; var bestGap = Double.MAX_VALUE
+        val near = ArrayList<DoubleArray>()
         for (i in 1 until x.size) {
             val dx = x[i] - x[i - 1]; val dy = y[i] - y[i - 1]; val len = hypot(dx, dy)
             if (len > 0) {
                 val t = (((px - x[i - 1]) * dx + (py - y[i - 1]) * dy) / (len * len)).coerceIn(0.0, 1.0)
                 val gap = hypot(px - (x[i - 1] + t * dx), py - (y[i - 1] + t * dy)); val at = along + t * len
-                if (at >= from - 30 && at <= from + window && gap < bestGap) { bestGap = gap; bestAt = at }
+                if (at >= from - 30 && at <= from + window) { near.add(doubleArrayOf(gap, at)); bestGap = min(bestGap, gap) }
             }
             along += len
         }
-        return doubleArrayOf(bestGap, bestAt)
+        // Walk and bike (firstNear): of the parts about as near as the nearest (within 10 m), the first along the route: on a switchback or an
+        // out-and-back the later leg can be a metre nearer through GPS noise, and a jump to it makes the walker
+        // "off route" until they catch up (Ensign Peak replay, 0.1.49).
+        // Only when the nearest part is over 30 m ahead: else the nearest, so the position does not lag at each bend.
+        val nearest = near.minByOrNull { it[0] }
+        val first = if (firstNear && nearest != null && nearest[1] - from > 30) near.filter { it[0] <= bestGap + 10 }.minByOrNull { it[1] } else nearest
+        return doubleArrayOf(bestGap, first?.get(1) ?: 0.0)
     }
     companion object {
         fun parse(o: JSONObject): GuideRoute? {
@@ -318,8 +325,9 @@ internal object CueDistances {
         "bike" -> listOf(100)
         else -> listOf(50)
     }
-    // A bike's "now" cue takes about 3 s to say: at 4.5 s of riding it ends before the turn.
-    fun now(mode: String, speed: Double) = when (mode) { "drive" -> max(25.0, speed * 2.5); "bike" -> max(15.0, speed * 4.5); else -> 10.0 }
+    // A bike's "now" cue takes up to 3.5 s to say ("Bear right onto Passerelle cyclable pont Adolphe now."), and the next
+    // fix can come a second after the turn is due: at 5.5 s of riding it ends before the turn (journey replay, 0.1.49).
+    fun now(mode: String, speed: Double) = when (mode) { "drive" -> max(25.0, speed * 2.5); "bike" -> max(20.0, speed * 5.5); else -> 10.0 }
     fun words(metres: Int) = if (metres >= 1000) "In ${metres / 1000} kilometer${if (metres >= 2000) "s" else ""}" else "In $metres meters"
     /** The bundled clip for a distance; 50 m is the original "ahead" cue. */
     fun clip(metres: Int) = if (metres == 50) "ahead" else "ahead$metres"
@@ -651,7 +659,7 @@ class MapGuide : Service(), LocationListener {
     private var reroutedAt = 0L
     internal fun guide(next: GuideRoute) {
         val replaced = route != null
-        route = next; along = 0.0; misses = 0; off = false; joined = next.reroute; cursor = 1; warned = -1; warnedAt = Int.MAX_VALUE
+        route = next; along = 0.0; routeSpeed = -1.0; misses = 0; off = false; joined = next.reroute; cursor = 1; warned = -1; warnedAt = Int.MAX_VALUE
         drive = if (next.mode == "drive") DriveCues(next.cues) else null
         ticker.removeCallbacks(tick)
         if (drive != null) ticker.postDelayed(tick, 250)
@@ -706,6 +714,9 @@ class MapGuide : Service(), LocationListener {
         android.util.Log.i("MapGuide", "Cue ($by): $text")
     }
 
+    // Walk and bike: the smoothed speed along the route (m/s), -1 before the second fix of a route.
+    private var routeSpeed = -1.0
+
     override fun onLocationChanged(fix: Location) {
         val previous = last
         last = fix
@@ -729,7 +740,7 @@ class MapGuide : Service(), LocationListener {
         }
         if (r != null && r.mode == "drive" && fix.accuracy <= 30) driveFix(r, fix, previous, update)
         else if (r != null && fix.accuracy <= 30) {
-            val (gap, at) = r.progress(fix.latitude, fix.longitude, along, min(150.0, max(80.0, r.metres * .4))).let { it[0] to it[1] }
+            val (gap, at) = r.progress(fix.latitude, fix.longitude, along, min(150.0, max(80.0, r.metres * .4)), firstNear = true).let { it[0] to it[1] }
             val speak = !GuideControl.visible
             if (gap > max(25.0, fix.accuracy * 1.5)) {
                 misses++
@@ -740,7 +751,12 @@ class MapGuide : Service(), LocationListener {
             } else {
                 misses = 0
                 if (off) { off = false; if (speak) alert("Back on route.", listOf("onRoute"), longArrayOf(0, 150)) }
-                along = max(along, at)
+                // The speed along the route, for a fix with no speed of its own (smoothed: GPS noise moves each fix).
+                val before = along; along = max(along, at)
+                if (previous != null && fix.time > previous.time) {
+                    val raw = (along - before) / max(0.5, (fix.time - previous.time) / 1000.0)
+                    routeSpeed = if (routeSpeed < 0) raw else routeSpeed * 0.6 + raw.coerceIn(0.0, 20.0) * 0.4
+                }
                 if (r.metres - along < 10 && hypot(r.local(fix.latitude, fix.longitude)[0] - r.x.last(),
                         r.local(fix.latitude, fix.longitude)[1] - r.y.last()) < 18) {
                     if (speak) alert("End of the route.", listOf("end"), longArrayOf(0, 300, 150, 300))
@@ -751,12 +767,19 @@ class MapGuide : Service(), LocationListener {
                     if (step != null) {
                         // Advance warnings at distances for the travel mode and speed, then the turn itself.
                         val remaining = step.optDouble("offset") - along
-                        val speed = if (fix.hasSpeed()) fix.speed.toDouble() else 1.4
+                        val speed = if (fix.hasSpeed()) fix.speed.toDouble() else if (routeSpeed >= 0) routeSpeed else 1.4
                         val action = step.optString("label").take(60) + street(step.optString("name"))
                         val turn = step.optString("cue").takeIf { it.matches(Regex("[A-Za-z]{2,20}")) } ?: "straight"
                         if (warned != cursor) { warned = cursor; warnedAt = Int.MAX_VALUE }
                         if (remaining <= CueDistances.now(r.mode, speed)) {
-                            cursor++; if (speak) alert("$action now.", listOf(turn), longArrayOf(0, 200, 100, 200))
+                            // A bike turn that comes within 40 m of this one is said with it ("Bear left now, then bear
+                            // right."): its own cue would start while this one is said, and end after the turn.
+                            val next = r.steps.getOrNull(cursor + 1)
+                            val close = r.mode == "bike" && next != null && next.optDouble("offset") - step.optDouble("offset") < 40 &&
+                                !next.optString("label").startsWith("Walk ")
+                            val then = if (close) ", then " + (next!!.optString("label").take(60) + street(next.optString("name"))).replaceFirstChar { it.lowercase() } else ""
+                            cursor += if (close) 2 else 1
+                            if (speak) alert("$action now$then.", listOf(turn), longArrayOf(0, 200, 100, 200))
                         } else {
                             // The next turn's warning waits until the last turn is passed, so "In 100 meters" never comes
                             // before a turn that is still ahead.

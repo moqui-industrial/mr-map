@@ -269,6 +269,30 @@ Our times are higher than the reference's: the app counts waits at junctions, an
 the late cue on the Wilmington trip (the service's position was about 5 s behind the replay; cause not found), the
 bike cue count and steps on a bike route, and walks on streamed tiles (the tiles drop short links such as crossings).
 
+### Results (2026-12-20, 0.1.49)
+
+Same reference (all 6 trips pass `compare.mjs`, as in 0.1.48) and method. Replays use `--wait`: the replay holds the
+start a fix a second while the taps go on (`gps.py`). Proof: `~/.cache/mr-map-android/proof/049/`.
+
+| Trip | Mode | Voice on the replay |
+|---|---|---|
+| Provo → Salt Lake City | Drive | 20 cues, all before their turn; "Continue on I-15 North for 63 kilometers" after the merge (first replay of this trip) |
+| Salt Lake City → Ogden | Drive | 24 cues, all before their turn; "Continue on I-15 North for 18 kilometers" |
+| Wilmington → Dover | Drive | 24 cues, all before their turn; "Continue on DE-1 South for 64 kilometers" |
+| Luxembourg → Esch-sur-Alzette | Drive | 18 cues, all before their turn (the first try failed with "Streets not on this device"; the second passed) |
+| Luxembourg station → Philharmonie | Bike | 28 cues; the bike turn cue now starts about 5.5 s before the turn and joins a turn within 40 m. Before the fix, 5 of 34 cues ended 1–4 m after their turn. One "Make a U-turn now" starts 53 m before a U-turn the route makes 45 m before the end |
+| Ensign Peak | Walk | 23 cues, all before their turn (first replay of this trip); no "Off route" on the switchbacks (before the fix, 25 s of "Off route" while on the trail) |
+
+UI journey: 13 taps; the stop said when reached ("You reached your stop, Chevron."); the sheet and Android's question
+both name the latest end of the ETA share; after arrival the tab shows "Sharing · 1", as before the ETA share.
+
+Found by the replays and fixed: the test GPS gives a fix only when one is set, so a page that asks after the set gets
+none, and `adb root` ends the replay's adb shell and log stream (the cause of "the test GPS stopped" in 0.1.48);
+a walk in a map saved for a drive found no path and did not read the streets; the walk position jumped to the next
+leg of a switchback; the service took 1.4 m/s for a fix with no speed, so bike turn cues came late.
+Open: walks on streamed tiles take a longer way than with a downloaded walking section (2.1 km against 1.1 km at
+Ensign Peak); the bike route's U-turn near its end.
+
 ### Results (2026-12-20, 0.1.48)
 
 Same reference and method; replays with the 0.1.48 release build. Proof: `~/.cache/mr-map-android/proof/ui-simple/journey/`.

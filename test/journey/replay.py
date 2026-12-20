@@ -21,6 +21,7 @@ p.add_argument("--mode", default="drive"); p.add_argument("--serial", default="e
 p.add_argument("--noise", type=float, default=4.0, help="GPS noise, metres (1 sigma, correlated)")
 p.add_argument("--max-seconds", type=float, default=5400)
 p.add_argument("--wait", type=float, default=0, help="hold the start point up to this many seconds until the route is logged")
+p.add_argument("--transcript-only", action="store_true", help="only write the transcript from DIR/fixes.jsonl and DIR/logcat.txt")
 p.add_argument("--start", help="LAT,LON to hold with --wait, for a trip that is not in trips.json (the UI journey)")
 a = p.parse_args()
 os.makedirs(a.out, exist_ok=True)
@@ -61,6 +62,55 @@ class Line:
         return [p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1])], math.degrees(math.atan2((p1[1] - p0[1]) * math.cos(math.radians(p0[0])), p1[0] - p0[0])) % 360
 
 # The guidance route the app logged (the newest one).
+def write_transcript(out_dir, trip, mode, rid, metres, cues, gps_problems):
+    # The transcript: every utterance the voice started, with its end, against the replay's position.
+    track = [json.loads(l) for l in open(os.path.join(out_dir, "fixes.jsonl"))]
+    def along_at(ms):
+        best = None
+        for f in track:
+            if f["t"] <= ms: best = f
+        return best
+    said, started, ended, arrived = [], {}, {}, None
+    for l in open(os.path.join(out_dir, "logcat.txt")):
+        m = re.search(r"Cue at (\d+) \((\w+)\): (.*)$", l)
+        if m: said.append({"ms": int(m.group(1)), "by": m.group(2), "text": m.group(3).strip()})
+        m = re.search(r"Spoken start (\S+) at (\d+): (.*)$", l)
+        if m: started[m.group(1) + ":" + m.group(2)] = (int(m.group(2)), m.group(3).strip())
+        m = re.search(r"Spoken (done|stopped|error) (\S+)(?: at (\d+))?", l)
+        if m and m.group(3): ended.setdefault(m.group(2), []).append((int(m.group(3)), m.group(1)))
+        m = re.search(r"Arrived at (\d+)", l)
+        if m: arrived = int(m.group(1))
+    rows = []
+    for key, (ms, text) in sorted(started.items(), key=lambda x: x[1][0]):
+        uid = key.split(":")[0]
+        end = next(((t, how) for t, how in ended.get(uid, []) if t >= ms), (None, None))
+        f0, f1 = along_at(ms), along_at(end[0]) if end[0] else None
+        # The turn a cue is about: the next one; for "In 300 meters, ..." the next one at least 40 % of that distance on (the
+        # first cue of a turn comes as the car passes the last one, which is then a few metres ahead).
+        said_m = re.match(r"In (\d+(?:\.\d+)?) (meters|kilometers?)", text)
+        least = float(said_m.group(1)) * (1000 if said_m and said_m.group(2).startswith("k") else 1) * 0.4 if said_m else 0
+        turn = next((c for c in cues if f0 and c > f0["along"] + least), None) if f0 else None
+        rows.append({"start_ms": ms, "end_ms": end[0], "end": end[1], "seconds": round((end[0] - ms) / 1000, 1) if end[0] else None, "text": text,
+            "along": f0 and f0["along"], "turn_at": turn, "to_turn_m": round(turn - f0["along"]) if turn and f0 else None,
+            "to_turn_at_end_m": round(turn - f1["along"]) if turn and f1 else None,
+            "speed": f0 and f0["speed"]})
+    problems = [r for r in rows if r["end"] != "done"] + [r for r in rows if r["to_turn_at_end_m"] is not None and r["to_turn_at_end_m"] < 0 and not r["text"].startswith("Your destination")]
+    json.dump({"trip": trip, "mode": mode, "route": rid, "gps_problems": gps_problems, "metres": metres, "turns": cues, "cues": said, "spoken": rows,
+        "arrived_ms": arrived, "problems": problems}, open(os.path.join(out_dir, "transcript.json"), "w"), indent=1)
+    with open(os.path.join(out_dir, "transcript.md"), "w") as md:
+        md.write("| Time | Spoken for | Distance to the turn (start → end) | Speed | Text |\n|---|---|---|---|---|\n")
+        for r in rows:
+            md.write("| %s | %s s | %s → %s m | %s km/h | %s |\n" % (time.strftime("%H:%M:%S", time.localtime(r["start_ms"] / 1000)), r["seconds"],
+                r["to_turn_m"], r["to_turn_at_end_m"], round((r["speed"] or 0) * 3.6), r["text"]))
+    print("utterances", len(rows), "cut off or late", len(problems), "arrived" if arrived else "NO ARRIVAL", "gps problems", len(gps_problems))
+
+
+if a.transcript_only:
+    # Again from the files of a run (after a change to this transcript): the route from its transcript.json.
+    old = json.load(open(os.path.join(a.out, "transcript.json")))
+    write_transcript(a.out, a.trip, a.mode, old["route"], old["metres"], old["turns"], old.get("gps_problems", []))
+    sys.exit(0)
+
 stream = open(os.path.join(a.out, "logcat.txt"), "w")
 TAGS = ["MapGuide", "MapGuideRoute", "chromium"]
 # A bigger log buffer, so the end-of-run dump also holds a long drive.
@@ -160,39 +210,4 @@ dump = subprocess.run(adb + ["logcat", "-d", "-v", "epoch", "-s", *TAGS], captur
 if spoken(dump) > spoken(open(os.path.join(a.out, "logcat.txt")).read()):
     open(os.path.join(a.out, "logcat.txt"), "w").write(dump); print("used the log buffer for the transcript")
 
-# The transcript: every utterance the voice started, with its end, against the replay's position.
-track = [json.loads(l) for l in open(os.path.join(a.out, "fixes.jsonl"))]
-def along_at(ms):
-    best = None
-    for f in track:
-        if f["t"] <= ms: best = f
-    return best
-said, started, ended, arrived = [], {}, {}, None
-for l in open(os.path.join(a.out, "logcat.txt")):
-    m = re.search(r"Cue at (\d+) \((\w+)\): (.*)$", l)
-    if m: said.append({"ms": int(m.group(1)), "by": m.group(2), "text": m.group(3).strip()})
-    m = re.search(r"Spoken start (\S+) at (\d+): (.*)$", l)
-    if m: started[m.group(1) + ":" + m.group(2)] = (int(m.group(2)), m.group(3).strip())
-    m = re.search(r"Spoken (done|stopped|error) (\S+)(?: at (\d+))?", l)
-    if m and m.group(3): ended.setdefault(m.group(2), []).append((int(m.group(3)), m.group(1)))
-    m = re.search(r"Arrived at (\d+)", l)
-    if m: arrived = int(m.group(1))
-rows = []
-for key, (ms, text) in sorted(started.items(), key=lambda x: x[1][0]):
-    uid = key.split(":")[0]
-    end = next(((t, how) for t, how in ended.get(uid, []) if t >= ms), (None, None))
-    f0, f1 = along_at(ms), along_at(end[0]) if end[0] else None
-    turn = next((c for c in cues if f0 and c > f0["along"]), None) if f0 else None
-    rows.append({"start_ms": ms, "end_ms": end[0], "end": end[1], "seconds": round((end[0] - ms) / 1000, 1) if end[0] else None, "text": text,
-        "along": f0 and f0["along"], "turn_at": turn, "to_turn_m": round(turn - f0["along"]) if turn and f0 else None,
-        "to_turn_at_end_m": round(turn - f1["along"]) if turn and f1 else None,
-        "speed": f0 and f0["speed"]})
-problems = [r for r in rows if r["end"] != "done"] + [r for r in rows if r["to_turn_at_end_m"] is not None and r["to_turn_at_end_m"] < 0 and not r["text"].startswith("Your destination")]
-json.dump({"trip": a.trip, "mode": a.mode, "route": rid, "gps_problems": gps.problems, "metres": round(line.length), "turns": cues, "cues": said, "spoken": rows,
-    "arrived_ms": arrived, "problems": problems}, open(os.path.join(a.out, "transcript.json"), "w"), indent=1)
-with open(os.path.join(a.out, "transcript.md"), "w") as out:
-    out.write("| Time | Spoken for | Distance to the turn (start → end) | Speed | Text |\n|---|---|---|---|---|\n")
-    for r in rows:
-        out.write("| %s | %s s | %s → %s m | %s km/h | %s |\n" % (time.strftime("%H:%M:%S", time.localtime(r["start_ms"] / 1000)), r["seconds"],
-            r["to_turn_m"], r["to_turn_at_end_m"], round((r["speed"] or 0) * 3.6), r["text"]))
-print("utterances", len(rows), "cut off or late", len(problems), "arrived" if arrived else "NO ARRIVAL", "gps problems", len(gps.problems))
+write_transcript(a.out, a.trip, a.mode, rid, round(line.length), cues, gps.problems)
