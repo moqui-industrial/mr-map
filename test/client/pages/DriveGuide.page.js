@@ -127,6 +127,6 @@ test("A chain of close turns: each turn not named in a spoken \"then\" still get
     const {cues,steps}=drive(route,10,at(P(lat,lon)));
     const named=t=>steps.filter(x=>x.name && t.includes(x.name));
     for(const st of steps.filter(x=>x.cue!=="end" && x.name))
-        assert.ok(cues.some(c=>c.text.includes(st.name)),"never said: "+st.name+" "+JSON.stringify(cues.map(c=>c.text)));
+        assert.ok(cues.some(c=>c.text.includes(st.name) && (c.t+driveGuide.LEAD)*10<st.offset),"not said before the turn: "+st.name+" "+JSON.stringify(cues.map(c=>c.text)));
     assert.ok(named(cues.map(c=>c.text).join(" ")).length>=3);
 });

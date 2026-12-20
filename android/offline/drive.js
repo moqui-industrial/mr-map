@@ -134,13 +134,18 @@ window.driveGuide = (() => {
                 log({type: "passed", step: cursor, at, offset: steps[cursor].offset});
                 cursor++;
             }
-            const step = steps[cursor];
-            if (!step) return out;
-            const s = said[cursor], remaining = step.offset - ahead, next = steps[cursor + 1];
+            if (!steps[cursor]) return out;
             const firstAt = Math.max(FIRST_MIN, Math.min(FIRST_MAX, v * FIRST)), nowAt = Math.max(NOW_MIN, Math.min(NOW_MAX, v * NOW));
-            const previous = steps[cursor - 1];
+            // The turn to speak: the next one as soon as this one's second cue is done, so a turn 30 m after the last
+            // is not missed while the car is still passing the last. Before the car passes, only its second cue
+            // ("Turn right") can come; the first ("In 300 meters, ...") waits, so it is never said before the last turn.
+            let i = cursor;
+            while (said[i].now && steps[i + 1]) i++;
+            const step = steps[i], s = said[i], remaining = step.offset - ahead, next = steps[i + 1];
+            const previous = steps[i - 1];
             // An early exit cue, about 2 km before it on a highway.
-            if (step.exit && !s.early && remaining <= EARLY && remaining > firstAt + 300) {
+            const later = i > cursor;
+            if (!later && step.exit && !s.early && remaining <= EARLY && remaining > firstAt + 300) {
                 s.early = true;
                 const distance = floorSpoken(remaining + v * LEAD);
                 out.push({kind: "early", step, text: "In " + words(distance) + ", " + action(step) + "." + lanesText(step), keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
@@ -148,8 +153,8 @@ window.driveGuide = (() => {
             // The first cue: a turn that comes right after the last one was said with it.
             // Said with the last turn ("then"): only when that turn's own cue was spoken, never along a chain of
             // turns that were not.
-            const combined = previous && said[cursor - 1].spoken && step.offset - previous.offset < THEN;
-            if (!s.first && !s.now && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
+            const combined = previous && said[i - 1].spoken && step.offset - previous.offset < THEN;
+            if (!later && !s.first && !s.now && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
                 const distance = floorSpoken(remaining + v * LEAD);
                 s.first = true;
                 if (distance >= 50) out.push({kind: "first", step, text: texts(step, next, distance).first, keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});

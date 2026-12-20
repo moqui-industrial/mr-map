@@ -363,16 +363,21 @@ internal class DriveCues(private val cues: List<JSONObject>) {
             android.util.Log.i("MapGuide", "Turn passed: ${cursor} at ${System.currentTimeMillis()} offset ${cues[cursor].optDouble("offset").roundToInt()}")
             cursor++
         }
-        val c = cues.getOrNull(cursor) ?: return out
-        val i = cursor; val offset = c.optDouble("offset"); val remaining = offset - ahead
+        if (cursor >= cues.size) return out
+        // The turn to speak: the next one as soon as this one's second cue is done (a turn 30 m after the last is not
+        // missed while the car passes the last); before the car passes, only its second cue can come.
+        var i = cursor
+        while (now[i] && i + 1 < cues.size) i++
+        val later = i > cursor
+        val c = cues[i]; val offset = c.optDouble("offset"); val remaining = offset - ahead
         val firstAt = (v * FIRST).coerceIn(FIRST_MIN, FIRST_MAX); val nowAt = (v * NOW).coerceIn(NOW_MIN, NOW_MAX)
-        if (c.optString("early").isNotEmpty() && !early[i] && remaining <= EARLY && remaining > firstAt + 300) {
+        if (!later && c.optString("early").isNotEmpty() && !early[i] && remaining <= EARLY && remaining > firstAt + 300) {
             early[i] = true
             val d = floorSpoken(remaining + v * LEAD)
             out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
         }
         val combined = i > 0 && spoken[i - 1] && offset - cues[i - 1].optDouble("offset") < THEN
-        if (!first[i] && !now[i] && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
+        if (!later && !first[i] && !now[i] && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
             first[i] = true
             val d = floorSpoken(remaining + v * LEAD)
             if (d >= 50) out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
