@@ -283,7 +283,9 @@ internal object GuideControl {
             val m = runCatching { JSONObject(data) }.getOrNull() ?: return@addWebMessageListener
             val service = MapGuide.instance
             when (m.optString("type")) {
-                "visible" -> visible = m.optBoolean("value", true)
+                // Shown again (the screen woke): the page gets the service's last position, so a walk that ended
+                // with the screen off shows its end, not the step the page saw last.
+                "visible" -> { visible = m.optBoolean("value", true); if (visible) service?.lastUpdate?.let { send(it) } }
                 "guide" -> {
                     val route = GuideRoute.parse(m.optJSONObject("route") ?: JSONObject())
                     if (route == null) send(JSONObject().put("type", "error").put("message", "Route not sent to guidance"))
@@ -350,6 +352,8 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         private val SPOKEN = intArrayOf(50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000)
         private val CLIPS = intArrayOf(50, 100, 200, 300, 500, 1000)
         fun floorSpoken(m: Double) = SPOKEN.lastOrNull { it <= m } ?: 0
+        /** A turn's distance as the nearest spoken step ("In 100 meters" at 96 m), as drive.js nearSpoken. */
+        fun nearSpoken(m: Double) = if (m < SPOKEN[0] / 2.0) 0 else SPOKEN.minByOrNull { abs(it - m) } ?: 0
         fun words(m: Int) = if (m >= 1000) { val km = m / 1000.0
             (if (km % 1.0 == 0.0) km.toInt().toString() else String.format(Locale.US, "%.1f", km)) + if (km == 1.0) " kilometer" else " kilometers" } else "$m meters"
         /** The bundled distance clip at or under `m` ("In five hundred meters,"): it is said only with a turn clip after it. */
@@ -385,7 +389,7 @@ internal class DriveCues(private val cues: List<JSONObject>) {
             if (road.isNotEmpty() && !cont[cursor - 1] && ahead - v * LEAD - p.optDouble("offset") >= max(20.0, v * 3)) {
                 cont[cursor - 1] = true
                 val busy = max(firstAt0, if (cues[cursor].optString("early").isNotEmpty()) EARLY else 0.0)
-                if (left - busy > 1000) out.add(Cue("Continue on $road for ${words(max(1, ((left + v * LEAD) / 1000).toInt()) * 1000)}.", listOf("straight")))
+                if (left - busy > 1000) out.add(Cue("Continue on $road for ${words(max(1, ((left + v * LEAD) / 1000).roundToInt()) * 1000)}.", listOf("straight")))
             }
         }
         // The turn to speak: the next one as soon as this one's second cue is done (a turn 30 m after the last is not
@@ -397,13 +401,13 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         val firstAt = (v * FIRST).coerceIn(FIRST_MIN, FIRST_MAX); val nowAt = (v * NOW).coerceIn(NOW_MIN, NOW_MAX)
         if (!later && c.optString("early").isNotEmpty() && !early[i] && remaining <= EARLY && remaining > firstAt + 300) {
             early[i] = true
-            val d = floorSpoken(remaining + v * LEAD)
+            val d = nearSpoken(remaining + v * LEAD)
             out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
         }
         val combined = i > 0 && spoken[i - 1] && offset - cues[i - 1].optDouble("offset") < THEN
         if (!later && !first[i] && !now[i] && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
             first[i] = true
-            val d = floorSpoken(remaining + v * LEAD)
+            val d = nearSpoken(remaining + v * LEAD)
             if (d >= 50) out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
         }
         // A turn within 120 m of the last one, said with it ("then"), is not said again: its own cue could only come
@@ -659,7 +663,7 @@ class MapGuide : Service(), LocationListener {
     private var reroutedAt = 0L
     internal fun guide(next: GuideRoute) {
         val replaced = route != null
-        route = next; along = 0.0; routeSpeed = -1.0; misses = 0; off = false; joined = next.reroute; cursor = 1; warned = -1; warnedAt = Int.MAX_VALUE
+        route = next; along = 0.0; routeSpeed = -1.0; lastUpdate = null; misses = 0; off = false; joined = next.reroute; cursor = 1; warned = -1; warnedAt = Int.MAX_VALUE
         drive = if (next.mode == "drive") DriveCues(next.cues) else null
         ticker.removeCallbacks(tick)
         if (drive != null) ticker.postDelayed(tick, 250)
@@ -779,12 +783,15 @@ class MapGuide : Service(), LocationListener {
                                 !next.optString("label").startsWith("Walk ")
                             val then = if (close) ", then " + (next!!.optString("label").take(60) + street(next.optString("name"))).replaceFirstChar { it.lowercase() } else ""
                             cursor += if (close) 2 else 1
-                            if (speak) alert("$action now$then.", listOf(turn), longArrayOf(0, 200, 100, 200))
+                            // The last part off the mapped path is said once, as it is ("Walk 6 m to the destination.").
+                            val said = if (action.startsWith("Walk ")) "$action." else "$action now$then."
+                            if (speak) alert(said, listOf(turn), longArrayOf(0, 200, 100, 200))
                         } else {
                             // The next turn's warning waits until the last turn is passed, so "In 100 meters" never comes
                             // before a turn that is still ahead.
                             val passedLast = (r.steps.getOrNull(cursor - 1)?.optDouble("offset") ?: 0.0) <= along
-                            val due = if (!passedLast) null else CueDistances.advance(r.mode, speed).filter { it < warnedAt && remaining <= it * 1.1 && remaining >= it * .6 }.maxOrNull()
+                            // No advance warning for the last part off the path: "Walk 6 m" said 60 m before reads as the distance left.
+                            val due = if (!passedLast || action.startsWith("Walk ")) null else CueDistances.advance(r.mode, speed).filter { it < warnedAt && remaining <= it * 1.1 && remaining >= it * .6 }.maxOrNull()
                             if (due != null) {
                                 warnedAt = due
                                 // The last step off the path ("Walk 6 m to the destination") is said as it is, with no
@@ -799,8 +806,11 @@ class MapGuide : Service(), LocationListener {
             update.put("gap", gap).put("along", along).put("off", off)
             if (route != null) walkNotice(r, along) else notifications.notify(GUIDE_NOTICE, notice("Arrived"))
         } else if (recording && previous == null) notifications.notify(GUIDE_NOTICE, notice("Recording"))
+        lastUpdate = update
         GuideControl.send(update)
     }
+    /** The last position update sent to the page (with `ended` at the end of a walk or ride). */
+    @Volatile var lastUpdate: JSONObject? = null
     private val alerted = HashSet<String>()
     /**
      * Driving: the service speaks with the map open too, so cues duck other audio and play over Bluetooth. Off the

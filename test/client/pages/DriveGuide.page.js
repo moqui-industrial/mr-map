@@ -85,6 +85,13 @@ test("Up to three routes, avoid options, a reroute in the car's direction and dr
     // The side of the destination: driving east, a pin to the north is on the left.
     assert.equal(driveGuide.side([[0,0],[100,0]],[100,-20]),"left");
     assert.equal(driveGuide.side([[0,0],[100,0]],[100,20]),"right");
+    // A turn's distance is the nearest spoken step: 96 m is "100", not "50".
+    assert.equal(driveGuide.nearSpoken(96),100);assert.equal(driveGuide.nearSpoken(380),400);assert.equal(driveGuide.nearSpoken(60),50);
+    // An exit onto a long road gets "Continue" with the road from its sign.
+    const ex={metres:20000,line:[[0,0],[0,-20000]],steps:[{cue:"start",offset:0},{cue:"slightRight",offset:1000,exit:true,toward:"US-89 North, South Ogden"},{cue:"right",offset:15000,name:"Main Street"}]};
+    assert.ok(driveGuide.cueList(ex,[0,-20000]).some(c=>c.cont==="US-89 North"),JSON.stringify(driveGuide.cueList(ex,[0,-20000])));
+    // Straight on, past the end of the road: ahead, not a side.
+    assert.equal(driveGuide.side([[0,0],[100,0]],[106,3]),"ahead");
 });
 test("Every cue is a whole sentence spoken before its turn: the fallback clips say a turn after each distance, and noisy GPS at 30 m/s still gives both cues",()=>{
     const {graph,d}=grid();

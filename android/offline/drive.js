@@ -20,6 +20,9 @@ window.driveGuide = (() => {
         return m + " meters";
     }
     const floorSpoken = m => [...spoken].reverse().find(d => d <= m) || 0;
+    // A turn's distance, said as the nearest spoken step: "In 100 meters" at 96 m, not "In 50 meters" (journey review,
+    // 0.1.49). Reports ahead still round down.
+    const nearSpoken = m => m < spoken[0] / 2 ? 0 : spoken.reduce((best, d) => Math.abs(d - m) < Math.abs(best - m) ? d : best, spoken[0]);
     const clean = name => { const n = String(name || "").replace(/[<>\x00-\x1F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100); return generic.test(n) ? "" : n; };
     // The action of a step, lower case: "turn right onto Main Street", "take the exit", "keep left".
     function action(step) {
@@ -49,8 +52,8 @@ window.driveGuide = (() => {
     const stopName = step => step.name ? ", " + String(step.name).slice(0, 80) : "";
     // The road a step goes onto, for "Continue on ...": a highway by its number, another road by its name.
     const roadOf = step => { const ref = clean(step.ref); return (step.merge || step.highway) && ref ? ref : clean(step.name) || ref; };
-    // "Continue on I-15 North for 30 kilometers.": whole kilometers, rounded down.
-    const continueText = (road, metres) => "Continue on " + road + " for " + words(Math.max(1, Math.floor(metres / 1000)) * 1000) + ".";
+    // "Continue on I-15 North for 30 kilometers.": whole kilometers, rounded.
+    const continueText = (road, metres) => "Continue on " + road + " for " + words(Math.max(1, Math.round(metres / 1000)) * 1000) + ".";
     // The bundled clips that say a cue with no system voice (android/regions/voice.py): a distance clip ("In five
     // hundred meters,") is always followed by the turn clip ("Turn left."), so no cue ends at a comma.
     const clipDistances = [50, 100, 200, 300, 500, 1000];
@@ -99,7 +102,10 @@ window.driveGuide = (() => {
         while (i > 0 && Math.hypot(line.at(-1)[0] - line[i][0], line.at(-1)[1] - line[i][1]) < 8) i--;
         const a = line[i], b = line.at(-1), dx = b[0] - a[0], dy = b[1] - a[1], px = pin[0] - b[0], py = pin[1] - b[1];
         if (Math.hypot(px, py) < 4) return "ahead";
-        const cross = dx * py - dy * px;
+        // A pin almost straight on (within 35° of the last stretch) is "ahead": a side said there is a guess that is
+        // wrong half the time (journey review, 0.1.49: a pin 5 m past the end of the road was said "on the left").
+        const cross = dx * py - dy * px, dot = dx * px + dy * py;
+        if (Math.abs(Math.atan2(cross, dot)) < 35 * Math.PI / 180) return "ahead";
         return cross > 0 ? "right" : "left";
     }
     // The texts for a step: the first cue at `distance`, the early exit cue and the second cue (with the next turn
@@ -133,7 +139,10 @@ window.driveGuide = (() => {
         // ramp) or a stop.
         steps.forEach((s, i) => {
             const road = roadOf(s), next = steps[i + 1];
-            if (next && road && !s.exit && !isStop(s) && s.cue !== "end" && next.offset - s.offset >= CONTINUE) s.cont = road;
+            // After an exit: the road on its sign ("Toward US-89 North, South Ogden": US-89 North), when the sign names one.
+            const signRoad = s.exit ? (clean(s.toward).split(",")[0].trim().match(/^(?:[A-Z]{1,3}[- ]?\d+[A-Z]?(?: (?:North|South|East|West))?)$/) || [])[0] : null;
+            const onto = s.exit ? signRoad : road;
+            if (next && onto && !isStop(s) && s.cue !== "end" && next.offset - s.offset >= CONTINUE) s.cont = onto;
         });
         return steps;
     }
@@ -187,7 +196,7 @@ window.driveGuide = (() => {
             const later = i > cursor;
             if (!later && step.exit && !s.early && remaining <= EARLY && remaining > firstAt + 300) {
                 s.early = true;
-                const distance = floorSpoken(remaining + v * LEAD);
+                const distance = nearSpoken(remaining + v * LEAD);
                 out.push({kind: "early", step, text: "In " + words(distance) + ", " + action(step) + "." + lanesText(step), keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
             }
             // The first cue: a turn that comes right after the last one was said with it.
@@ -195,7 +204,7 @@ window.driveGuide = (() => {
             // turns that were not.
             const combined = previous && said[i - 1].spoken && step.offset - previous.offset < THEN;
             if (!later && !s.first && !s.now && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
-                const distance = floorSpoken(remaining + v * LEAD);
+                const distance = nearSpoken(remaining + v * LEAD);
                 s.first = true;
                 if (distance >= 50) out.push({kind: "first", step, text: texts(step, next, distance).first, keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
             }
@@ -241,5 +250,5 @@ window.driveGuide = (() => {
                 ...(isStop(s) ? {stop: true} : {}), ...(s.cont ? {cont: s.cont} : {})};
         });
     }
-    return {planner, plan, texts, recommend, action, signText, side, partAt, words, floorSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};
+    return {planner, plan, texts, recommend, action, signText, side, partAt, words, floorSpoken, nearSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};
 })();

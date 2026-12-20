@@ -565,6 +565,8 @@
             // Refresh the recording panel only. Another panel on the Record tab (an explanation) stays.
             if(tab==="track" && $(".content h2")?.textContent==="Track recording")trackPanel(false);else render();
         }
+        // The service ended a walk or ride with the screen off (it said "End of the route"): show the end now.
+        if(m.type==="fix" && m.ended && tracking && itinerary?.mode!=="drive"){stopGuide();explore();toast("End of mapped route. Check the destination pin.");}
         if(m.type==="error")toast(m.message);
     }
     async function recoverTrack(){
@@ -3044,6 +3046,8 @@
         if(key!=="mic") stopVoice();
         if(!tracking && key!=="voice-test" && !key.startsWith("play-"))walkGuide.silence();
         if(!["route-gps","get-walk"].includes(key))locationRequest++;
+        // An action from the open time bar closes it, as in Google Maps: the open bar covers the car.
+        if(key!=="eta-more" && field.classList.contains("eta-open")){field.classList.remove("eta-open");$(".eta-row")?.setAttribute("aria-expanded","false");$(".eta-row")?.setAttribute("aria-label","Show trip options");}
         if(key.startsWith("person-"))return people?.handle(key.slice(7));
         if(/^bm/.test(key))return bookmarkAction(key);
         if(key.startsWith("sos-")){if(key==="sos-open"||key==="sos-position"){tab="people";$("input")?.blur();field.classList.add("people-open");}return sos?.handle(key.slice(4));}
