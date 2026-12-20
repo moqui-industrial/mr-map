@@ -905,6 +905,9 @@
                 t.state[m]=legs.length?"":t.missing?"Streets not on this device":"No route";
             }
         }catch(error){
+            // The time limit on the first reads in a new area (journey replay 0.1.49, Provo after Luxembourg): the tiles
+            // read so far are cached, so one more try by itself often finishes.
+            if(trip===t && streaming && !t.reread && /took too long/.test(error?.message||"")){t.reread=true;t.graph=null;return planModes(t,mode,list);}
             for(const m of list||(mode?[mode]:["drive","bike"]))if(!t.routes[m])t.state[m]=String(error.message||"Unavailable").slice(0,80);
         }
         // Street tiles that did not come (the first reads in a new area, journey replay 0.1.49: 23 of 59 tiles):
