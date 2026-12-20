@@ -25,7 +25,7 @@ test("Find nearby trails in Provo with GPS and open directions without a network
     await window.startupFix.success(fix);
     await new Promise(requestAnimationFrame);
     const before=window.requests.length;
-    for(let i=0;i<4;i++)get('[data-act="minus"]').click();
+    for(let i=0;i<4;i++)(()=>{const c=document.querySelector("#field canvas");c.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:c.clientWidth/2,clientY:c.clientHeight*.44,cancelable:true}));})();
     await new Promise(requestAnimationFrame);
     get('[data-act="find-Trails"]').click();
     assert.equal(get("h2").textContent,"Trails");
@@ -42,7 +42,7 @@ test("Find nearby trails in Provo with GPS and open directions without a network
     get('[data-act="directions"]').click();
     window.startupFix.success(fix);
     assert.ok(get('[data-act="steps"]'),get(".panel").textContent);
-    get('[data-act="clear"]').click();
+    get('[data-act="close"]').click();
     input.value="trails near me";input.dispatchEvent(new Event("input"));
     const path=[...field.querySelectorAll(".item")].find(row=>row.textContent.includes("Provo River Parkway"));
     assert.ok(path);path.click();

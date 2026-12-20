@@ -27,11 +27,15 @@ test("Guidance goes to the background service, survives a hidden map and offers 
         Object.defineProperty(navigator,"geolocation",{configurable:true,value:{...geo,getCurrentPosition:geo.getCurrentPosition,watchPosition:()=>9,clearWatch:()=>{}}});
         click("guide");await Promise.resolve();await Promise.resolve();
         await wait(()=>get('[data-act="stop-guide"]'));
+        // Walking guidance: SOS on the side, the search bar and tabs hidden (plans/ui-simple.md).
+        assert.ok(field.classList.contains("sos-here") && field.classList.contains("guiding"));
         const sent=mapGuide.messages.find(m=>m.type==="guide");
         assert.ok(sent,"No route sent to the service");
         assert.ok(sent.route.line.length>=3);
         assert.ok(Math.abs(sent.route.line[0][0]-degrees([100,100])[0])<1e-9 && Math.abs(sent.route.line[0][1]-degrees([100,100])[1])<1e-9);
         assert.ok(Math.abs(sent.route.metres-500)<1);
+        // The service measures along the route in the page's own metres (kx: metres per degree of longitude).
+        assert.ok(Math.abs(sent.route.kx-scale)<1,"kx "+sent.route.kx+" against "+scale);
         assert.ok(sent.route.steps.length>=1);
         // Lock the screen: the page keeps guidance and tells the service to speak.
         Object.defineProperty(document,"hidden",{configurable:true,get:()=>true});

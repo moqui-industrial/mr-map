@@ -56,6 +56,20 @@ What was wrong with the voice in 0.1.46 ("in X meters and then nothing"):
   28 min of silence on I-15 in the first journey replay. A fork where the other way goes on is now "Keep left",
   "Keep right" or "Take the exit", with the early cue 2 km before an exit.
 
+What changed in 0.1.48 (the open items of the 0.1.47 journey review):
+- Signs. Overture `destinations` give the sign at a decision (to which segment, with route refs and place names) and
+  `routes` give road numbers. An exit is said "Take the exit toward US-89 North, South Ogden", with its number
+  ("Take exit 341 toward Ogden") where a source has one: Overture has no exit numbers, OpenStreetMap `junction:ref`
+  is used when a tile carries it. A highway is said by its number and direction ("Merge onto I-15 North"); US numbers
+  get North or South (odd) or East or West (even) from the direction of travel.
+- Bike. Speeds are riding times (17 km/h on most paved roads, 18 on cycleways and on footways signed for bikes,
+  slower on gravel and dirt). A busy road costs more than its time (trunk ×1.8, primary ×1.35, secondary ×1.15), so
+  the route prefers quiet ways without a wrong arrival time. Steps that only change a street name are not said, and
+  a ride gets one warning (100 m) and the turn: about 2 cues per turn.
+- The late cue. The guidance service measured the distance along the route with one scale (the start point's
+  latitude); the page measures the cue offsets with the map's own scale. On the 80 km Wilmington drive the service
+  fell 100 m behind (7 to 11 s at the end). The page now sends its scale (`kx`) with the route.
+
 The [journey check](android-release.md#journey-check) compares each release with a reference router.
 
 ## Data sources

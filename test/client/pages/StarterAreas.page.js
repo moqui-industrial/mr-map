@@ -15,8 +15,9 @@ test("Open the phone map for StarterAreas",async()=>{
 
 test("At phone width, zooming out and dragging cannot strand the map in a corner",async()=>{
     const canvas=document.querySelector("#field canvas");
-    document.querySelector('[data-act="home"]').click();
-    for(let i=0;i<9;i++) document.querySelector('[data-act="minus"]').click();
+    // Pinch and wheel zoom replaced the zoom and reset buttons: close any card, then zoom out with the wheel.
+    document.querySelector('[data-act="close"]')?.click();
+    for(let i=0;i<9;i++) (()=>{const c=document.querySelector("#field canvas");c.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:c.clientWidth/2,clientY:c.clientHeight*.44,cancelable:true}));})();
     await new Promise(requestAnimationFrame);
     const capture=canvas.setPointerCapture;
     try{
@@ -86,7 +87,7 @@ test("Choose the destination first and walk from GPS or a manual start after den
         pick("Caffè Gilli");click("directions");
         assert.ok(get('[data-act="guide"]'),get(".content").textContent);
         assert.ok(get(".trip .ends").textContent.includes("My location") && get(".trip .ends").textContent.includes("Gilli"),get(".content").textContent);
-        click("clear");
+        click("close");
         permitted=false;
         pick("Caffè Gilli");click("directions");
         assert.ok(get('[data-act="route-gps"]'));
@@ -94,7 +95,7 @@ test("Choose the destination first and walk from GPS or a manual start after den
         pick("Via dei Fossi 51");
         assert.ok(get('[data-act="steps"]'),get(".content").textContent);
         assert.ok(get(".trip .ends").textContent.includes("Gilli"),get(".content").textContent);
-        click("clear");
+        click("close");
     }finally{
         if(previous)Object.defineProperty(navigator,"geolocation",previous);else delete navigator.geolocation;
     }

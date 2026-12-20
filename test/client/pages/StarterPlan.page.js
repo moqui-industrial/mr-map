@@ -203,7 +203,7 @@ test("A planned hike over a section with elevation shows climb, descent and a pr
         click("hike-start");
         assert.ok(get(".content").textContent.includes("↑ 1"),get(".content").textContent);
         assert.ok(get("#profile svg"));
-        click("clear");
+        click("close");
     }finally{
         synthetic.dem=original;
         localStorage.removeItem("map.plan.v1");
@@ -278,7 +278,7 @@ test("Record a private track with pause and resume, follow it with off-track war
         tracker([100,100],5);
         for(let i=0;i<3;i++)var result=tracker([200,300],5);
         assert.equal(result.status,"lost");
-        click("clear");
+        click("close");
         click("track");
         await new Promise(resolve=>{const look=()=>get('[data-act="trk-0"]')?resolve():setTimeout(look,20);look();});
         click("trk-0");

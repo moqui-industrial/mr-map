@@ -9,8 +9,9 @@ test("Start offline, find an address and walk to a café on the real Florence st
     assert.ok(window.startupFix?.options.enableHighAccuracy);
     assert.equal(window.startupFix.options.maximumAge,0);
     await window.startupFix.success({coords:{latitude:43.77,longitude:11.25,accuracy:5}});
-    assert.equal(get("h2").textContent,"My location");
-    assert.ok(get(".content").textContent.includes("43.77000, 11.25000"));
+    // At start the map centres on you with no card (Google Maps).
+    assert.ok(!get('[data-act="share"]'),"no My location card at start");
+    assert.ok(get(".content").textContent.includes("Long-press the map"));
     field.style.width="390px"; field.style.height="844px";
     window.dispatchEvent(new Event("resize"));
     await new Promise(requestAnimationFrame);
@@ -24,10 +25,10 @@ test("Start offline, find an address and walk to a café on the real Florence st
     assert.ok(get(".item").textContent.includes("Gilli"));
     click("pick0");click("directions");find("Via dei Fossi 51");click("pick0");
     assert.ok(get('[data-act="steps"]'),field.textContent);
-    click("clear");
+    click("close");
     find("Via dei Fossi 51");click("pick0");
     assert.ok(get(".content").textContent.includes("straight line"));
-    click("route-from");find("Caffè Gilli");click("pick0");
+    click("directions");find("Caffè Gilli");click("pick0");
     assert.ok(get('[data-act="guide"]'),field.textContent);
     click("steps");
     assert.ok(field.querySelectorAll(".item").length>1);
@@ -120,7 +121,7 @@ test("A used destination stays in history until cleared. Search keeps the query 
     const oldHost=window.moquiDesktop,oldMoqui=window.moqui,oldConfirm=window.confirm;
     try{
         click("explore");
-        const clear=get('[data-act="clear"]');
+        const clear=get('[data-act="close"]');
         if(clear)clear.click();
         const find=q=>{get("input").value=q;get("input").dispatchEvent(new Event("input"));};
         find("Via dei Fossi 51");click("pick0");assert.ok(!get('[data-act="start"]'));find("Caffè Gilli");click("pick0");click("directions");find("Via dei Fossi 51");click("pick0");

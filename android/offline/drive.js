@@ -22,10 +22,25 @@ window.driveGuide = (() => {
     // The action of a step, lower case: "turn right onto Main Street", "take the exit", "keep left".
     function action(step) {
         if (/^Stop\b/.test(step.label || "")) return "your stop" + (step.name ? ", " + String(step.name).slice(0, 80) + "," : "") + " is ahead";
-        const name = clean(step.name);
-        let text = step.exit ? (step.label || "Take the exit").toLowerCase() : step.merge ? "merge" : actions[step.cue] || "continue";
-        if (name) text += (step.cue === "straight" && !step.exit && !step.merge ? " on " : " onto ") + name;
+        // A highway: its number ("I-15 North") before its name; another road: its name, else its number.
+        const ref = clean(step.ref), name = (step.merge || step.highway) && ref ? ref : clean(step.name) || ref;
+        if (step.exit) {
+            // "Take exit 341 toward Ogden"; with no exit number, "Take the exit toward US-89 North, South Ogden".
+            let text = step.exitNo ? "take exit " + clean(step.exitNo) : (step.label && !/^Take exit /.test(step.label) ? step.label : "Take the exit").toLowerCase();
+            const toward = clean(step.toward);
+            if (toward) text += " toward " + toward;
+            else if (name) text += " onto " + name;
+            return text;
+        }
+        let text = step.merge ? "merge" : actions[step.cue] || "continue";
+        if (name) text += (step.cue === "straight" && !step.merge ? " on " : " onto ") + name;
         return text;
+    }
+    // The banner's line under the distance: "Exit 341 · Toward Ogden", "I-15 North", or the street.
+    function signText(step) {
+        if (step.exit) return [step.exitNo ? "Exit " + clean(step.exitNo) : "Exit", step.toward ? "Toward " + clean(step.toward) : clean(step.ref)].filter(Boolean).join(" · ");
+        if (step.merge) return clean(step.ref) || clean(step.name);
+        return clean(step.name) || clean(step.ref);
     }
     const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
     // The bundled clips that say a cue with no system voice (android/regions/voice.py): a distance clip ("In five
@@ -196,5 +211,5 @@ window.driveGuide = (() => {
             return {offset: Math.round(s.offset * 10) / 10, act, lanes: lanesText(s), now: t.now, early: t.early, title: cap(act), clip: turnClip(s)};
         });
     }
-    return {planner, plan, texts, recommend, action, side, partAt, words, floorSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};
+    return {planner, plan, texts, recommend, action, signText, side, partAt, words, floorSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};
 })();

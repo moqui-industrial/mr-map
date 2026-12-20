@@ -251,3 +251,33 @@
     #field .compass-rose text {fill:#c9d6d2}
     #field .sos-sheet .sos-preview {background:#1d2827}
 }
+/* Simple UI (plans/ui-simple.md): the menu behind the profile button, the ETA bar, From/To fields, folded options */
+#field .app-menu summary {color:var(--ink)}
+#field .app-menu summary .icon {font-size:30px}
+#field .app-menu summary::-webkit-details-marker {display:none}
+#field .app-menu .menu-items {position:absolute;top:50px;right:0;z-index:7;display:grid;min-width:230px;background:white;border-radius:18px;box-shadow:var(--shade);padding:6px}
+#field .app-menu .menu-items button {position:static;justify-content:flex-start;box-shadow:none;min-height:46px;padding:0 14px;border-radius:12px;white-space:nowrap}
+#field .top:has(.app-menu[open]) {z-index:8}
+#field .eta-row {cursor:pointer}
+#field .eta-row h2::after {content:"expand_less";font-family:"Material Symbols Outlined";font-weight:400;font-size:22px;margin-left:6px;vertical-align:middle;color:#5a6b66}
+#field.eta-open .eta-row h2::after {content:"expand_more"}
+#field .eta-more {display:none}
+#field.eta-open .eta-more {display:block;margin-top:6px}
+#field .trip .ends > div {display:flex;flex-direction:column;gap:0}
+#field .trip .end-field {display:flex;gap:10px;align-items:baseline;justify-content:flex-start;text-align:left;min-height:38px;padding:4px 6px;border-radius:10px;background:none;width:100%}
+#field .trip button.end-field:active {background:#e4ebe7}
+#field .trip .end-field small {min-width:34px}
+#field .trip .end-add {justify-content:flex-start;min-height:34px;font-size:13px;color:var(--ink);padding:0 6px}
+#field .route-options {margin:6px 0}
+#field .route-options summary {display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font-weight:600;color:var(--ink)}
+#field .people-more summary {display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-weight:600}
+#field .drive-rail .recenter {background:white;box-shadow:var(--shade);min-height:48px;border-radius:24px;padding:0 16px;font-size:15px}
+#field .provider-form input {width:100%;box-sizing:border-box;min-height:46px;font-size:16px;border:1px solid #cdd8d4;border-radius:12px;padding:0 12px;margin-top:8px}
+#field .more-results {color:var(--ink)}
+#field .panel .exit {background:#c5221f;color:white;padding:0 22px;min-height:48px}
+#field .rail .sos-rail {display:none}
+#field.sos-here .rail .sos-rail {display:grid}
+#field.guiding .top,#field.guiding .chips,#field.guiding nav,#field.guiding .area-refresh {display:none}
+#field.guiding .rail {top:calc(env(safe-area-inset-top) + 150px)}
+#field.trip-open .chips,#field.trip-open nav {display:none}
+#field.eta-open .speedo,#field.drive-sheet .speedo {display:none}

@@ -151,7 +151,7 @@ test("Coffee keeps the viewport search and its sort chips",async()=>{
 
 test("A street address from a zoomed-out view: found around the person, the map flies to it",async()=>{
     get('[data-act="close"]')?.click();
-    for(let i=0;i<9;i++)get('[data-act="minus"]').click();
+    for(let i=0;i<9;i++)(()=>{const c=document.querySelector("#field canvas");c.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:c.clientWidth/2,clientY:c.clientHeight*.44,cancelable:true}));})();
     reads=[];
     submit("123 s main rd");
     await waitFor(()=>get("h2")?.textContent==="South Main Road 123");

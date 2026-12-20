@@ -117,8 +117,10 @@ while True:
     lat = pt[0] + ny / 111110; lon = pt[1] + nx / (111320 * math.cos(math.radians(pt[0])))
     acc = max(3.0, min(9.0, a.noise * 1.5 + random.uniform(-1, 2)))
     fix(lat, lon, acc, v, bearing)
-    fixes.write(json.dumps({"t": int(now * 1000), "lat": round(lat, 7), "lon": round(lon, 7), "along": round(d, 1), "speed": round(v, 1), "route": rid}) + "\n"); fixes.flush()
-    if d >= line.length - 1 and v < 7: print("arrived after %.0f s" % (now - start)); break
+    # t: the replay's clock for this fix; sent: when it went to the emulator (a late loop shows as sent > t).
+    fixes.write(json.dumps({"t": int(now * 1000), "sent": int(time.time() * 1000), "lat": round(lat, 7), "lon": round(lon, 7), "along": round(d, 1), "speed": round(v, 1), "route": rid}) + "\n"); fixes.flush()
+    # At the end: stop (the slowing for the last turn kept the speed at 9 m/s, and the loop never ended).
+    if d >= line.length - 1: print("arrived after %.0f s" % (now - start)); break
     if now - start > a.max_seconds: print("time limit"); break
 for _ in range(5):
     time.sleep(1); pt, _ = line.point(line.length); fix(pt[0], pt[1], 4, 0, 0)

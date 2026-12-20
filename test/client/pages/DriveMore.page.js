@@ -62,7 +62,7 @@ console.info=(...a)=>{const t=String(a[0]);logs.push(t);if(!t.startsWith("MRMAP"
 const events=type=>logs.filter(l=>l.startsWith("MRMAP {")).map(l=>JSON.parse(l.slice(6))).filter(e=>e.type===type);
 async function directions(lat,lon){
     get('[data-act="stop-guide"]')?.click();
-    get('[data-act="clear"]')?.click();
+    get('[data-act="close"]')?.click();
     const input=get("input");
     input.value=lat+", "+lon;input.dispatchEvent(new Event("input"));
     get('[data-act="pick0"]').click();

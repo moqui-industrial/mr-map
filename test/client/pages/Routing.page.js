@@ -141,3 +141,45 @@ test("A fork at a small angle is said: leaving a motorway at a split is an exit,
     const on=modeRouter.route(graph,"drive",at([0,0]),at([0,k*6]));
     assert.ok(!on.steps.slice(1).some(s=>s.exit || s.fork),JSON.stringify(on.steps.map(s=>[Math.round(s.offset),s.cue,s.label])));
 });
+test("Signs: an exit is said with its number and where it goes, a merge with the road number and its direction",()=>{
+    // I-1 east; at 1.5 km a ramp (sign: exit 12, "US 9 North", "Sample Town") to US-9 going north, which a ramp
+    // joins from the west at 3 km. Overture `routes` give the numbers, `destinations` the sign at the split.
+    const k=0.009,routes=(ref,network)=>JSON.stringify([{ref,network}]);
+    const sign=to=>JSON.stringify([{from_connector_id:"c",to_segment_id:to,when:{heading:"forward"},
+        labels:[{type:"route_ref",value:"US 9 North"},{type:"unknown",value:"Sample Town"},{type:"exit",value:"12"}]}]);
+    const pieces=[
+        piece("i1",{class:"motorway",routes:routes("1","US:I"),destinations:sign("ramp")},[0,0],[0,k*1.5]),
+        piece("i1b",{class:"motorway",routes:routes("1","US:I")},[0,k*1.5],[0,k*4]),
+        piece("ramp",{class:"motorway",subclass:"link"},[0,k*1.5],[k*0.2,k*1.8]),
+        piece("us9",{class:"trunk",routes:routes("9","US:US")},[k*0.2,k*1.8],[k*3,k*1.8])];
+    const graph=modeRouter.build(pieces,project);
+    const r=modeRouter.route(graph,"drive",at([0,0]),at([k*3,k*1.8]));
+    const exit=r.steps.find(s=>s.exit);
+    assert.ok(exit,JSON.stringify(r.steps.map(s=>[Math.round(s.offset),s.cue,s.label])));
+    assert.equal(driveGuide.action(exit),"take exit 12 toward US-9 North, Sample Town");
+    assert.equal(driveGuide.signText(exit),"Exit 12 · Toward US-9 North, Sample Town");
+    // With no exit number in the sign: "take the exit toward …".
+    assert.equal(driveGuide.action({...exit,exitNo:"",label:"Take the exit"}),"take the exit toward US-9 North, Sample Town");
+    // A merge onto a numbered road: its number and its direction (odd US numbers run north or south).
+    const merge={cue:"straight",merge:true,ref:"I-15 North",name:"Veterans Memorial Highway"};
+    assert.equal(driveGuide.action(merge),"merge onto I-15 North");
+    const cues=driveGuide.cueList(r,at([k*3,k*1.8]));
+    assert.ok(cues.some(c=>c.act==="take exit 12 toward US-9 North, Sample Town"),JSON.stringify(cues.map(c=>c.act)));
+});
+test("Bike: a footway signed for bikes is ridden like a cycleway, busy roads cost more than their time, and a name change is no cue",()=>{
+    const k=0.0045,signed=JSON.stringify([{access_type:"designated",when:{mode:["bicycle"]}}]),pieces=[
+        // A primary road straight east, and a signed footway that runs beside it with a small jog.
+        piece("p1",{class:"primary","@name":"Main Road"},[0,0],[0,k*2]),
+        piece("f1",{class:"footway",access_restrictions:signed,"@name":"Park Path"},[0,0],[k*0.05,k*0.2]),
+        piece("f2",{class:"footway",access_restrictions:signed,"@name":"Park Path"},[k*0.05,k*0.2],[k*0.05,k*1.8]),
+        piece("f3",{class:"footway",access_restrictions:signed,"@name":"River Path"},[k*0.05,k*1.8],[0,k*2])];
+    const graph=modeRouter.build(pieces,project);
+    assert.equal(graph.edges.find(e=>e.seg==="f2").speeds.bike,18);
+    const r=modeRouter.route(graph,"bike",at([0,0]),at([0,k*2]));
+    assert.ok(r.parts.some(p=>p.seg==="f2"),"the signed path, not the main road: "+r.parts.map(p=>p.seg).join());
+    // The time is the riding time (18 km/h), not the cost.
+    assert.ok(Math.abs(r.seconds-r.metres/(18/3.6))<15,r.seconds+" s for "+Math.round(r.metres)+" m");
+    assert.ok(!r.steps.slice(1).some(s=>s.cue==="straight"),JSON.stringify(r.steps.map(s=>[s.cue,s.name])));
+    // A bike gets one warning (100 m) and the turn.
+    assert.equal(walkGuide.tracker({mode:"bike",metres:300,line:[[0,0],[300,0]],steps:[{offset:0},{offset:200,cue:"left"}]})([0,0],5).status,"on");
+});

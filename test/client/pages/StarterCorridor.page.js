@@ -90,7 +90,7 @@ test("Directions come back without asking to save streets, and a stalled read en
         get('[data-act="close"]')?.click();
         get('[data-act="mode-bike"]')?.click();
         // A read that never answers stops at the limit with Retry.
-        get('[data-act="clear"]')?.click();
+        get('[data-act="close"]')?.click();
         await streetStream.create(null,()=>{}).clear();
         await regionFiles.list().then(ids=>Promise.all(ids.map(id=>regionFiles.remove(id))));
         localStorage.removeItem("map.active");
@@ -115,7 +115,7 @@ test("Start warns when the route leaves the downloaded maps and downloads the mi
         window.moquiDesktop={packages:{overture:()=>{throw Error("not used");}}};
         Object.defineProperty(navigator,"geolocation",{configurable:true,value:{getCurrentPosition(ok){ok({coords:{latitude:LAT,longitude:LON1,accuracy:5}});},
             watchPosition(){return 1;},clearWatch(){}}});
-        get('[data-act="cancel-start"]')?.click();get('[data-act="clear"]')?.click();
+        get('[data-act="cancel-start"]')?.click();get('[data-act="close"]')?.click();
         input.value=LAT+", "+LON2;input.dispatchEvent(new Event("input"));get('[data-act="pick0"]').click();get('[data-act="directions"]').click();
         await waitFor(()=>get('[data-act="guide"]') || /Could not/.test(get("h2")?.textContent||""));
         get('[data-act="mode-walk"]')?.click();
@@ -149,7 +149,7 @@ test("Start warns when the route leaves the downloaded maps and downloads the mi
         await tick();await tick();
         assert.ok(get(".compass-hint").textContent.includes("figure 8"));
         get('[data-act="explore"]').click();
-        get('[data-act="clear"]')?.click();
+        get('[data-act="close"]')?.click();
     }finally{
         vectorMaps.PMTiles=pm;vectorMaps.decode=decode;window.moquiDesktop=old;
         if(geo)Object.defineProperty(navigator,"geolocation",geo);

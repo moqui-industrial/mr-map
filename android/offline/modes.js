@@ -7,8 +7,15 @@ window.modeRouter = (() => {
     const carSpeeds = {motorway: 110, trunk: 85, primary: 65, secondary: 55, tertiary: 45, unclassified: 35,
         residential: 28, living_street: 10, service: 15, unknown: 30, track: 5};
     const carLinks = {motorway: 60, trunk: 50, primary: 40, secondary: 35, tertiary: 30};
-    const bikeSpeeds = {cycleway: 18, residential: 16, living_street: 12, unclassified: 15, tertiary: 15, secondary: 14,
-        primary: 12, trunk: 8, service: 12, track: 10, path: 12, footway: 6, pedestrian: 6, bridleway: 8, unknown: 12};
+    // Bike speeds, km/h, on a paved way (the journey check against Valhalla's bicycle model, 18 km/h on paved ways):
+    // the time a rider takes. A busy road is no slower to ride, only less pleasant: that is a cost (bikeCost), not a time.
+    const bikeSpeeds = {cycleway: 18, residential: 17, living_street: 12, unclassified: 17, tertiary: 17, secondary: 17,
+        primary: 17, trunk: 15, service: 15, track: 12, path: 14, footway: 6, pedestrian: 6, bridleway: 8, unknown: 14};
+    // How much a rider avoids a way (Organic Maps bicycle model, Valhalla use_roads): busy roads cost more than their
+    // time, a way signed for bikes costs its time. The route stays the fastest one a rider would choose.
+    const bikeCost = {trunk: 1.8, primary: 1.35, secondary: 1.15, tertiary: 1.05};
+    // Unpaved surfaces are slower on a bike (Valhalla: gravel 7, dirt 11 km/h).
+    const bikeSurface = {gravel: 8, fine_gravel: 12, compacted: 14, dirt: 10, ground: 10, earth: 10, grass: 7, sand: 5, mud: 5, pebblestone: 7, unpaved: 10};
     // No steps on a bike: a rider cannot ride them (the journey check sent a bike up a flight of steps).
     const vehicles = new Set(["vehicle", "motor_vehicle", "car", "motorcar"]);
     const parse = v => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch (_) { return undefined; } };
@@ -54,7 +61,16 @@ window.modeRouter = (() => {
     function speed(props, mode) {
         const cls = props.class || "unknown";
         if (mode === "walk") return Math.min(topSpeeds.walk, window.areaDownload.walkSpeeds[cls] || 4.5);
-        if (mode === "bike") return bikeSpeeds[cls] || 12;
+        if (mode === "bike") {
+            // A footway or path signed for bicycles is ridden like a cycleway (Overture access: bicycle allowed or
+            // designated); else a rider walks it.
+            const rules = parse(props.access_restrictions) || [];
+            const signed = rules.some(r => ["allowed", "designated"].includes(r?.access_type) && (r.when?.mode || []).includes("bicycle") && !r.when?.during);
+            let v = signed && ["footway", "pedestrian", "path", "bridleway"].includes(cls) ? (rules.some(r => r?.access_type === "designated" && (r.when?.mode || []).includes("bicycle")) ? 18 : 15) : bikeSpeeds[cls] || 12;
+            const surface = (parse(props.road_surface) || []).map(r => String(r?.value || r || "")).find(Boolean);
+            if (surface && bikeSurface[surface]) v = Math.min(v, bikeSurface[surface]);
+            return v;
+        }
         const link = String(props.subclass || "") === "link" && carLinks[cls];
         let v = link || carSpeeds[cls] || 30;
         for (const s of parse(props.speed_limits) || []) {
@@ -92,6 +108,33 @@ window.modeRouter = (() => {
             unpaved: props.class === "track" || /unpaved|gravel|dirt|ground|sand|grass/i.test(surface), lanes,
             highway: props.class === "motorway" || (props.class === "trunk" && String(props.subclass || "") !== "link")};
     }
+    // Road numbers and signs: Overture `routes` (ref and network: "I-15", "US-89", "A4") and `destinations` (the signs
+    // at a decision: to which segment, with route refs and place names), and an exit number where a source has one
+    // (OpenStreetMap junction:ref or exit_ref; Overture's labels have no exit numbers).
+    function routeRef(r) {
+        const ref = String(r?.ref || "").trim(), net = String(r?.network || "");
+        if (!ref || ref.length > 12) return "";
+        if (/^US:I(:|$)/.test(net)) return "I-" + ref.replace(/^I[- ]?/i, "");
+        if (/^US:US(:|$)/.test(net)) return "US-" + ref.replace(/^US[- ]?/i, "");
+        const state = /^US:([A-Z]{2})(:|$)/.exec(net);
+        if (state && /^\d+[A-Z]?$/.test(ref)) return state[1] + "-" + ref;
+        // A bare number elsewhere says nothing to a driver: keep it only with a class letter from its network.
+        if (/^\d+$/.test(ref)) { const k = /:([A-Z]{1,2})$/.exec(net); return k ? k[1] + " " + ref : ""; }
+        return ref;
+    }
+    // "I 15 North" → "I-15 North"; "US 89" → "US-89".
+    const signRef = v => String(v || "").trim().replace(/^(I|US|SR|[A-Z]{2}) (\d)/, "$1-$2").slice(0, 40);
+    function signs(props) {
+        const refs = [...new Set((parse(props.routes) || []).map(routeRef).filter(Boolean))].slice(0, 3);
+        const dest = (parse(props.destinations) || []).filter(d => d?.to_segment_id && Array.isArray(d.labels)).map(d => ({
+            to: d.to_segment_id, heading: d.when?.heading || "",
+            refs: d.labels.filter(l => l?.type === "route_ref").map(l => signRef(l.value)).filter(Boolean),
+            toward: d.labels.filter(l => l?.type === "toward_route_ref").map(l => signRef(l.value)).filter(Boolean),
+            places: d.labels.filter(l => l?.type === "unknown" || l?.type === "street").map(l => String(l.value || "").trim().slice(0, 40)).filter(Boolean),
+            exit: d.labels.filter(l => /exit|junction/i.test(l?.type || "")).map(l => String(l.value || "").trim()).find(Boolean) || ""}));
+        const exit = String(props["junction:ref"] ?? props.junction_ref ?? props.exit_ref ?? "").trim().slice(0, 8);
+        return {refs, dest, exitRef: exit};
+    }
     // A lane list from turn:lanes text or a JSON array: [{turns: ["left"]}, {turns: ["through", "right"]}]; a lane
     // with no arrows ("" or "none") has turns []. Anything else is no lane data.
     function laneList(v) {
@@ -120,7 +163,7 @@ window.modeRouter = (() => {
             }
             const name = parse(props.names)?.primary || props["@name"] || props.class || "";
             info = {bans, speeds: Object.fromEntries(modes.map(m => [m, speed(props, m)])),
-                edge: {name, seg: props.id || "", cls: props.class || "unknown", rules, posted: posted(props), ...facts(props)}};
+                edge: {name, seg: props.id || "", cls: props.class || "unknown", rules, posted: posted(props), ...facts(props), ...signs(props)}};
         }
         derived.set(props, info);
         return info;
@@ -452,7 +495,7 @@ window.modeRouter = (() => {
     // search visits only the nodes that can lead to a faster route. `opts.heuristic === false` runs plain Dijkstra.
     function search(graph, mode, starts, end, opts = {}) {
         const out = directed(graph, mode);
-        const factor = e => opts.penalty?.get(e) || 1;
+        const factor = e => (opts.penalty?.get(e) || 1) * (mode === "bike" && !e.link ? bikeCost[e.cls] || 1 : 1);
         const speedOf = e => edgeSpeed(e, mode, opts) / 3.6;
         const realOf = d => d.edge.length / speedOf(d.edge) * (d.edge.rules[mode].destination ? 5 : 1);
         const top = Math.min(topSpeeds[mode], graph.top?.[mode] || topSpeeds[mode]) / 3.6, goal = end.point, points = graph.points;
@@ -573,6 +616,47 @@ window.modeRouter = (() => {
         const mask = e.rules?.drive?.mask;
         return (forward ? e.lanesForward : e.lanesBackward) || (e.lanes && mask === (forward ? 1 : 2) ? e.lanes : null);
     }
+    // The signs of a drive step (Google Maps: "Take exit 341 toward Ogden", "Merge onto I-15 North"): the sign on the
+    // road before the decision that points to the road taken, the number of the road it leads onto, and its direction.
+    function signSteps(steps, legs, line, pointAt) {
+        const starts = [];
+        for (let i = 0, o = 0; i < legs.length; o += legs[i].length, i++) starts.push(o);
+        const cardinal = (ref, offset) => {
+            // US route numbers are signed with a direction: odd numbers north or south, even ones east or west.
+            const m = /^(I|US|[A-Z]{2})-(\d+)/.exec(ref);
+            if (!m) return "";
+            const a = pointAt(offset), b = pointAt(offset + 1500), dx = b[0] - a[0], dy = b[1] - a[1];
+            if (Math.hypot(dx, dy) < 200) return "";
+            const odd = +m[2] % 2 === 1;
+            return odd ? (dy < 0 ? "North" : "South") : (dx > 0 ? "East" : "West");
+        };
+        for (const s of steps) {
+            const i = starts.findIndex(o => Math.abs(o - s.offset) < 3);
+            if (i <= 0) continue;
+            const pre = legs[i - 1].edge, next = legs[i].edge;
+            if (!pre || !next) continue;
+            const sign = (pre.dest || []).find(d => d.to === next.seg);
+            // The road the step leads onto: past the ramp for an exit or a merge.
+            let j = i;
+            while ((s.exit || s.merge || next.link) && legs[j]?.edge?.link && j < legs.length - 1) j++;
+            const road = legs[j]?.edge || next, base = road.refs?.[0] || "";
+            let ref = "";
+            if (base) {
+                const signed = [...(sign?.refs || []), ...(sign?.toward || [])].find(r => r.startsWith(base + " "));
+                const dir = signed ? "" : cardinal(base, starts[j] ?? s.offset);
+                ref = signed || (dir ? base + " " + dir : base);
+            }
+            if (ref) s.ref = ref;
+            if (s.exit) {
+                const exitNo = sign?.exit || next.exitRef || "";
+                if (exitNo) s.exitNo = exitNo;
+                const toward = [...new Set([...(sign?.refs || []), ...(sign?.places || [])])].slice(0, 2);
+                if (!toward.length && ref) toward.push(ref);
+                if (toward.length) s.toward = toward.join(", ");
+                s.label = exitNo ? "Take exit " + exitNo : s.label;
+            }
+        }
+    }
     function result(mode, legs, start, end) {
         const line = [];
         for (const l of legs) for (const p of l.shape) { const q = line.at(-1); if (!q || q[0] !== p[0] || q[1] !== p[1]) line.push(p); }
@@ -630,6 +714,15 @@ window.modeRouter = (() => {
             steps[i - 1].metres += s.metres;
             return false;
         });
+        // A bike ride: no cue for a street that only changes its name, nor for a second turn onto the same street
+        // within 40 m (the journey check heard 50 cues on 3 km). The first step and the turns stay.
+        if (mode === "bike") steps = steps.filter((st, i) => {
+            const prev = steps.slice(0, i).reverse().find(x => !x.dropped);
+            const drop = i > 0 && (st.cue === "straight" || (prev && st.name && st.name === prev.name && st.offset - prev.offset < 40));
+            if (drop) { st.dropped = true; if (prev) prev.metres += st.metres; }
+            return !drop;
+        });
+        if (mode === "drive") signSteps(steps, legs, line, pointAt);
         // "via": the named road with the most length on the route.
         const named = new Map();
         for (const p of parts) if (p.name && !generic.test(p.name)) named.set(p.name, (named.get(p.name) || 0) + p.length);

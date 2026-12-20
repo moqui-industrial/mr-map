@@ -101,16 +101,19 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         }
         const peers=theirs.filter(live);
         html+='<div class="eyebrow">Shared with me</div>';
-        if(!peers.length)html+='<small>'+(unknown?"Refresh to check for updates.":"People who share with you will appear here.")+'</small>';
+        if(!peers.length)html+='<small>'+(unknown?"Could not check for updates.":"People who share with you will appear here.")+'</small>';
         for(const [i,s] of theirs.entries()){
             if(!live(s))continue;
             html+='<button class="item" data-act="person-view-'+i+'"><span class="person-avatar">'+escape((s.ownerName||s.label||"S").slice(0,1))+
                 '</span><span'+(isSos(s)?' class="friend-sos"':"")+'>'+escape(label(s))+'<small>'+escape(age(s)+battery(s)+" · "+precision(s.approximate)+" · "+ends(s))+'</small>'+
                 (trips[s.shareId]?'<small class="trip-line">'+escape(tripWords(trips[s.shareId]))+'</small>':"")+'</span></button>';
         }
-        html+=action("home","refresh","Refresh")+action("circles","groups","Circles")+action("places","place","Places")+
-            action("zones","shield","Privacy zones")+action("account","manage_accounts","Account")+
-            (window.mapSos?'<button type="button" data-act="sos-open" aria-label="SOS">'+'<span class="icon" aria-hidden="true">sos</span>SOS</button>':"");
+        // The list updates when People opens; Retry only when it could not. Circles, places, zones and the account
+        // fold away (Google Maps keeps them behind the sharing settings). SOS is on the map and in the menu.
+        if(unknown)html+=action("home","refresh","Retry");
+        html+='<details class="people-more"><summary><span class="icon" aria-hidden="true">tune</span>Circles, places and privacy</summary>'+
+            action("circles","groups","Circles","item")+action("places","place","Places","item")+
+            action("zones","shield","Privacy zones","item")+action("account","manage_accounts","Account","item")+'</details>';
         show("People",status,action("choose","share_location","Share my location","primary"),html);
     }
     async function refresh(note=""){
@@ -485,7 +488,9 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         }
         if(key==="invite"){
             target={value:"link",label:"Guest link",link:true};minutes=Math.min(limit*60,60);approx=false;
-            return tripMode?tripReview():duration();
+            // A drive's ETA: the tap on a person or circle shares it (Google Maps); Android still asks once.
+            if(tripMode){tripReview();return tripConfirm();}
+            return duration();
         }
         if((key==="send" || key==="copy") && view==="link")return pass(key);
         const [type,i]=key.split("-");
@@ -537,7 +542,9 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             const choice=(type==="room"?rooms:users)[i];
             if(!choice?.value)return;
             target={...choice,room:type==="room"};minutes=Math.min(limit*60,60);approx=false;
-            return tripMode?tripReview():duration();
+            // A drive's ETA: the tap on a person or circle shares it (Google Maps); Android still asks once.
+            if(tripMode){tripReview();return tripConfirm();}
+            return duration();
         }
         if(!target)return;
         if(key==="directions" && point(target) && live(target))return directions(target.latest.latitude,target.latest.longitude,label(target));

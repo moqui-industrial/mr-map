@@ -10,6 +10,13 @@
     const button = (action,symbol,label,cl="",text=true) => '<button type="button" class="'+cl+'" aria-label="'+label+'" data-act="'+action+'">'+icon(symbol)+(text?label:"")+'</button>';
     const issueMenu = () => (window.moquiIssueReport?.postMessage?'<details class="issue-menu"><summary aria-label="More options">⋮</summary>'+
              button("issue-report","feedback","Report an issue")+'</details>':'');
+    // The menu behind the profile button in the search bar (Google Maps: the account picture): every tool that is not
+    // a search, a place or a route. Its items stay in the page, so a closed menu still answers their actions.
+    const appMenu = () => '<details class="issue-menu app-menu"><summary aria-label="Menu">'+icon("account_circle")+'</summary><div class="menu-items">'+
+        button("data","offline_pin","Offline maps")+button("settings","settings","Settings")+button("hike","route","Plan a hike")+
+        button("track","fiber_manual_record","Record a track")+button("compass","explore","Compass")+
+        (window.mapSos?button("sos-open","sos","Emergency SOS"):"")+button("account","manage_accounts","Sharing account")+
+        (window.moquiIssueReport?.postMessage?button("issue-report","feedback","Report an issue"):"")+'</div></details>';
     const escape = s => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
     const $ = sel => field.querySelector(sel);
     const coord = p => degrees(p).map(n=>n.toFixed(5)).join(", ");
@@ -377,7 +384,18 @@
         zoom=Math.max(.001,Math.min(3,(width-80)/Math.max(10,hi-lo),height*(tall?.27:.34)/Math.max(10,bottom-top)));
         center=[(lo+hi)/2,(top+bottom)/2+height*(tall?.15:.06)/zoom]; render();
     }
-    function panel(title,subtitle,actions="",body="",keepNearby=false){
+    // opts.noClose: the sheet has its own end button (guidance Exit), so no second close button.
+    // SOS shows on the map itself (idle, a place card, my location) and on walking guidance; not over search,
+    // directions, a drive, People or settings. explore() sets sosSpot for the sheets where it belongs.
+    let sosSpot=false;
+    function panel(title,subtitle,actions="",body="",keepNearby=false,opts={}){
+        field.classList.toggle("sos-here",sosSpot || !!(tracking && !drive));sosSpot=false;
+        // A sheet over the drive (search along the route, Share ETA, a card): the speed sign would cover it.
+        field.classList.toggle("drive-sheet",!!(drive && drive.sheet && drive.sheet!=="main"));
+        // Walking guidance: the map, the turn and the bar; the search bar, chips and tabs go (Google Maps).
+        field.classList.toggle("guiding",!!(tracking && !drive));
+        // Directions: From and To replace the chips and the tabs (Google Maps); the search bar stays for a stop.
+        field.classList.toggle("trip-open",body.includes('<div class="trip">'));
         if(field.classList.contains("people-open") && !body.includes('class="people-sheet"')){
             people.leave();if(tab==="people")tab="explore";
         }
@@ -390,7 +408,7 @@
         field.classList.toggle("locating",title==="Finding your location…" && !itinerary);
         field.classList.toggle("searching",title==="Search results");
         $(".content").innerHTML='<div class="rowline"><div><h2>'+escape(title)+'</h2><small>'+escape(subtitle)+'</small></div>'+
-            (title===regionName&&!picked&&!from&&!body?button("data","offline_pin","Map details","",false):button("close","close","Close","",false))+
+            (title===regionName&&!picked&&!from&&!body || opts.noClose?"":button("close","close","Close","",false))+
             '</div>'+(actions?'<div class="actions">'+actions+'</div>':"")+body;
         $(".content").scrollTop=0;
         field.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.act===tab));
@@ -410,7 +428,7 @@
         update();b.addEventListener("levelchange",update);b.addEventListener("chargingchange",update);
     }).catch(()=>{});
     const batteryText=()=>!battery?"":" · Battery "+battery.level+"%"+(battery.charging?" (charging)":battery.level<=20?" · Low: text your position now":"");
-    const guideHere=()=>(window.mapSos?button("sos-position","sms","Text my position"):"")+(compass?button("compass","explore","Compass"):"");
+    const guideHere=(cl="")=>(window.mapSos?button("sos-position","sms","Text my position",cl):"")+(compass?button("compass","explore","Compass",cl):"");
     // "Text my position" (sos.js) and the compass, where the sheet shows my position.
     const hereActions=()=>(window.mapSos?button("sos-position","sms","Text my position"):"")+(compass?button("compass","explore","Compass"):"");
     let compassTarget=null,compassAim=false;
@@ -455,9 +473,10 @@
     }
     function explore(){
         tab="explore";
+        if(!tracking)field.classList.remove("eta-open");
+        sosSpot=!destination && !(itinerary && !tracking) && !from;
         if(outside){
-            panel("My location",outside.label,
-                button("data","map","Maps")+button("share","share","Share pin")+hereActions());
+            panel("My location",outside.label,button("share","share","Share")+hereActions());
         }else if(destination){
             panel("Choose a starting point","To "+destination.name+" · Search or tap the map",
                 button("route-gps","my_location","My location","primary")+button("cancel-start","close","Cancel"));
@@ -484,13 +503,16 @@
                 itinerary.approach?"To mapped path · "+metres(itinerary.approach)+" from "+picked.name:
                 itinerary.unmapped?from.name+" → "+picked.name:
                 from.name+" → "+picked.name+" · "+metres(itinerary.startGap)+" to start · Route ends "+metres(itinerary.endGap)+" from pin")+(tracking?batteryText():""),
-                (tracking?button("stop-guide","pause","Stop GPS")+button("mute","volume_up",muted?"Unmute":"Mute")+guideHere():button("guide","navigation","Start","primary"))+
-                (!tracking && itinerary.reverse?button("reverse-trail","swap_horiz","Reverse"):"")+
-                (tracking?"":button("preview-route","directions_car","3D preview"))+button("steps","format_list_numbered","Steps")+button("clear","close","End route"),
+                (tracking?button("stop-guide","close","Exit","exit")+button("mute",muted?"volume_off":"volume_up",muted?"Unmute":"Mute"):
+                    button("guide","navigation","Start","primary")+button("steps","format_list_numbered","Steps"))+
+                (!tracking && itinerary.reverse?button("reverse-trail","swap_horiz","Reverse"):""),
+                (tracking?etaMore(button("steps","format_list_numbered","Steps","item")+guideHere("item")):
+                    '<details class="route-options"><summary>'+icon("more_horiz")+'More</summary>'+button("preview-route","directions_car","3D preview","item")+'</details>')+
                 (itinerary.unmapped?.end||itinerary.unmapped?.start?"<p>"+escape([itinerary.unmapped.start?"The first "+metres(itinerary.unmapped.start)+" from the start":"",
                     itinerary.unmapped.end?"the last "+metres(itinerary.unmapped.end)+" to "+picked.name:""].filter(Boolean).join(" and ").replace(/^t/,"T")+
                     " has no mapped path. It is a straight line on the map. Check access.")+"</p>":"")+
-                routeClimb(itinerary));
+                routeClimb(itinerary),false,{noClose:tracking});
+            if(tracking)etaBar();
             if(itinerary.climb?.profile)terrain.drawProfile($("#profile"),itinerary.climb.profile);
         } else if(picked) {
             const place=!["GPS","Coordinates","Path","Track","Plan","Address"].includes(picked.kind) && !/^GPS/.test(picked.kind||"") && !waterKind(picked.kind);
@@ -499,13 +521,13 @@
                 (from?button("walk","directions_walk","Walk here","primary"):button("directions",far?"directions_car":"directions_walk","Directions","primary"))+
                 (!from && picked.name!=="My location"?button("drive-start","navigation","Start"):"")+
                 (place?placeLinks(picked):"")+
-                button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))||savedAnywhere(picked)?"Remove":"Save")+button("route-from","flag","Route from")+button("share","share","Share","",false)+trailActions(picked)+(picked.name==="My location"?hereActions():""),
+                button("save","bookmark",pins.some(p=>coord(p.point)===coord(picked.point))||savedAnywhere(picked)?"Remove":"Save")+button("share","share","Share")+trailActions(picked)+(picked.name==="My location"?hereActions():""),
                 (waterKind(picked.kind)?'<p class="water-note">'+escape(waterNote(picked.kind))+"</p>":"")+
                 (place?placeFacts(picked):""));
             if(place && picked.drive==null && gps && Date.now()-fixTime<=60000)cardDrive(picked);
         } else if(from) panel("Choose a destination","From "+from.name,button("clear","close","Cancel"));
-        else panel(regionName,"Available offline · "+metres(size[0])+" × "+metres(size[1]),
-            button("gps","my_location","My location","primary")+button("data","map","Offline maps"));
+        // The map alone, as in Google Maps: search above, Locate and SOS on the side, the tabs below.
+        else panel(regionName,"Available offline · Long-press the map to drop a pin");
         render();
     }
     // Call and Website open the phone's dialer and browser. The numbers and addresses come from the map data.
@@ -896,22 +918,27 @@
             return '<button role="tab" class="mode" aria-selected="'+(m===mode)+'" data-act="mode-'+m+'">'+icon(modeIcons[m])+
                 '<span>'+modeNames[m]+'<small>'+escape(time)+'</small></span></button>';
         }).join("");
-        const ends='<div class="ends"><div><small>From</small><b>'+escape(t.from.name||"Start")+'</b>'+
-            t.stops.map((s,i)=>'<small>Stop '+(i+1)+'</small><b>'+escape(s.name||"Stop")+'</b>').join("")+
-            '<small>To</small><b>'+escape(t.to.name||"Destination")+'</b></div>'+button("trip-swap","swap_vert","Swap","round",false)+'</div>';
+        // From and To are the fields themselves (Google Maps): tap one to change it. "Add stop" sits under them.
+        const ends='<div class="ends"><div>'+
+            '<button type="button" class="end-field" data-act="trip-from"><small>From</small><b>'+escape(t.from.name||"Start")+'</b></button>'+
+            t.stops.map((s,i)=>'<div class="end-field"><small>Stop '+(i+1)+'</small><b>'+escape(s.name||"Stop")+'</b></div>').join("")+
+            '<button type="button" class="end-field" data-act="trip-to"><small>To</small><b>'+escape(t.to.name||"Destination")+'</b></button>'+
+            button("trip-stop","add","Add stop","end-add")+'</div>'+button("trip-swap","swap_vert","Swap","round",false)+'</div>';
         const note=r.unmapped?.end||r.unmapped?.start?"<p>"+escape((r.unmapped.end?"The last "+metres(r.unmapped.end)+" to "+t.to.name:"The first "+metres(r.unmapped.start))+
             " has no mapped path. It is a straight line on the map. Check access.")+"</p>":"";
         if(mode==="drive"){
+            // Routes on the map (tap one to choose it); avoid options fold away under Route options.
             panel(duration(seconds(r))+" ("+metres(r.metres)+")","Drive · Arrive "+clock(seconds(r))+(r.via?" · via "+r.via:""),
-                button("guide","navigation","Start","primary")+button("steps","format_list_numbered","Steps")+button("trip-stop","add_location_alt","Add stop")+
-                    button("along","search","Along route")+button("clear","close","End route"),
-                '<div class="trip">'+ends+'<div class="modes" role="tablist">'+tabs+'</div>'+alternativesHtml(t)+avoidHtml(t)+note+driveNotes(t,r)+'</div>');
+                button("guide","navigation","Start","primary")+button("steps","format_list_numbered","Steps"),
+                '<div class="trip">'+ends+'<div class="modes" role="tablist">'+tabs+'</div>'+alternativesHtml(t)+
+                '<details class="route-options"><summary>'+icon("tune")+'Route options</summary>'+avoidHtml(t)+'</details>'+note+driveNotes(t,r)+'</div>');
             return;
         }
         panel(duration(seconds(r))+" · "+metres(r.metres),modeNames[mode]+" · Arrive "+clock(seconds(r)),
-            button("guide","navigation","Start","primary")+button("steps","format_list_numbered","Steps")+button("trip-stop","add_location_alt","Add stop")+button("trip-save","download","Save route area")+
-                button("preview-route","view_in_ar","3D preview")+button("clear","close","End route"),
-            '<div class="trip">'+ends+'<div class="modes" role="tablist">'+tabs+'</div>'+note+routeClimb(r)+'</div>');
+            button("guide","navigation","Start","primary")+button("steps","format_list_numbered","Steps"),
+            '<div class="trip">'+ends+'<div class="modes" role="tablist">'+tabs+'</div>'+note+routeClimb(r)+
+            '<details class="route-options"><summary>'+icon("more_horiz")+'More</summary>'+button("trip-save","download","Save route area","item")+
+            button("preview-route","view_in_ar","3D preview","item")+'</details></div>');
         if(r.climb?.profile)terrain.drawProfile($("#profile"),r.climb.profile);
     }
     let navState=null;
@@ -925,8 +952,29 @@
             escape(step.label+(step.name && !/^(footway|path|residential|service|unknown)$/i.test(step.name)?" onto "+step.name:""))+'</span></div>'+
             (n.then?'<small>Then '+'<span class="icon">'+(turnIcons[n.then.cue]||"straight")+'</span></small>':""):
             '<span class="icon turn">navigation</span><div><b>'+escape(cueText||"Follow the route")+'</b></div>';
+        // The bottom bar: the time left and Exit. Tap or swipe up the time for the rest (Google Maps).
         panel(duration(time),metres(left)+" · Arrive "+clock(time)+(r.mode==="drive"?"":batteryText()),
-            button("stop-guide","close","Exit","primary")+button("mute",muted?"volume_off":"volume_up",muted?"Unmute":"Mute")+button("steps","format_list_numbered","Steps")+(r.mode==="drive"?"":guideHere()),"");
+            button("stop-guide","close","Exit","exit")+button("mute",muted?"volume_off":"volume_up",muted?"Unmute":"Mute"),
+            etaMore(button("steps","format_list_numbered","Steps","item")+(r.mode==="drive"?"":guideHere("item"))),false,{noClose:true});
+        etaBar();
+    }
+    // The guidance sheet's hidden part: shown when the time row is tapped or swiped up. The buttons stay in the page.
+    const etaMore=html=>'<div class="eta-more">'+html+'</div>';
+    function etaBar(){
+        const row=$(".content .rowline");
+        if(!row)return;
+        row.dataset.act="eta-more";row.setAttribute("role","button");row.classList.add("eta-row");
+        row.setAttribute("aria-expanded",String(field.classList.contains("eta-open")));
+        row.setAttribute("aria-label",(field.classList.contains("eta-open")?"Hide":"Show")+" trip options");
+        let start=null;
+        row.onpointerdown=e=>{start=e.clientY;};
+        row.onpointerup=e=>{
+            if(start!==null && Math.abs(start-e.clientY)>16){
+                field.classList.toggle("eta-open",start>e.clientY);row.setAttribute("aria-expanded",String(start>e.clientY));
+                row.addEventListener("click",ev=>ev.stopPropagation(),{capture:true,once:true});
+            }
+            start=null;
+        };
     }
     function hideBanner(){const b=$(".nav-banner");if(b)b.hidden=true;}
     // ---- Driving: drive times, the Drive sheet, guidance, traffic and reports (plans/drive-ux.md) ----
@@ -1163,7 +1211,35 @@
             if(!muted && !trackRecorder.native)walkGuide.speakText?.(c.text,c.keys||[]);
         }
     }
+    // A destination given as coordinates or a dropped pin: the name of the place there, else its address. The
+    // arrival card, the banner and an ETA share then say a name, not numbers.
+    const coordName=n=>n==="Dropped pin" || /^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(String(n||"").trim());
+    const goalName=g=>g?(g.label||g.name||"the destination"):"the destination";
+    async function pointName(point){
+        const box=[point[0]-150,point[1]-150,point[0]+150,point[1]+150];
+        let best=null;
+        const take=places=>{
+            for(const [name,kind,x,y,fields] of places){
+                const d=distance(point,[x,y]),address=kind==="Address";
+                if(d>(address?150:60))continue;
+                const label=address&&Array.isArray(fields)?[[fields[1],fields[0]].filter(Boolean).join(" "),fields[3]].filter(Boolean).join(", "):name;
+                // A place at the point comes before an address near it.
+                const score=d+(address?40:0);
+                if(label && (!best || score<best.score))best={score,label};
+            }
+        };
+        if(!outside)for(const p of api.points||[])take([[p.name,p.kind,...p.point]]);
+        if(stream)for(const theme of ["places","addresses"]){
+            try{await within(stream.search(geographic(box),theme,project,box,streaming,()=>true,take),5000);}catch(_){}
+        }
+        return best?.label||"";
+    }
+    function nameGoal(goal){
+        if(!goal?.point || !coordName(goal.name) || goal.label)return;
+        pointName(goal.point).then(label=>{if(label)goal.label=label;}).catch(()=>{});
+    }
     async function startDrive(){
+        nameGoal(picked);
         stopGuide();
         const id=guideId;
         // The voice starts on the tap. A page that may not play audio yet still guides on the screen.
@@ -1234,10 +1310,14 @@
         // 15 m off the line that heads 20° away from it has left).
         const turnAway=drive.heading!==null && v>4 ? angleGap(pointAt(r,at).heading,drive.heading) : 0;
         const wrongWay=(gap>12 && turnAway>75) || (gap>15 && turnAway>20 && v>8);
+        // Before the car first reaches the route (a start in a parking lot or a plaza), it is not off the route:
+        // "Head to the route", no "Rerouting", while it stays within 150 m of the route's start.
+        if(!drive.joined && (gap>Math.max(30,accuracy*1.5)) && distance(p,r.line[0])<150){cueText="Head to the route";return driveView();}
         if(gap>Math.max(30,accuracy*1.5) || wrongWay){
             if(++drive.misses>=2)return reroute(p);
             return driveView();
         }
+        drive.joined=true;
         drive.misses=0;drive.along=Math.max(drive.along,at);
         // A stop the car reached is passed: a reroute or a faster route never goes back to it.
         const reached=new Set(r.steps.filter(x=>x.label==="Stop" && x.offset<drive.along-10).map(x=>x.name));
@@ -1370,7 +1450,13 @@
         people?.tripEnd?.(true);
         const goal=picked;
         stopGuide();
-        panel("You have arrived",goal.name+" · "+said,button("arrive-parking","local_parking","Parking nearby","primary")+button("clear","check","Done"),"");
+        // The X closes the card (no second Done button).
+        const show=()=>panel("You have arrived",goalName(goal)+" · "+said,button("arrive-parking","local_parking","Parking nearby","primary"),"");
+        show();
+        if(coordName(goal.name) && !goal.label)pointName(goal.point).then(label=>{
+            if(!label)return;goal.label=label;
+            if($(".content h2")?.textContent==="You have arrived")show();
+        }).catch(()=>{});
         render();
     }
     function driveView(){
@@ -1382,7 +1468,7 @@
         banner.hidden=false;banner.classList.add("drive");
         const toTurn=st?Math.max(0,st.offset-along):0;
         const turnIcon=s=>s.cue==="end"?"flag":s.exit?"exit_to_app":s.merge?"merge":turnIcons[s.cue]||"straight";
-        const name=s=>s.cue==="end"?picked.name:(s.name||s.label||"");
+        const name=s=>s.cue==="end"?goalName(picked):s.exit||s.merge?driveGuide.signText(s)||s.label||"":(s.name||s.ref||s.label||"");
         // The lanes of the road before the turn, left to right: each with its arrow, the ones to use lit.
         const arrows={left:"turn_left",right:"turn_right",slight_left:"turn_slight_left",slight_right:"turn_slight_right",sharp_left:"turn_sharp_left",
             sharp_right:"turn_sharp_right",through:"straight",reverse:"u_turn_left",merge_to_left:"merge",merge_to_right:"merge"};
@@ -1399,9 +1485,10 @@
             '<span class="icon turn">navigation</span><div><b>'+escape(cueText||"Follow the route")+'</b></div>')+camera;
         let rail=$(".drive-rail");
         if(!rail){rail=document.createElement("aside");rail.className="drive-rail";field.append(rail);}
+        // Search, sound and report on the side (Google Maps); Recenter only after the map was moved.
         rail.innerHTML=button("along","search","Search along route","round",false)+button("mute",muted?"volume_off":"volume_up",muted?"Unmute":"Mute","round",false)+
-            button("overview","route","Route overview","round",false)+(drive.follow?"":button("recenter","navigation","Recenter","round",false))+
-            (["police","crash","hazard","closure","camera"].some(reportShown)?button("report","add_comment","Report","report",true):"");
+            (["police","crash","hazard","closure","camera"].some(reportShown)?button("report","add_comment","Report","report",true):"")+
+            (drive.follow?"":button("recenter","navigation","Recenter","recenter",true));
         let speedo=$(".speedo");
         if(!speedo){speedo=document.createElement("div");speedo.className="speedo";field.append(speedo);}
         // One unit for the whole route (mph where its limits are in mph), and a smoothed speed: a speed from two
@@ -1418,17 +1505,23 @@
         // Another sheet (search along the route, a report, a card) stays open while the banner and the map update.
         if(drive.sheet && drive.sheet!=="main"){render();return;}
         people?.tripUpdate?.({eta:Date.now()+time*1000,metres:left});
-        panel(duration(time),metres(left)+" · "+clock(time),
-            button("stop-guide","close","Exit","exit")+button("steps","format_list_numbered","Steps")+button("along","search","Along route")+
-            (people?button("person-trip","share_location",people.tripActive?.()?"ETA shared":"Share ETA"):""),
-            offer+'<p class="drive-note'+(late?" late":"")+'">'+escape(trafficNote())+'</p>');
+        // The bottom bar: the time left and Exit. Tap or swipe up the time for add stop, share ETA, steps and the
+        // route overview (Google Maps).
+        panel(duration(time),metres(left)+" · "+clock(time)+(people?.tripActive?.()?" · ETA shared":""),
+            button("stop-guide","close","Exit","exit"),
+            offer+etaMore(button("along","add_location_alt","Add stop","item")+
+                (people?button("person-trip","share_location",people.tripActive?.()?"ETA shared":"Share ETA","item"):"")+
+                button("steps","format_list_numbered","Steps","item")+button("overview","route","Route overview","item"))+
+            '<p class="drive-note'+(late?" late":"")+'">'+escape(trafficNote())+'</p>',false,{noClose:true});
+        etaBar();
         render();
     }
     // Search along the route ahead: places within 1 km of it, with the time the detour adds.
     async function alongPanel(text=""){
         if(drive)drive.sheet="along";
         const kinds=[["Gas","local_gas_station"],["Food","restaurant"],["Coffee","local_cafe"],["Rest stops","airline_seat_recline_normal"],["EV charging","ev_station"],["Parking","local_parking"]];
-        panel("Search along route","Ahead on your route",button(tracking?"back-drive":"explore","arrow_back","Back"),
+        // The X goes back to the drive (it never ends it); before Start, Back goes to the directions.
+        panel("Search along route","Ahead on your route",tracking?"":button("explore","arrow_back","Back"),
             '<div class="chips along">'+kinds.map(([k,i])=>button("along-"+k,i,k)).join("")+'</div><div id="along-results">'+(text?"<p>Searching…</p>":"")+'</div>');
         if(text)alongSearch(text);
     }
@@ -1518,7 +1611,7 @@
     function reportPanel(){
         if(drive)drive.sheet="report";
         const types=["police","crash","hazard","closure","camera"].filter(reportShown);
-        panel("What do you see?","Reported at your position for other drivers",button("back-drive","close","Cancel"),
+        panel("What do you see?","Reported at your position for other drivers","",
             '<div class="report-grid">'+types.map(t=>'<button type="button" class="big" data-act="send-'+t+'">'+icon(reportIcons[t])+escape(dangerZone(t)?"Danger zone":reportNames[t])+'</button>').join("")+'</div>');
     }
     async function sendReport(type){
@@ -1561,11 +1654,11 @@
         if(key.startsWith("rep-yes-"))return voteReport(key.slice(8),true);
         if(key.startsWith("rep-no-"))return voteReport(key.slice(7),false);
         switch(key){
-        case "along":return alongPanel();
+        case "along":field.classList.remove("eta-open");return alongPanel();
         case "add-stop":return addStop(trip?.pending);
         case "report":return reportPanel();
         case "back-drive":if(drive)drive.sheet="main";return driving()?driveView():explore();
-        case "overview":if(drive){drive.follow=false;field.classList.remove("follow");bearing=0;fit(itinerary.line.slice());driveView();}return;
+        case "overview":field.classList.remove("eta-open");if(drive){drive.follow=false;field.classList.remove("follow");bearing=0;fit(itinerary.line.slice());driveView();}return;
         case "recenter":if(drive){drive.follow=true;field.classList.add("follow");driveView();}return;
         case "take-faster":if(drive?.offer){const r=drive.offer.route;drive.offer=null;itinerary=trip.routes.drive=r;newDrivePlan(r,false);toast("Faster route");driveView();}return;
         case "skip-faster":if(drive){drive.offer={saves:0,skipped:true};drive.offer=null;drive.offerAt=Date.now()+240000;driveView();}return;
@@ -2029,8 +2122,10 @@
             const where=request.gps?"My location":area?"This area":"Map center";
             const searching=status==="Searching…";
             panel(title,[where,radius?"Within "+metres(radius):"",rows||searching?status:"Nothing found"+(status?" · "+status:"")].filter(Boolean).join(" · "),"",
-                button("near-gps","my_location","Near me")+button("all-maps","search","Search all maps")+(ranked.length?sortChips():"")+
-                (rows||'<p>'+(searching?"Searching…":ranked.length?"None of these places is open now by its mapped hours.":"No matching places nearby.")+'</p>'),true);
+                // Near me only when the list is not already around you; Search all maps at the end of the list.
+                (request.gps?"":button("near-gps","my_location","Near me"))+(ranked.length?sortChips():"")+
+                (rows||'<p>'+(searching?"Searching…":ranked.length?"None of these places is open now by its mapped hours.":"No matching places nearby.")+'</p>')+
+                button("all-maps","search","Search all maps","item more-results"),true);
             render();
         }
         resort=show;
@@ -2175,6 +2270,7 @@
         select(best);
         if(best.note)toast(best.note+(status?" · "+status:""));
     }
+    const widened=new Set();
     async function nearbyPlaces(text,origin=center,useGPS=false){
         clearTimeout(searchTimer);
         if(localMap.isAddress?.(text))return addressResults(text);
@@ -2217,8 +2313,9 @@
             const rows=results.map((p,i)=>placeRow(p,i,ranked && p.drive!=null?escape(duration(p.drive)):metres(p.gap),ranked && p.drive!=null?metres(p.gap):"")).join("");
             const searching=status==="Searching…";
             panel(title,(useGPS?"My location":"Visible map")+" · "+(rows||searching?(ranked?"By drive time":status||"Straight line"):"Nothing found"+(status?" · "+status:"")),"",
-                button("near-gps","my_location","Near me")+button("all-maps","search","Search all maps")+(pool.length?sortChips():"")+
-                (rows||'<p>'+(status==="Searching…"?status:pool.length?"None of these places is open now by its mapped hours.":"No matches in this view. Tap Search all maps to look farther.")+'</p>'),true);
+                (useGPS?"":button("near-gps","my_location","Near me"))+(pool.length?sortChips():"")+
+                (rows||'<p>'+(status==="Searching…"?status:pool.length?"None of these places is open now by its mapped hours.":"No matches in this view. Tap Search all maps to look farther.")+'</p>')+
+                button("all-maps","search","Search all maps","item more-results"),true);
             render();
         }
         resort=()=>show(shownStatus);
@@ -2231,7 +2328,10 @@
                 if(near.length && await driveTimes(origin,near) && current()){ranked=true;show(status);}
             }catch(_){}
         };
-        const finish=status=>{finished=true;clearTimeout(guard);show(status);rank(status);};
+        // A name with no match in view: search every map at once (Google Maps searches farther by itself), so the
+        // person needs no "Search all maps" tap. A kind of place (coffee, gas) stays in view.
+        const widen=()=>{if(!pool.length && !localMap.category(text) && near===request && !widened.has(text)){widened.add(text);$("input")?.blur();search(text,true,false,true);return true;}return false;};
+        const finish=status=>{finished=true;clearTimeout(guard);if(widen())return;show(status);rank(status);};
         const guard=setTimeout(()=>{if(!finished)finish(pool.length?"Results so far · Some maps did not answer":"Nothing found in time · Some maps did not answer");},window.mapSearchLimit||12000);
         const [w,s,e,n]=bounds;
         if(!localMap.category(text) && text.trim().length>=3){
@@ -2439,14 +2539,37 @@
         }
         if(current())signal(seen.size || results.length?"U01":"U00");
     }
+    // Settings (the menu in the search bar). The app's own pages cannot open prompt() on Android: an endpoint is typed
+    // in the sheet.
+    function settingsPanel(){
+        tab="explore";
+        panel("Settings","Map, voice, search and traffic",button("data","offline_pin","Offline maps"),
+            button("toggle-stream","cloud","Stream map · "+(streaming?"On":"Off"),"item")+
+            '<small>Streaming saves recent tiles and sends visible map areas to Overture on AWS.</small>'+
+            button("toggle-traffic","traffic","Share anonymous speeds · "+(localStorage.getItem("map.traffic.share")==="on"?"On":"Off"),"item")+
+            '<small>While you drive, the app sends your server the speed on each whole road segment, never the first or last of a trip, with no account or device. Other drivers see traffic from it.</small>'+
+            button("search-provider","search","Global search · "+(localStorage.getItem("map.searchProvider")?"Configured":"Device index"),"item")+
+            button("speed-provider","traffic","Traffic endpoint · "+(localStorage.getItem("map.speedProvider")?"Configured":"Off"),"item")+
+            button("voice-model","volume_up","Offline voice","item")+button("credits","info","Data licenses","item")+
+            button("clear-stream","delete_sweep","Clear browsing cache","item")+button("account","manage_accounts","Sharing account","item"));
+    }
     function setProvider(key,label){
-        const v=prompt(label+" · HTTPS endpoint. Leave blank to disable.",localStorage.getItem(key)||"");
-        if(v===null)return;
-        if(!v.trim())localStorage.removeItem(key);
-        else if(discovery.provider(v.trim()))localStorage.setItem(key,v.trim());
-        else return toast("Enter an HTTPS endpoint without credentials.");
-        if(key==="map.speedProvider")clearTraffic(trip);else queryController?.abort();
-        regions();
+        const name=key==="map.speedProvider"?"Traffic endpoint":"Global search";
+        panel(name,label,button("provider-save","check","Save","primary")+button("settings","arrow_back","Back"),
+            '<form class="provider-form"><input type="url" id="provider-url" inputmode="url" autocomplete="off" placeholder="https://" aria-label="'+attr(name)+' HTTPS endpoint" value="'+attr(localStorage.getItem(key)||"")+'"></form>'+
+            '<p>Type an HTTPS endpoint, then tap Save. Leave it blank and Save to turn it off.</p>');
+        const save=()=>{
+            const v=($("#provider-url")?.value||"").trim();
+            if(!v)localStorage.removeItem(key);
+            else if(discovery.provider(v))localStorage.setItem(key,v);
+            else return toast("Enter an HTTPS endpoint without credentials.");
+            if(key==="map.speedProvider")clearTraffic(trip);else queryController?.abort();
+            toast(v?name+" saved":name+" off");
+            settingsPanel();
+        };
+        $(".provider-form").onsubmit=e=>{e.preventDefault();save();};
+        $('[data-act="provider-save"]').onclick=e=>{e.stopPropagation();save();};
+        $("#provider-url").focus();
     }
     async function branches(text,origin,bounds){
         if(!retail){
@@ -2778,11 +2901,10 @@
                 $("input").value=nearRequest.text;
                 return nearRequest.places?placeResults(nearRequest.text,{origin:gps}):nearbyPlaces(nearRequest.text,gps,true);
             }
+            // At start the map only centres on you (Google Maps): no card. Tap the blue dot or Locate for it.
             if(startup){
-                picked={name:"My location",kind:"GPS ±"+metres(accuracy),point:gps};
-                explore();
-                panel("My location",regionName+" · "+label,
-                    button("share","share","Share pin")+hereActions());
+                picked=null;explore();
+                const line=$(".content small");if(line)line.textContent="Long-press the map to drop a pin";
             }else select({name:"My location",kind:"GPS ±"+metres(accuracy),point:gps});
         },failed,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
     }
@@ -2821,7 +2943,10 @@
     function guideService(route,reroute=false){
         trackRecorder.mute?.(muted);
         const drive=route.mode==="drive";
-        trackRecorder.guide({line:route.line.map(p=>degrees(p)),metres:route.metres,mode:route.mode||"walk",seconds:seconds(route),reroute,
+        // kx: this map's metres per degree of longitude. The service measures along the route in the same metres as the
+        // step offsets; with its own scale it fell 100 m behind on an 80 km drive and a cue came 7 s late.
+        const p0=route.line[0],kx=p0?project(degrees(p0)[0],degrees(p0)[1]+1)[0]-p0[0]:0;
+        trackRecorder.guide({line:route.line.map(p=>degrees(p)),metres:route.metres,mode:route.mode||"walk",seconds:seconds(route),reroute,kx:Math.abs(kx),
             steps:route.steps.map(s=>({offset:s.offset,label:s.label,name:String(s.name||""),cue:s.cue})),
             ...(drive?{cues:driveGuide.cueList(route,picked?.point),parts:(route.parts||[]).filter(p=>p.seg).map(p=>[Math.round(p.offset),p.seg])}:{})});
     }
@@ -2915,6 +3040,8 @@
         if(key.startsWith("sos-")){if(key==="sos-open"||key==="sos-position"){tab="people";$("input")?.blur();field.classList.add("people-open");}return sos?.handle(key.slice(4));}
         if(/^(alt-|avoid-|along|alongpick-|send-|rep-yes-|rep-no-)/.test(key) || ["add-stop","report","back-drive","overview","recenter","take-faster","skip-faster","retry-drive","arrive-parking","drive-start","drive-notify"].includes(key))return driveAction(key);
         if(key==="close" && field.classList.contains("people-open"))return explore();
+        // During a drive the X of a sheet (search along the route, a report, a card) goes back to the drive.
+        if(key==="close" && driving())return driveAction("back-drive");
         if(outside && key==="saved")leaveOverview();
         if(key==="all-maps"){
             const query=(near?.text||$("input").value).replace(/ near me$/i,"");
@@ -2958,6 +3085,7 @@
         if(key==="alert-close"){$(".alert").hidden=true;return;}
         if(key==="update-open"){$(".alert").hidden=true;return regions();}
         if(key==="hike")return openHike();
+        if(key==="eta-more"){const open=!field.classList.contains("eta-open");field.classList.toggle("eta-open",open);const row=$(".eta-row");row?.setAttribute("aria-expanded",String(open));row?.setAttribute("aria-label",(open?"Hide":"Show")+" trip options");return;}
         switch(key){
         case "mode-drive":case "mode-walk":case "mode-bike":{
             const m=key.slice(5);
@@ -2971,6 +3099,14 @@
             trip=null;itinerary=null;picked=null;from=null;
             destination={...a,name:a.name==="My location"?"My location":a.name};
             return routeFrom({...b});
+        }
+        case "trip-from":case "trip-to":{
+            // Change one end: the other end stays; search or tap the map for the new one (the "Choose" sheets).
+            if(!trip || tracking)return;
+            const a=trip.from,b=trip.to;
+            trip=null;itinerary=null;picked=null;from=null;
+            if(key==="trip-from"){destination={...b};explore();return toast("Search or tap the map for the start.");}
+            from={...a};explore();return toast("Search or tap the map for the destination.");
         }
         case "trip-stop":
             if(!trip || tracking)return;
@@ -3019,7 +3155,10 @@
         case "route-from":
             from=picked;picked=null;$("input").value="";explore();render();return;
         case "directions":
-            destination=picked;picked=null;$("input").value="";explore();return routeGPS();
+            // From is My location (Google Maps): straight to the route with a fresh fix, no "Choose a start" sheet.
+            destination=picked;picked=null;$("input").value="";
+            // While a fresh fix comes: the directions are on their way. "Choose a start" only when there is no fix.
+            panel("Getting directions","My location → "+destination.name,button("cancel-start","close","Cancel"));return routeGPS();
         case "route-gps":return routeGPS();
         case "cancel-start":{
             locationRequest++;$(".notice").textContent="";
@@ -3029,7 +3168,7 @@
             return explore();
         }
         case "close":
-            if(outside && $(".content h2").textContent==="My location")return panel("Explore","Tap the map to drop a pin");
+            if(outside && $(".content h2").textContent==="My location")return panel("Explore","Long-press the map to drop a pin");
             if(field.classList.contains("searching")){
                 $("input").blur();$("input").value="";return explore();
             }
@@ -3055,12 +3194,13 @@
         case "clear-stream":
             if(stream)stream.clear().then(()=>toast("Browsing cache cleared. Downloads kept."),()=>toast("Could not clear browsing cache."));
             return;
+        case "settings":return settingsPanel();
         case "toggle-traffic":
-            localStorage.setItem("map.traffic.share",localStorage.getItem("map.traffic.share")==="on"?"off":"on");return regions();
+            localStorage.setItem("map.traffic.share",localStorage.getItem("map.traffic.share")==="on"?"off":"on");return settingsPanel();
         case "toggle-stream":
             streaming=!streaming;moved=streaming;
             if(!streaming){queryController?.abort();clearTraffic(trip);}
-            localStorage.setItem("map.stream",streaming?"on":"off");render();return regions();
+            localStorage.setItem("map.stream",streaming?"on":"off");render();return settingsPanel();
         case "size-3":case "size-6":case "size-12":case "size-24":
             return confirmDownload({...candidate,km:Number(key.slice(5))});
         case "get-area":return startDownload();
@@ -3127,7 +3267,7 @@
             if(!drive || !itinerary || !picked)return null;
             const r=itinerary,left=Math.max(0,r.metres-(drive.along||0)),time=left*r.seconds/Math.max(1,r.metres);
             const [lat,lon]=degrees(picked.point),line=r.line||[],step=Math.max(1,Math.ceil(line.length/400));
-            return {name:picked.name||"the destination",lat,lon,eta:Date.now()+time*1000,metres:left,
+            return {name:goalName(picked),lat,lon,eta:Date.now()+time*1000,metres:left,
                 route:line.filter((_,i)=>i%step===0||i===line.length-1).map(q=>degrees(q).map(v=>Math.round(v*1e5)/1e5))};
         },
         // People's sheet over the drive (choosing who sees the ETA): the drive's own sheet waits, then comes back
@@ -3165,11 +3305,29 @@
     }
     function gestures(canvas){
         const fingers=new Map();
-        let tap, span;
+        let tap, span, hold=null, lastTap=null;
+        // Long-press drops a pin (Google Maps). Android's WebView also sends contextmenu on a long press.
+        const dropPin=(x,y)=>{
+            clearTimeout(hold);hold=null;tap=null;
+            if(hikeMode || planning || tracking)return;
+            navigator.vibrate?.(20);
+            select({point:world(x,y),name:"Dropped pin",kind:"Coordinates"});
+        };
+        canvas.oncontextmenu=e=>{e.preventDefault();if(fingers.size<=1)dropPin(e.clientX,e.clientY);};
+        // Mouse wheel and double-tap zoom, as on the web map; pinch with two fingers.
+        const zoomAt=(x,y,k)=>{
+            const before=world(x,y);
+            zoom=Math.max(.000035,Math.min(6,zoom*k));
+            const after=world(x,y);center=center.map((v,i)=>v+before[i]-after[i]);
+            moved=true;overview=false;bound();render();
+        };
+        canvas.onwheel=e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.5:1/1.5);};
+        canvas.ondblclick=e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,2);};
         canvas.onpointerdown=e=>{
             locationRequest++;
             canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY]);
             tap=fingers.size===1?[e.clientX,e.clientY]:null;
+            clearTimeout(hold);hold=tap?setTimeout(()=>{if(tap)dropPin(...tap);},550):null;
             if(fingers.size===2)span=distance(...fingers.values());
             // In the hike planner, a finger on a numbered point drags that point instead of the map.
             dragging=null;
@@ -3188,7 +3346,7 @@
             if(drive?.follow && fingers.size){drive.follow=false;field.classList.remove("follow");driveView();}
             gesture??={center:center.slice(),zoom};
             const p=[e.clientX,e.clientY]; fingers.set(e.pointerId,p);
-            if(tap&&distance(tap,p)>6)tap=null;
+            if(tap&&distance(tap,p)>6){tap=null;clearTimeout(hold);hold=null;}
             if(fingers.size===1)center=center.map((v,i)=>v+(old[i]-p[i])/zoom);
             if(fingers.size===2){
                 const [a,b]=fingers.values(), next=distance(a,b);
@@ -3202,9 +3360,10 @@
             fingers.delete(e.pointerId);
             if(!fingers.size && gesture){gesture=null;render();}
         }
-        canvas.onpointercancel=e=>{release(e);tap=null;};
+        canvas.onpointercancel=e=>{release(e);tap=null;clearTimeout(hold);hold=null;};
         canvas.onpointerup=e=>{
             const moving=dragging;dragging=null;
+            clearTimeout(hold);hold=null;
             release(e);
             if(hikeMode && moving!==null && !tap){hikeUpdate();return showHike();}
             if(!tap){if(planning)updateSelection();return;}
@@ -3232,10 +3391,17 @@
                 }
                 return;
             }
-            if(outside || !inside(p))return select({point:p,name:"Dropped pin",kind:"Coordinates"});
+            // A sheet that asks for a point (a start, a destination, a stop, a compass point): a tap gives it.
+            const asking=destination || (from && !itinerary) || trip?.adding || compassAim;
+            // The blue dot: My location, with Share, Text my position and Compass.
+            if(!asking && gps && !itinerary && distance(pixel(gps),tapPoint)<26)
+                return select({point:gps.slice(),name:"My location",kind:"GPS"});
             let found=null,gap=16/zoom;
-            for(const point of api.points){const d=distance(p,point.point); if(d<gap){found=point;gap=d;}}
-            select(found||{point:p,name:"Dropped pin",kind:"Coordinates"});
+            if(!outside && inside(p))for(const point of api.points){const d=distance(p,point.point); if(d<gap){found=point;gap=d;}}
+            if(found || asking)return select(found||{point:p,name:"Dropped pin",kind:"Coordinates"});
+            // A tap on an empty part of the map closes the card (Google Maps); a long press drops a pin.
+            if(picked && !itinerary){picked=null;return explore();}
+            if(outside && $(".content h2")?.textContent==="My location")return panel("Explore","Long-press the map to drop a pin");
         };
     }
     function voiceModel(){
@@ -3381,6 +3547,13 @@
         try{result=await tripCheckRoute(route);}catch(error){problem=String(error?.message||error).slice(0,200);}
         if(route!==itinerary)return false;
         if(result?.ok){route.checked=true;return true;}
+        // A drive with the network and streaming on starts at once, as in Google Maps: the route and its voice are
+        // already on the phone, and the map streams on the way. A walk or a hike keeps the check (no signal there).
+        if(result && route.mode==="drive" && streaming && navigator.onLine!==false){
+            route.checked=true;
+            setTimeout(()=>toast("Not downloaded: the map streams on the way."),1500);
+            return true;
+        }
         tripMissing={route,result,waiting:false};
         const back=button("explore","arrow_back","Back");
         if(!result){
@@ -3671,17 +3844,7 @@
             '<div id="installed"></div>'+
             (activeId.startsWith("[")?button("remove-region","delete","Remove current map"):"")+
             '<details><summary>Included sample maps</summary><div id="samples"></div></details>'+
-            button("voice-model","volume_up","Offline voice","item")+
-            '<details><summary>Map settings</summary>'+
-            button("search-provider","search","Global search · "+(localStorage.getItem("map.searchProvider")?"Configured":"Device index"))+
-            button("speed-provider","traffic","Traffic · "+(localStorage.getItem("map.speedProvider")?"Configured":"Off"))+
-            button("toggle-stream","cloud","Stream map · "+(streaming?"On":"Off"))+
-            '<small>Streaming saves recent tiles and sends visible map areas to Overture on AWS.</small>'+
-            button("toggle-traffic","traffic","Share anonymous speeds · "+(localStorage.getItem("map.traffic.share")==="on"?"On":"Off"))+
-            '<small>While you drive, the app sends your server the speed on each whole road segment, never the first or last of a trip, with no account or device. Other drivers see traffic from it.</small>'+
-            '<input id="map-file" type="file" accept=".json,application/json" hidden>'+
-            button("credits","info","Data licenses")+
-            button("clear-stream","delete_sweep","Clear browsing cache")+button("import","file_open","Import file")+button("account","person","Sharing account")+"</details>");
+            '<input id="map-file" type="file" accept=".json,application/json" hidden>'+button("import","file_open","Import file","item")+button("settings","settings","Settings","item"));
         const target=$("#installed");
         const input=$("#region-query"),matches=$("#region-options");
         input.oninput=async()=>{
@@ -3804,19 +3967,27 @@
         }
         field.innerHTML='<canvas aria-label="Street map of central Florence"></canvas><div id="people-pins"></div><div class="top"><form>'+icon("search")+
             '<input aria-label="Search Florence" type="search" placeholder="Search Florence" autocomplete="off">'+button("mic","mic","Voice search","",false)+
-            issueMenu()+'</form>'+
-            '<div class="chips">'+button("data","offline_pin","Maps")+button("find-Gas","local_gas_station","Gas")+button("find-Food","restaurant","Food")+
+            appMenu()+'</form>'+
+            // Category chips only search, as in Google Maps; the rest of the app is behind the menu in the search bar.
+            '<div class="chips">'+button("find-Gas","local_gas_station","Gas")+button("find-Food","restaurant","Food")+
             button("find-Coffee","local_cafe","Coffee")+button("find-Grocery","local_grocery_store","Grocery")+button("find-Parking","local_parking","Parking")+
-            button("find-EV charging","ev_station","EV charging")+button("find-Trails","hiking","Trails")+button("find-Water","water_drop","Water")+button("hike","route","Plan hike")+button("track","fiber_manual_record","Record")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
+            button("find-EV charging","ev_station","EV charging")+button("find-Trails","hiking","Trails")+button("find-Water","water_drop","Water")+button("find-Hot springs","hot_tub","Hot springs")+button("find-Museum","museum","Museums")+'</div></div>'+
             button("near-center","refresh","Search this area","area-refresh")+
-            '<aside class="rail">'+button("gps","my_location","Locate","round",false)+button("plus","add","Zoom in","round",false)+button("minus","remove","Zoom out","round",false)+button("home","center_focus_strong","Reset","round",false)+(compass?button("compass","explore","Compass","round",false):"")+(sos?.available?'<button type="button" class="round sos-rail" aria-label="SOS" data-act="sos-open">SOS</button>':"")+'</aside>'+
+            // Pinch or double-tap to zoom, as in Google Maps: no zoom buttons. SOS stays one tap away on the map.
+            '<aside class="rail">'+(sos?.available?'<button type="button" class="round sos-rail" aria-label="SOS" data-act="sos-open">SOS</button>':"")+button("gps","my_location","Locate","round",false)+'</aside>'+
             '<section class="panel"><div class="ruler"></div><span class="tile-state" hidden></span><div class="credit">© OpenStreetMap contributors · Overture · ANNCSU</div><div class="notice" role="status"></div><div class="alert" role="alert" hidden></div><button type="button" class="sheet-grip" aria-label="Show list" aria-expanded="false"><span></span></button><div class="content"></div><nav>'+
             button("explore","explore","Explore")+button("saved","bookmarks","Saved")+'<button type="button" data-act="people">'+icon("group")+'<span id="people-status">People</span></button></nav></section>';
         $("canvas").setAttribute("aria-label","Street map of "+regionName);
         $("input").placeholder="Search places, addresses or maps";
         $("input").setAttribute("aria-label","Search places, addresses or maps");
         if(data.region)$(".credit").textContent="© OpenStreetMap contributors · Overture · Maps";
-        field.onclick=e=>{const b=e.target.closest("[data-act]");if(b)action(b.dataset.act);};
+        field.onclick=e=>{
+            const b=e.target.closest("[data-act]");
+            // A menu item closes the menu; a tap outside the open menu closes it too.
+            const menu=$(".app-menu");
+            if(menu?.open && (b || !e.target.closest(".app-menu")))menu.open=false;
+            if(b)action(b.dataset.act);
+        };
         if(trackNotice){const text=trackNotice;trackNotice=null;setTimeout(()=>toast(text));}
         $("form").onsubmit=e=>{e.preventDefault();stopVoice();$("input").blur();search($("input").value);};
         $("input").oninput=e=>{locationRequest++;stopVoice();if(e.target.value.trim().length>=2)search(e.target.value,false); else explore();};

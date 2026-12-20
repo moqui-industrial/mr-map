@@ -73,7 +73,7 @@ test("Start: the turn, the speed and the arrival show; cues come 4-30 s before t
     const logs=[],info=console.info;
     console.info=(...a)=>{logs.push(String(a[0]));};
     try{
-        get('[data-act="clear"]')?.click();
+        get('[data-act="close"]')?.click();
         const input=get("input");
         // Street 0 (the fast road) east for 1 km, then right onto Avenue 2.
         input.value=(LAT-5*D)+", "+(LON+2*D);input.dispatchEvent(new Event("input"));
@@ -107,7 +107,7 @@ test("Start: the turn, the speed and the arrival show; cues come 4-30 s before t
     }finally{console.info=info;}
 });
 test("Arrival: the side of the destination, then Parking nearby",async()=>{
-    get('[data-act="clear"]')?.click();
+    get('[data-act="close"]')?.click();
     const input=get("input");
     input.value=LAT+", "+(LON+5*D);input.dispatchEvent(new Event("input"));
     get('[data-act="pick0"]').click();
@@ -131,7 +131,7 @@ test("Traffic and reports from the server: route colors and times, police activi
         return real(path,opt);
     };
     try{
-        get('[data-act="clear"]')?.click();
+        get('[data-act="close"]')?.click();
         const input=get("input");
         input.value=(LAT-D)+", "+(LON+2*D);input.dispatchEvent(new Event("input"));
         get('[data-act="pick0"]').click();
@@ -154,7 +154,7 @@ test("Traffic and reports from the server: route colors and times, police activi
 });
 test("Search along the route: a place near the route ahead with the time it adds, then Add stop keeps guidance on",async()=>{
     get('[data-act="stop-guide"]')?.click();
-    get('[data-act="clear"]')?.click();
+    get('[data-act="close"]')?.click();
     const input=get("input");
     input.value=(LAT-5*D)+", "+(LON+5*D);input.dispatchEvent(new Event("input"));
     get('[data-act="pick0"]').click();

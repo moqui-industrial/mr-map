@@ -41,7 +41,8 @@ test("Find nearby coffee offline, zoom, pan and open directions from an area res
     assert.equal(get(".content").clientHeight,beforeExpand);
     assert.equal(get("h2").textContent,"Coffee");
     assert.ok(!get('[data-act^="radius-"]'));
-    click("near-gps");
+    // Near me shows only when the list is not already around the person.
+    get('[data-act="near-gps"]')?.click();
     assert.ok(get(".content small").textContent.includes("My location"));
     const canvas=get("canvas"),capture=canvas.setPointerCapture;
     try{
@@ -51,7 +52,7 @@ test("Find nearby coffee offline, zoom, pan and open directions from an area res
     }finally{canvas.setPointerCapture=capture;}
     click("near-center");
     assert.ok(get(".content small").textContent.includes("Visible map"));
-    for(let i=0;i<4;i++)click("minus");
+    for(let i=0;i<4;i++)(()=>{const c=document.querySelector("#field canvas");c.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:c.clientWidth/2,clientY:c.clientHeight*.44,cancelable:true}));})();
     await new Promise(requestAnimationFrame);
     assert.ok(get(".area-refresh").getBoundingClientRect().width>0);
     click("near-center");
@@ -69,7 +70,7 @@ test("Find nearby coffee offline, zoom, pan and open directions from an area res
     input.value="restaurants";input.dispatchEvent(new Event("input"));
     assert.equal(get("h2").textContent,"Restaurants");
     assert.ok(get(".item strong"));
-    for(let i=0;i<3;i++)click("minus");
+    for(let i=0;i<3;i++)(()=>{const c=document.querySelector("#field canvas");c.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:c.clientWidth/2,clientY:c.clientHeight*.44,cancelable:true}));})();
     await new Promise(requestAnimationFrame);
     input.value="Gilli";input.dispatchEvent(new Event("input"));
     click("near-name");

@@ -10,11 +10,11 @@ test("Zoom out past the Provo boundary with Trails open and choose a complete se
     click("find-Trails");await tick();
     const scale=()=>get(".ruler").textContent;
     const initial=scale();
-    for(let i=0;i<12;i++)click("minus");
+    for(let i=0;i<12;i++)(()=>{const c=document.querySelector("#field canvas");c.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:c.clientWidth/2,clientY:c.clientHeight*.44,cancelable:true}));})();
     await tick();
     assert.ok(scale()!==initial && scale().includes("km"),scale());
     assert.equal(get("h2").textContent,"Trails");
-    for(let i=0;i<12;i++)click("plus");
+    for(let i=0;i<12;i++)(()=>{const c=document.querySelector("#field canvas");c.dispatchEvent(new WheelEvent("wheel",{deltaY:-100,clientX:c.clientWidth/2,clientY:c.clientHeight*.44,cancelable:true}));})();
     await tick();assert.equal(scale(),initial);
     click("data");click("plan-center");click("size-12");
     assert.ok(get(".content small").textContent.includes("12 × 12 km"));
@@ -149,7 +149,8 @@ test("Drop pins and search for springs without starting a download outside walki
     const canvas=get("canvas"),capture=canvas.setPointerCapture;
     const event={pointerId:1,clientX:195,clientY:342};
     canvas.setPointerCapture=()=>{};
-    try{canvas.onpointerdown(event);canvas.onpointerup(event);}finally{canvas.setPointerCapture=capture;}
+    // A long press drops a pin (a tap on an empty map closes the card): Android's WebView sends contextmenu.
+    try{canvas.oncontextmenu({...event,preventDefault(){}});}finally{canvas.setPointerCapture=capture;}
     assert.equal(get("h2").textContent,"Dropped pin");
     assert.ok(!field.classList.contains("planning"));
     const input=get("input");
@@ -210,7 +211,7 @@ test("Find a nearby retail branch across map boundaries before a distant offline
 });
 test("Find a business outside the visible walking map by name and city with streaming off",async()=>{
     const get=s=>document.querySelector("#field "+s);
-    get('[data-act="data"]').click();
+    get('[data-act="settings"]').click();
     const toggle=get('[data-act="toggle-stream"]');
     if(toggle.textContent.includes("On"))toggle.click();
     assert.equal(localStorage.getItem("map.stream"),"off");

@@ -22,7 +22,7 @@ const click=act=>{const b=get('[data-act="'+act+'"]');assert.ok(b,"no button "+a
 const named=(sel,name)=>[...field.querySelectorAll(sel)].find(b=>b.querySelector("span:not(.icon)")?.firstChild?.textContent===name);
 const rowOf=name=>named('[data-act^="bmopen-"]',name);
 async function place(lat,lon){
-    get('[data-act="clear"]')?.click();
+    get('[data-act="close"]')?.click();
     const input=get("input");
     input.value=lat+", "+lon;input.dispatchEvent(new Event("input"));
     await waitFor(()=>get('[data-act="pick0"]'));

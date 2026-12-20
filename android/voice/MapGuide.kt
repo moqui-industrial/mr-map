@@ -36,11 +36,14 @@ private const val DRIVE_CHANNEL = "driving-guidance"
 
 /** A route to follow, in degrees, with its spoken steps. */
 internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps: List<JSONObject>, val metres: Double, val mode: String = "walk",
-        val seconds: Double = 0.0, val cues: List<JSONObject> = emptyList(), val reroute: Boolean = false, val parts: JSONArray = JSONArray()) {
+        val seconds: Double = 0.0, val cues: List<JSONObject> = emptyList(), val reroute: Boolean = false, val parts: JSONArray = JSONArray(),
+        pageKx: Double = Double.NaN) {
     @Volatile var alerts: List<JSONObject> = emptyList()
-    // Local metres around the first point; good to well under 1 % over a day's walk.
+    // Local metres: the page's own metres per degree of longitude when it sends them, so the distance along the route
+    // matches the step and cue offsets the page measured (one scale from the start point fell 100 m behind on an
+    // 80 km drive); else the scale at the first point.
     private val lat0 = lat[0]
-    private val kx = 111320.0 * cos(lat0 * PI / 180)
+    private val kx = if (pageKx.isFinite() && pageKx > 1000 && pageKx < 112000) pageKx else 111320.0 * cos(lat0 * PI / 180)
     val x = DoubleArray(lat.size) { (lon[it] - lon[0]) * kx }
     val y = DoubleArray(lat.size) { (lat[it] - lat0) * 111110.0 }
     fun local(la: Double, lo: Double) = doubleArrayOf((lo - lon[0]) * kx, (la - lat0) * 111110.0)
@@ -73,7 +76,7 @@ internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps:
             val cues = o.optJSONArray("cues") ?: JSONArray()
             return GuideRoute(la, lo, (0 until min(steps.length(), 5000)).map { steps.getJSONObject(it) }, o.optDouble("metres", 0.0), mode,
                 o.optDouble("seconds", 0.0), (0 until min(cues.length(), 5000)).map { cues.getJSONObject(it) }, o.optBoolean("reroute"),
-                o.optJSONArray("parts") ?: JSONArray())
+                o.optJSONArray("parts") ?: JSONArray(), o.optDouble("kx", Double.NaN))
         }
     }
 }
@@ -312,7 +315,7 @@ internal object GuideControl {
 internal object CueDistances {
     fun advance(mode: String, speed: Double): List<Int> = when (mode) {
         "drive" -> if (speed > 22) listOf(1000, 300) else if (speed > 14) listOf(500, 200) else listOf(300, 100)
-        "bike" -> listOf(200, 50)
+        "bike" -> listOf(100)
         else -> listOf(50)
     }
     fun now(mode: String, speed: Double) = when (mode) { "drive" -> max(25.0, speed * 2.5); "bike" -> 15.0; else -> 10.0 }
@@ -516,6 +519,8 @@ class MapGuide : Service(), LocationListener {
     private var lock: PowerManager.WakeLock? = null
     private var along = 0.0
     private var misses = 0
+    // The car reached the driving route once (a reroute starts on it, so it stays joined).
+    private var joined = false
     private var off = false
     private var lastWarning = 0L
     private var cursor = 1
@@ -524,6 +529,11 @@ class MapGuide : Service(), LocationListener {
     private val notifications get() = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
     override fun onBind(intent: Intent?) = null
 
+    private fun sosHold(flags: Int): PendingIntent {
+        val hold = (packageManager.getLaunchIntentForPackage(packageName) ?: Intent(this, MainActivity::class.java))
+            .setAction(LocationShare.ACTION_EXTRA).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(this, GUIDE_NOTICE + 1, hold, flags)
+    }
     private fun notice(text: String, title: String? = null): Notification {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(this, GUIDE_NOTICE, Intent(this, MainActivity::class.java)
@@ -537,7 +547,10 @@ class MapGuide : Service(), LocationListener {
             .setContentText(text + power).setSmallIcon(android.R.drawable.ic_menu_directions)
             .setCategory(Notification.CATEGORY_NAVIGATION).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, if (driving) "Exit" else "Stop", stop).build()).build()
+            .addAction(Notification.Action.Builder(null, if (driving) "Exit" else "Stop", stop).build())
+            // SOS from the lock screen during guidance or a recording: the same hold screen as the sharing notification
+            // (MapSos.opened, over the lock screen). Holding it 3 s sends; a tap alone sends nothing.
+            .addAction(Notification.Action.Builder(null, "SOS", sosHold(flags)).build()).build()
     }
     private var drive: DriveCues? = null
     private val ticker = Handler(Looper.getMainLooper())
@@ -622,7 +635,7 @@ class MapGuide : Service(), LocationListener {
     private var reroutedAt = 0L
     internal fun guide(next: GuideRoute) {
         val replaced = route != null
-        route = next; along = 0.0; misses = 0; off = false; cursor = 1; warned = -1; warnedAt = Int.MAX_VALUE
+        route = next; along = 0.0; misses = 0; off = false; joined = next.reroute; cursor = 1; warned = -1; warnedAt = Int.MAX_VALUE
         drive = if (next.mode == "drive") DriveCues(next.cues) else null
         ticker.removeCallbacks(tick)
         if (drive != null) ticker.postDelayed(tick, 250)
@@ -756,14 +769,19 @@ class MapGuide : Service(), LocationListener {
             fix.distanceTo(it) / max(0.5, (fix.time - it.time) / 1000.0) }?.toDouble() ?: 0.0
         val window = max(200.0, speed * 12 + 60)
         val (gap, at) = r.progress(fix.latitude, fix.longitude, along, window).let { it[0] to it[1] }
-        if (gap > max(30.0, fix.accuracy * 1.5)) {
+        // Before the car first reaches the route (a start in a parking lot), being away from it near the start is
+        // not off the route: no "Rerouting" (the page shows "Head to the route").
+        val nearStart = !joined && hypot(r.local(fix.latitude, fix.longitude)[0] - r.x[0], r.local(fix.latitude, fix.longitude)[1] - r.y[0]) < 150
+        if (gap > max(30.0, fix.accuracy * 1.5) && nearStart) {
+            // waiting for the car to reach the route
+        } else if (gap > max(30.0, fix.accuracy * 1.5)) {
             misses++
             if (misses >= 2 && !off) {
                 off = true
                 if (System.currentTimeMillis() - reroutedAt > 10_000) { reroutedAt = System.currentTimeMillis(); cue("Rerouting.", listOf("reroute")) }
             }
         } else {
-            misses = 0; off = false
+            misses = 0; off = false; joined = true
             along = max(along, at)
             val d = drive
             if (d != null) for (c in d.update(along, speed, System.currentTimeMillis())) cue(c.text, c.keys)

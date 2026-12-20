@@ -2,34 +2,34 @@
 
 MR Map combines place search, walking routes, saved pins and invite-only location sharing.
 The ARM64 and x86-64 preview bundles central Florence and small walking maps in Provo, Orem and Columbia.
-Open **Maps** and search for a region. Select **United States → Utah → Download all of Utah**, or choose North or South.
+Tap the menu (the profile button in the search bar), then **Offline maps**, and search for a region. Select **United States → Utah → Download all of Utah**, or choose North or South.
 The [catalog](android/offline/catalog-notices.txt) contains 1,166 regions. These downloads include roads, places and addresses.
 Android downloads continue while you use other apps. Pause and resume regional downloads from Maps. Walking directions require a local walking section.
-Use **Maps** to review the installed areas. Large regions can use several GB. Switching areas ends the current route.
+Use **Offline maps** to review the installed areas. Large regions can use several GB. Switching areas ends the current route.
 All four samples include house numbers. Search **Orem Public Library** or **58 N State St, Orem, UT 84057**.
 New downloads keep postal fields when available. Older downloads need a new extract for full postal searches. Local search and routing use the selected section.
-Use **Maps → City or coordinates** to search for a city or enter latitude and longitude.
+Use **Offline maps → City or coordinates** to search for a city or enter latitude and longitude.
 Select **Near me** to use the current position. Check the center and select **Download** on Wi-Fi.
-Use **Maps → Download walking section** to select the map center. Choose a square with sides of 3, 6, 12 or 24 km.
-Pan to position the square. Tap **Download**. Return to **Maps** to open the saved section. Transfers can exceed 100 MB.
+Use **Offline maps → Download walking section** to select the map center. Choose a square with sides of 3, 6, 12 or 24 km.
+Pan to position the square. Tap **Download**. Return to **Offline maps** to open the saved section. Transfers can exceed 100 MB.
 Wait for **Available offline**. Dense sections above the 32 MB map limit require a smaller square.
 Pan or zoom outside a saved area to stream streets, water and parks. Recent tiles use a separate 64 MB cache.
-Use **Maps → Map settings → Stream map** to disable network requests for browsing. **Clear browsing cache** keeps installed sections.
+Use **Menu → Settings → Stream map** to disable network requests for browsing. **Clear browsing cache** keeps installed sections.
 The phone reads public Overture files directly. The file requests reveal the general area to the data hosts.
 Street names, addresses, places and walking routes depend on local coverage.
-Use **Maps → Map settings → Import file** for additional [region files](plans/android-release.md).
+Use **Offline maps → Import file** for additional [region files](plans/android-release.md).
 
 ## Trails and directions
 
 Tap **Trails** or type a path name. Select the result to highlight the mapped path.
 Choose **Trailheads** when available. Select an entrance, then **Directions** and **Start**.
-Use **Route from** to plan from another point. The distance on the place card is straight-line distance.
+To plan from another point, tap **From** in the directions sheet. The distance on the place card is straight-line distance.
 Choose **Follow trail** for a connected named section or loop. Review the highlighted route.
 Use **Reverse** when both directions are permitted. Tap **Start** near the green start marker.
 Guidance waits until you are within 20 m. It warns if you leave the trail and keeps the planned path.
 Tap **Water** or search **spring**, **stream** or **drinking water** for the nearest mapped water. Spelling errors are allowed.
 The place card says what the map cannot know: flow, season and whether to treat the water.
-Tap **Plan hike** to plan your own route. Tap the map to add points and drag a numbered point to move it.
+Tap **Menu → Plan a hike** to plan your own route. Tap the map to add points and drag a numbered point to move it.
 The plan shows distance, time and, with elevation, climb and descent. It stays on the device after a restart. Tap **Use route** to follow it.
 Walking sections include Copernicus GLO-30 elevation (about 30 m). Routes and trails then show climb, descent, hiking time and a profile.
 The map draws contour lines every 10, 20 or 50 m. Catalog region downloads include the same elevation after the map tiles.
@@ -61,12 +61,12 @@ Selecting a shared position keeps directions on the same map. Shared positions s
 **Places** belong to a circle. Add a place at the map center with a name and a radius. When a member who shares with the circle arrives at or leaves it, the other members get an alert. Two positions in a row must agree, so GPS jitter sends no alert.
 A phone at 15 % battery sends one alert to the people who see it. The next alert comes only after the phone is charged over 30 %.
 **Privacy zones** hide where you are: in a zone, the people who see you get one fixed point somewhere in the zone, with an accuracy that covers the zone. Your phone applies the zones before a position leaves it, and the server applies them again. SOS always sends your exact position.
-While you drive, tap **Share ETA**. Choose a person or a circle, and a link if you want one. They see your position, your route and your arrival time. Sharing ends when you arrive or tap **Exit**.
+While you drive, tap the time at the bottom (or swipe it up), then **Share ETA**. Choose a person or a circle, and a link if you want one. They see your position, your route and your arrival time. Sharing ends when you arrive or tap **Exit**.
 Driving was checked on an emulator only (see [drive UX](plans/drive-ux.md)).
 
 ## SOS
 
-Tap **SOS** on the map, or **People → SOS**. Add up to 10 emergency contacts from your phone's contacts or by typing a name, a phone number and an optional email.
+Tap the red **SOS** on the map, or **Menu → Emergency SOS**. Add up to 10 emergency contacts from your phone's contacts or by typing a name, a phone number and an optional email.
 A contact whose email matches an account on your server is linked. That contact also sees your SOS in MR Map, with your trail.
 Tap **Allow texts** so the texts go by themselves. Without it, the message app opens with every number and you tap Send.
 To send an SOS, tap **SOS** and hold the red button for 3 seconds. A countdown shows. Lift your finger or tap **Cancel** to stop. A short tap sends nothing.
@@ -88,7 +88,7 @@ Pick people from your SOS contacts or from the phone's contacts. The phone asks 
 Without **Allow texts**, the message app opens and you tap Send. Airplane mode turns off the cell radio: turn it off to text. Wi-Fi and mobile data can stay off.
 Before **Start**, MR Map checks the route against your downloads. When a part has no downloaded map, or a hike has no elevation, **Not downloaded here** names the parts.
 Tap **Download missing parts** to get all of them in one tap, or **Start anyway**. Only complete downloads and the bundled samples count; the browsing cache does not.
-**Compass** (the map rail) shows your heading, and the bearing and distance to the destination or to a point you pick on the map.
+**Compass** (in the menu, on My location and on walking guidance) shows your heading, and the bearing and distance to the destination or to a point you pick on the map.
 The position dot shows your heading as a cone. With no compass sensor the cone uses the GPS course while you move. A figure-8 hint shows when the sensor needs calibration.
 The walking guidance sheet and its lock screen notification show the battery level, with a warning at 20 %.
 See the [safe hike check](plans/android-release.md#safe-hike-on-the-emulator).
@@ -100,6 +100,7 @@ You can decline location and search manually. A location fix does not start shar
 
 ## Find a place
 
+Tap the search bar to search; the chips under it search a kind of place. Tap a place on the map or in the list to open its card; tap the empty map to close it. Long-press the map to drop a pin. Pinch or double-tap to zoom. The menu (the profile button in the search bar) has Offline maps, Settings, Plan a hike, Record a track, Compass, Emergency SOS and the account.
 Type a brand, a business name or a kind of place and tap search. **Starbucks** lists the nearest Starbucks first, then the other branches near you.
 **Apple Store** finds the Apple store, not every place with "apple" in its name. **pharmacy** or **bank** lists that kind of place.
 The search starts at your position, or at the map center, and widens until it finds enough places. It uses only the data on the phone.
@@ -113,18 +114,18 @@ Address text in capitals from the map data shows in title case. There are no rat
 ## Find nearby places
 
 Tap **Coffee**, **Restaurants** or **Trails**. Search **trailheads** for marked entrances. A path result shows its closest mapped point. Type a business and city to search beyond the visible map. Tap **Search this area** for a viewport search.
-Choose **Near me** or pan and zoom. Tap **Search this area** to search the visible map.
+Tap **Locate**, or pan and zoom. Tap **Search this area** to search the visible map.
 The [nearby search](plans/nearby.md) lists up to 24 places in the active offline map by straight-line distance.
 Tap a numbered pin or row for directions. Missing tiles load when streaming is enabled. See [local-first search](plans/local-first.md).
 
 ## Directions
 
-Choose a place and tap **Directions**. The sheet shows From and To with **Swap**, and **Drive**, **Walk** and **Bike** with their times.
-It shows the time, the distance and the arrival time. Tap **Steps** for each turn with its distance. Tap **Add stop**, then tap the map or search.
+Choose a place and tap **Directions**. The sheet shows From and To with **Swap**; tap From or To to change it. It shows **Drive**, **Walk** and **Bike** with their times.
+It shows the time, the distance and the arrival time. Tap **Steps** for each turn with its distance. Tap **Add stop** under From and To, then tap the map or search. **Route options** has the avoid choices.
 Directions read the street tiles along the trip, first from the device, then from the network when **Stream map** is on.
 Driving follows the mapped road rules: road class speeds, speed limits, one-way streets and turn restrictions. Cars never use footways or paths.
 A drive takes the fastest route over the whole area, also a freeway far from the straight line, and counts a wait at busy junctions. See [how routing works](plans/drive-ux.md#how-routing-works).
-Tap **Start**. The top banner shows the next turn, its street and the turn after it. The bottom bar shows the time left, the distance, the arrival time, **Exit** and **Mute**.
+Tap **Start**. The top banner shows the next turn, its street and the turn after it. The bottom bar shows the time left, the distance, the arrival time and **Exit**. Tap the time (or swipe it up) for **Steps**, and on a walk **Text my position** and **Compass**. **Mute** is beside Exit.
 When the pin is off the mapped ways, the route ends with a straight line to the pin. The sheet says that this part has no mapped path.
 
 ## Drive
@@ -134,11 +135,11 @@ Choose a place. The card shows its category, the drive time, the hours when the 
 Over 2 km, or at car speed, **Directions** opens **Drive**: up to three routes with their times, "via" the main road, and **Avoid highways**, **Avoid tolls** and **Avoid unpaved**. Tap a route on the map to choose it.
 Tap **Start**. The map turns heading up, tilts and zooms by speed. The banner shows the turn, its distance, the street, the lanes where the map has them, and the turn after it. The speed shows red over the posted limit.
 Lanes come from OpenStreetMap `turn:lanes` where the map data has them. The lanes to use for the turn are lit, and the voice says "Use the right lane". Overture tiles have no lanes, so most roads show none.
-Voice cues come by time: about 24 s and 7 s before each turn, both turns together when two come close, and an extra cue about 2 km before a highway exit. They play with the screen locked, lower music and use Bluetooth. A notification shows the next turn and the arrival time.
-A missed turn gives a new route in your direction of travel. **Along route** finds gas, food, coffee and rest stops with the time they add; **Add stop** keeps guidance on. On arrival the app says on which side the destination is and offers parking nearby.
+Exits are said with their number where the map has one, and where they go from the road signs ("Take the exit toward US-89 North, South Ogden"); highways by their number ("Merge onto I-15 North"). Overture has no exit numbers, so most exits are said by the sign. Voice cues come by time: about 24 s and 7 s before each turn, both turns together when two come close, and an extra cue about 2 km before a highway exit. They play with the screen locked, lower music and use Bluetooth. A notification shows the next turn and the arrival time.
+A missed turn gives a new route in your direction of travel. The search button on the side (or the time → **Add stop**) finds gas, food, coffee and rest stops along the route with the time they add; **Add stop** keeps guidance on. On arrival the app says on which side the destination is and offers parking nearby.
 Signed in to a server with the component, the route shows traffic, the arrival time uses it, and a faster route is offered: each minute the app checks the road ahead with the traffic of now. A route that saves 2 min (and 10 %) shows as **Faster route · saves N min**, with the stops you added. One tap takes it.
 Speed cameras come from OpenStreetMap through your server. A camera within about 1 km ahead shows in the banner with its limit, and the voice says "Speed camera ahead". **Report** adds police, a crash, a hazard, a closure or a speed camera with one tap. Reports and road-agency events show on the map and are said ahead. Camera and police warnings are off in the countries that ban them.
-**Map settings → Share anonymous speeds** (off by default) sends the speed on each whole road segment, never the first or last of a trip, with no account. See [drive UX](plans/drive-ux.md) for the sources and the acceptance.
+**Menu → Settings → Share anonymous speeds** (off by default) sends the speed on each whole road segment, never the first or last of a trip, with no account. See [drive UX](plans/drive-ux.md) for the sources and the acceptance.
 
 ## Saved places in lists
 
@@ -158,13 +159,13 @@ The old map stays until its update is complete, also when you pause it. Then its
 2. Allow location access or search for a starting point. Check the distances between the pins and the mapped path.
 3. If the route stops short, check the marked path. Select **Use path endpoint** only to navigate to that point.
 4. Tap **Steps** to hear a preview. Choose **Start** with GPS permission. On Android, guidance goes on with the screen locked: off-route warnings use voice and vibration.
-   The lock screen notification shows the next turn and its distance, and the distance left. **Bike** works the same way on cycle paths and bike-legal roads.
+   The lock screen notification shows the next turn and its distance, and the distance left. It has an **SOS** button (the same 3 s hold screen). **Bike** works the same way on cycle paths and bike-legal roads.
 5. Use **Saved → Destinations** to review or clear this map’s local history.
-6. Tap **Record** to record a private track. Pause, resume and finish it there. A recording survives an app restart.
+6. Tap **Menu → Record a track** to record a private track. Pause, resume and finish it there. A recording survives an app restart.
    After a phone restart it goes on by itself when location is set to **Allow all the time**. The app explains this before Android asks.
    Without that setting, a restart pauses the recording. The next time you open the app, a notice tells you to resume it.
    The recording drops fixes with poor accuracy (over 50 m) and jumps that need an impossible speed. The next good fixes start a new part.
-7. In **Record**, open a track to show it, **Follow** it with off-track warnings, **Export GPX** to Downloads, or **Delete** it. **Import GPX** adds tracks, routes and waypoints.
+7. In **Record a track**, open a track to show it, **Follow** it with off-track warnings, **Export GPX** to Downloads, or **Delete** it. **Import GPX** adds tracks, routes and waypoints.
 
 Choose **3D preview** to watch an animated car follow the walking route. Pause, replay or switch to 2D.
 This simulation uses flat ground. It does not give driving directions or change GPS.
@@ -172,7 +173,7 @@ This simulation uses flat ground. It does not give driving directions or change 
 The app saves routed destinations on this device without automatic expiry. Other users of this installation can see them.
 Removing a map keeps its pins and history. Clearing app storage removes both.
 Typing searches locally. **Search online** checks public map tiles. Only **Search server** sends the query to your signed-in server and its configured search provider.
-Use **Maps → Offline voice → Test directions** to hear a sample turn. English guidance includes a local voice and fallback clips. Android downloads speech models automatically over an unmetered connection. Voice search works offline after setup. Tap the microphone, allow access and speak. Pause to search or tap again to cancel.
+Use **Menu → Settings → Offline voice → Test directions** to hear a sample turn. English guidance includes a local voice and fallback clips. Android downloads speech models automatically over an unmetered connection. Voice search works offline after setup. Tap the microphone, allow access and speak. Pause to search or tap again to cancel.
 Review the [source comparison and field checks](plans/reference-comparison.md) before relying on a trip.
 
 ## Build from source
