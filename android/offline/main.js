@@ -2270,7 +2270,7 @@
         select(best);
         if(best.note)toast(best.note+(status?" · "+status:""));
     }
-    const widened=new Set();
+    let widened={text:"",at:0};
     async function nearbyPlaces(text,origin=center,useGPS=false){
         clearTimeout(searchTimer);
         if(localMap.isAddress?.(text))return addressResults(text);
@@ -2330,7 +2330,8 @@
         };
         // A name with no match in view: search every map at once (Google Maps searches farther by itself), so the
         // person needs no "Search all maps" tap. A kind of place (coffee, gas) stays in view.
-        const widen=()=>{if(!pool.length && !localMap.category(text) && near===request && !widened.has(text)){widened.add(text);$("input")?.blur();search(text,true,false,true);return true;}return false;};
+        // Once per typed search: the wider search may come back here with nothing, and must not go round again.
+        const widen=()=>{if(!pool.length && !localMap.category(text) && near===request && !(widened.text===text && Date.now()-widened.at<15000)){widened={text,at:Date.now()};$("input")?.blur();search(text,true,false,true);return true;}return false;};
         const finish=status=>{finished=true;clearTimeout(guard);if(widen())return;show(status);rank(status);};
         const guard=setTimeout(()=>{if(!finished)finish(pool.length?"Results so far · Some maps did not answer":"Nothing found in time · Some maps did not answer");},window.mapSearchLimit||12000);
         const [w,s,e,n]=bounds;

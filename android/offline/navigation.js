@@ -55,7 +55,7 @@ window.walkGuide = (() => {
     // When to speak, by travel mode: advance warnings in metres, then the turn. A bike gets one warning, about 20 s
     // ahead at 18 km/h, and the turn (MapGuide.kt CueDistances says the same).
     function cueDistances(mode){
-        return mode==="drive"?{advance:[300,100],now:25}:mode==="bike"?{advance:[100],now:15}:{advance:[50],now:10};
+        return mode==="drive"?{advance:[300,100],now:25}:mode==="bike"?{advance:[100],now:20}:{advance:[50],now:10};
     }
     function tracker(route){
         const cues=cueDistances(route.mode);
@@ -79,7 +79,9 @@ window.walkGuide = (() => {
             const remaining=step.offset-pos,then=route.steps[cursor+1];
             if(warned!==cursor){warned=cursor;warnedAt=Infinity;}
             if(remaining<=cues.now){cursor++;return {status:"turn",step,remaining:0,along:pos,then};}
-            const due=cues.advance.filter(d=>d<warnedAt && remaining<=d*1.1 && remaining>=d*.8).sort((a,b)=>b-a)[0];
+            // The next turn's warning waits until the last turn is passed (MapGuide.kt does the same).
+            const passedLast=(route.steps[cursor-1]?.offset||0)<=pos;
+            const due=passedLast?cues.advance.filter(d=>d<warnedAt && remaining<=d*1.1 && remaining>=d*.8).sort((a,b)=>b-a)[0]:undefined;
             if(due){warnedAt=due;return {status:"ahead",step,remaining,nominal:due,along:pos,then};}
             return {status:"on",step,remaining,along:pos,then};
         };

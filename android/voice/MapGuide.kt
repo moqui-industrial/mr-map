@@ -318,7 +318,8 @@ internal object CueDistances {
         "bike" -> listOf(100)
         else -> listOf(50)
     }
-    fun now(mode: String, speed: Double) = when (mode) { "drive" -> max(25.0, speed * 2.5); "bike" -> 15.0; else -> 10.0 }
+    // A bike's "now" cue takes about 3 s to say: at 4.5 s of riding it ends before the turn.
+    fun now(mode: String, speed: Double) = when (mode) { "drive" -> max(25.0, speed * 2.5); "bike" -> max(15.0, speed * 4.5); else -> 10.0 }
     fun words(metres: Int) = if (metres >= 1000) "In ${metres / 1000} kilometer${if (metres >= 2000) "s" else ""}" else "In $metres meters"
     /** The bundled clip for a distance; 50 m is the original "ahead" cue. */
     fun clip(metres: Int) = if (metres == 50) "ahead" else "ahead$metres"
@@ -742,7 +743,10 @@ class MapGuide : Service(), LocationListener {
                         if (remaining <= CueDistances.now(r.mode, speed)) {
                             cursor++; if (speak) alert("$action now.", listOf(turn), longArrayOf(0, 200, 100, 200))
                         } else {
-                            val due = CueDistances.advance(r.mode, speed).filter { it < warnedAt && remaining <= it * 1.1 && remaining >= it * .6 }.maxOrNull()
+                            // The next turn's warning waits until the last turn is passed, so "In 100 meters" never comes
+                            // before a turn that is still ahead.
+                            val passedLast = (r.steps.getOrNull(cursor - 1)?.optDouble("offset") ?: 0.0) <= along
+                            val due = if (!passedLast) null else CueDistances.advance(r.mode, speed).filter { it < warnedAt && remaining <= it * 1.1 && remaining >= it * .6 }.maxOrNull()
                             if (due != null) {
                                 warnedAt = due
                                 // The last step off the path ("Walk 6 m to the destination") is said as it is, with no
