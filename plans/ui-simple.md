@@ -41,7 +41,8 @@ from the lock screen: the sharing notification and now the guidance and recordin
 The UI journey (emulator, release APK, synthetic GPS at the Utah State Capitol, a synthetic test account on a local
 test server): a first-time user searches a place, gets directions, starts the drive, adds a stop, shares the ETA and
 arrives. Proof: `~/.cache/mr-map-android/proof/ui-simple/journey/final/` (taps.txt, a screenshot after each tap, the
-screen recording, the voice transcript of the drive).
+screen recording, the voice transcript of the drive). Directions open the route at once from a fresh fix (no "Choose a
+start" sheet), and a drive with the network starts with no download check.
 
 | Step | Ours 0.1.48 | Google Maps | 0.1.47 (from its screens) |
 |---|---|---|---|
@@ -49,12 +50,12 @@ screen recording, the voice transcript of the drive).
 | Directions | Directions (1) | Directions (1) | Directions (1) |
 | Start | Start (1) | Start (1) | Start, then Start anyway when not downloaded (2) |
 | Add a stop | Search button, Gas, a station, Add stop (4) | Search, Gas, a station, Add stop (4) | Along route, Gas, a station, Add stop (4) |
-| Share the ETA | Tap the time, Share ETA, the person, Share ETA, Android's Send (5) | Swipe up, Share trip progress, the person, Share (4) | Share ETA, the person, Share ETA, Send (4) |
+| Share the ETA | Tap the time, Share ETA, the person, Android's Send (4) | Swipe up, Share trip progress, the person, Share (4) | Share ETA, the person, Share ETA, Send (4) |
 | Arrive | Close the card (1) | Done (1) | Done (1) |
-| Total | 14 | 13 | 14–15 |
+| Total | 13 | 13 | 14–15 |
 
-Ours takes one tap more than Google for the ETA share: Android asks before the app sends a location (by design, the
-person must agree in the app and in Android). The drive itself (6 km, a stop) gave 17 cues, every one whole and
+The tap on a person starts the ETA share; Android then asks once before the app sends a location (the person must
+agree in Android), where Google has its own Share button. The drive itself (6 km, a stop) gave 17 cues, every one whole and
 before its turn, the stop said ("then your stop, Chevron, is ahead"), and the arrival card named "Liberty Park Pool".
 
 Other flows:

@@ -144,9 +144,8 @@ test("Share ETA from a drive: choose a circle, Android asks, the ETA goes; updat
     await ui.people.handle("trip");
     assert.deepEqual(ui.sheets,["people"]);
     assert.ok(ui.field.textContent.includes("Who sees your ETA?"));
+    // The tap on the circle shares the ETA (no confirm page); Android asks once.
     await ui.people.handle("room-0");
-    assert.ok(ui.field.textContent.includes("To North trailhead · arrives about"));
-    await ui.people.handle("trip-go");
     const start=ui.asked.find(a=>a.key==="tripStart").params;
     assert.deepEqual(JSON.parse(start.audience),[{audienceTypeEnumId:"LsaChatRoom",chatRoomId:"c1"}]);
     assert.equal(start.link,"false");

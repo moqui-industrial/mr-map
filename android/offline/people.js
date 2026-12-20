@@ -489,7 +489,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         if(key==="invite"){
             target={value:"link",label:"Guest link",link:true};minutes=Math.min(limit*60,60);approx=false;
             // A drive's ETA: the tap on a person or circle shares it (Google Maps); Android still asks once.
-            if(tripMode){tripReview();return tripConfirm();}
+            if(tripMode){view="trip-review";show("Share ETA",target.label,"","<p>"+escape("Sharing your ETA with "+target.label+"…")+"</p>");return tripConfirm();}
             return duration();
         }
         if((key==="send" || key==="copy") && view==="link")return pass(key);
@@ -543,7 +543,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             if(!choice?.value)return;
             target={...choice,room:type==="room"};minutes=Math.min(limit*60,60);approx=false;
             // A drive's ETA: the tap on a person or circle shares it (Google Maps); Android still asks once.
-            if(tripMode){tripReview();return tripConfirm();}
+            if(tripMode){view="trip-review";show("Share ETA",target.label,"","<p>"+escape("Sharing your ETA with "+target.label+"…")+"</p>");return tripConfirm();}
             return duration();
         }
         if(!target)return;
@@ -792,6 +792,8 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         await invoke("location_share_stop",{shareId:t.shareId}).catch(()=>{});
         await mapCall("tripEnd",{shareId:t.shareId,arrived:String(!!arrived)},true);
         toast(arrived?"You arrived. ETA sharing ended.":"ETA sharing ended.");
+        // The tab's "Sharing · N" drops the ended share at once, then reads the server again.
+        mine=mine.filter(s=>s.shareId!==t.shareId);render();refresh().catch(()=>{});
     }
     async function moreHandle(key,type,i){
         if(key==="places")return placesView();
