@@ -70,8 +70,8 @@ test("Directions to a place 2.5 km away open the Drive sheet with up to three ro
     await waitFor(()=>get('[data-act="guide"]'));
 });
 test("Start: the turn, the speed and the arrival show; cues come 4-30 s before the turn; a missed turn reroutes forward within 3 s",async()=>{
-    const logs=[],info=console.info;
-    console.info=(...a)=>{logs.push(String(a[0]));};
+    const logs=[],observer=window.onDriveEvent;
+    window.onDriveEvent=e=>logs.push(e);
     try{
         get('[data-act="close"]')?.click();
         const input=get("input");
@@ -88,7 +88,7 @@ test("Start: the turn, the speed and the arrival show; cues come 4-30 s before t
         let t=0;
         for(;t<Math.ceil(turnAt)+5;t++)fix(LAT,LON+(15*t)/111320,15,90,t0+t*1000);
         assert.ok(/^\d+$/.test(get(".speedo .speed b").textContent) && get(".speedo").textContent.includes("km/h"),get(".speedo").textContent);
-        const cues=logs.filter(l=>l.includes('"type":"cue"')).map(l=>JSON.parse(l.slice(6)));
+        const cues=logs.filter(e=>e.type==="cue");
         const first=cues.find(c=>c.kind==="first"),now=cues.find(c=>c.kind==="now");
         assert.ok(first && /^In \d+ meters, turn right onto Avenue 2\.$/.test(first.text),JSON.stringify(cues));
         assert.ok(now && now.text.startsWith("Turn right onto Avenue 2"),JSON.stringify(cues));
@@ -97,14 +97,14 @@ test("Start: the turn, the speed and the arrival show; cues come 4-30 s before t
             assert.ok(lead>=4 && lead<=30,c.kind+" "+lead.toFixed(1)+" s before the turn");
         }
         // The car went on east past Avenue 2: rerouted within 3 fixes, going on east (no U-turn).
-        const passed=logs.filter(l=>l.includes('"type":"reroute"')).map(l=>JSON.parse(l.slice(6)));
+        const passed=logs.filter(e=>e.type==="reroute");
         assert.ok(passed.length>=1,logs.join("\n"));
         assert.ok(passed[0].t-t0<=(turnAt+4)*1000+1000,"late reroute");
         assert.ok(Math.abs(passed[0].heading-90)<30,"rerouted heading "+JSON.stringify(passed[0]));
         assert.ok(passed[0].ms<3000,"reroute took "+passed[0].ms+" ms");
         get('[data-act="stop-guide"]').click();
         assert.ok(!field.classList.contains("driving"));
-    }finally{console.info=info;}
+    }finally{window.onDriveEvent=observer;}
 });
 test("Arrival: the side of the destination, then Parking nearby",async()=>{
     get('[data-act="close"]')?.click();

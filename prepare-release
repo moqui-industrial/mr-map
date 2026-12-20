@@ -14,6 +14,9 @@ tag=v$version
 
 # Keep the verified copy stable while uploading. Never read the signing key.
 assets=$(cd "$(dirname "$0")/android/offline" && pwd)
+# Always check the packaged assets and reject a build that records journey test data.
+# The upgrade check against the previous APK is a separate release step.
+"$assets/../verify" --certificate "$CERT_SHA256" --first-release "$2"
 work=$(mktemp -d -p "$HOME" .android-release.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 name="mr-map-$version.apk"

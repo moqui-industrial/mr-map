@@ -12,6 +12,10 @@ See [the release step](../../plans/android-release.md#journey-check) and [how ro
 | [replay.py](replay.py) | Emulator replay of a trip at real speed with GPS noise, with a transcript of every spoken cue |
 | [gps.py](gps.py) | The emulator's test GPS: keeps the test provider up, checks every fix, holds a point a fix a second |
 
+Use a local emulator build with `MR_MAP_JOURNEY_TRACE=1` for replay only. Use synthetic positions.
+That build writes route geometry and spoken instructions to the Android log. Never publish it.
+Build the public APK with the variable unset. `android/verify` rejects builds with journey logging.
+
 Run from the repository root, with Valhalla on `http://127.0.0.1:18602`:
 
 ```sh
@@ -25,3 +29,15 @@ A test fix reaches only a location request that is already open, so one fix sent
 
 `MR_MAP_OFFLINE=dir` loads the routing scripts of another release (for a before and after) and `--old` uses the
 0.1.46 tile choice.
+
+### Native stop timing
+
+After building the APK, set `CLASSES` to the Android app's `build/tmp/kotlin-classes/universalRelease`.
+Set `KOTLIN` to the Kotlin standard library JAR and `JSON` to the org.json JAR.
+Run the synthetic stop sequence with JDK 21.
+
+```sh
+java -cp "$CLASSES:$KOTLIN:$JSON" test/journey/StopReplay.java
+```
+
+This checks the order of native cues with estimated speech durations. Use the emulator for actual speech timing.

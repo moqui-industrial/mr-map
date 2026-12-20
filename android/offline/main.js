@@ -1223,7 +1223,7 @@
         }
         render();
     }
-    function driveLog(e){console.info("MRMAP "+JSON.stringify({...e,t:Date.now()}));}
+    function driveLog(e){window.onDriveEvent?.({...e,t:Date.now()});}
     function driveCues(list){
         for(const c of list){
             driveLog({type:"cue",kind:c.kind,text:c.text,along:Math.round(drive?.along||0),speed:Math.round((drive?.speed||0)*10)/10});
@@ -1289,15 +1289,7 @@
             box.hidden=false;
         })();
     }
-    // The route in the log, in chunks a log line holds: for a simulated drive on a test device (synthetic GPS).
-    function logRoute(route){
-        const text=JSON.stringify({metres:Math.round(route.metres),seconds:Math.round(route.seconds),
-            steps:route.steps.map(s=>[Math.round(s.offset),s.cue,s.name||""]),line:route.line.map(p=>degrees(p).map(v=>Math.round(v*1e6)/1e6))});
-        const id=Date.now(),n=Math.ceil(text.length/3000);
-        for(let i=0;i<n;i++)console.info("MRMAP-ROUTE "+id+" "+(i+1)+"/"+n+" "+text.slice(i*3000,(i+1)*3000));
-    }
     function newDrivePlan(route,reroute){
-        logRoute(route);
         drive.route=route;drive.along=0;drive.part=-1;
         drive.plan=driveGuide.planner(route,picked.point,{log:driveLog});
         drive.reportCue=driveGuide.reportCues(route,()=>reportsAlong(route));
@@ -1366,7 +1358,7 @@
             const r=joinLegs("drive",legs);
             itinerary=trip.routes.drive=r;trip.alternatives=[r];trip.choice=0;
             newDrivePlan(r,true);
-            driveLog({type:"reroute",ms:Math.round(performance.now()-started),heading:Math.round(pointAt(r,15).heading)});
+            driveLog({type:"reroute",stops:legs.length-1,ms:Math.round(performance.now()-started),heading:Math.round(pointAt(r,15).heading)});
             if(!muted && !trackRecorder.native)walkGuide.speakText?.("Rerouting.",["reroute"]);
             cueText="Rerouting";toast("Rerouting");
             return driveView();

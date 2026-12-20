@@ -159,17 +159,17 @@ test("A drive that starts off the road (a parking lot) says Head to the route, n
     get('[data-act="pick0"]').click();
     get('[data-act="directions"]').click();
     await waitFor(()=>get('[data-act="guide"]'));
-    const logs=[],info=console.info;
-    console.info=(...a)=>{logs.push(String(a[0]));info(...a);};
+    const logs=[],observer=window.onDriveEvent;
+    window.onDriveEvent=e=>logs.push(e);
     try{
         get('[data-act="guide"]').click();
         await waitFor(()=>fixes && get(".nav-banner.drive"));
         // 60 m north of the street, then onto it.
         const t0=Date.now();
         for(let i=0;i<4;i++)fix(LAT+60/111110,LON+i*2/111320,1,90,t0+i*1000);
-        assert.ok(!logs.some(l=>l.includes('"reroute"')),"no reroute before the car reaches the route");
+        assert.ok(!logs.some(e=>e.type==="reroute"),"no reroute before the car reaches the route");
         assert.ok(!get(".notice").textContent.includes("Rerouting"),get(".notice").textContent);
         for(let i=0;i<6;i++)fix(LAT,LON+(10+i*15)/111320,15,90,t0+(5+i)*1000);
-        assert.ok(!logs.some(l=>l.includes('"reroute"')));
-    }finally{console.info=info;get('[data-act="stop-guide"]')?.click();}
+        assert.ok(!logs.some(e=>e.type==="reroute"));
+    }finally{window.onDriveEvent=observer;get('[data-act="stop-guide"]')?.click();}
 });

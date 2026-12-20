@@ -57,9 +57,9 @@ window.fetch=async(path,opt)=>{
     if(String(path).startsWith("/apps/Map/roadInfo")){server.asked++;return new Response(JSON.stringify({speeds:server.speeds,reports:server.reports,sources:[]}),{status:200});}
     return realFetch(path,opt);
 };
-const logs=[],info=console.info;
-console.info=(...a)=>{const t=String(a[0]);logs.push(t);if(!t.startsWith("MRMAP"))info(...a);};
-const events=type=>logs.filter(l=>l.startsWith("MRMAP {")).map(l=>JSON.parse(l.slice(6))).filter(e=>e.type===type);
+const logs=[];
+window.onDriveEvent=e=>logs.push(e);
+const events=type=>logs.filter(e=>e.type===type);
 async function directions(lat,lon){
     get('[data-act="stop-guide"]')?.click();
     get('[data-act="close"]')?.click();
@@ -152,8 +152,7 @@ test("Search along the route: rows rank by the time each stop adds; Add stop rer
     const reroutes=events("reroute").length;
     for(let s=1;s<=4;s++,t++)fix(LAT-D-(15*s)/111320,LON+3*D+60/111320,15,180,t0+t*1000);
     await waitFor(()=>events("reroute").length>reroutes);
-    const route=logs.filter(l=>l.startsWith("MRMAP-ROUTE")).at(-1);
-    assert.ok(route && !/Stop/.test(route),"the reroute after the stop "+route?.slice(0,300));
+    assert.equal(events("reroute").at(-1).stops,0,"the reroute skips the completed stop");
     get('[data-act="stop-guide"]').click();
 });
 test("Bike: Directions on Bike take the cycle path, not the motorway; times use bike speeds; Start guides on the bike",async()=>{

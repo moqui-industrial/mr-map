@@ -66,6 +66,8 @@ with zipfile.ZipFile(args.candidate) as archive:
     for marker in (b"/-/do/submitReport", b"X-App-Report", b"Report submitted", b"report-endpoint.txt"):
         if marker not in dex:
             parser.error("Missing direct report support")
+    if b"MapGuideRoute" in dex or b"Spoken start " in dex:
+        parser.error("Journey logging must be disabled for public builds")
     if b"Copy report" in dex or b"Copy and open" in dex:
         parser.error("Obsolete clipboard report action")
     for name in ("engine","regions","stream","reader","download","tiles","dem","transfer"):

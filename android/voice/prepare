@@ -24,6 +24,9 @@ python3 pronunciations.py "$cache/cmudict.dict" "$cache/assets/directions/lexico
 (cd "$cache/assets" && sha256sum -c -) < DIRECTIONS.sha256
 mkdir -p "$cache/java"
 cp ModelJob.java ModelStore.java ShellExtension.kt MapTransfer.kt MapGuide.kt MapSos.kt MapCompass.kt MapShareMore.kt "$cache/java/"
+if [[ ${MR_MAP_JOURNEY_TRACE:-0} == 1 ]]; then
+    sed -i 's/^private const val JOURNEY_TRACE = false$/private const val JOURNEY_TRACE = true/' "$cache/java/MapGuide.kt"
+fi
 cp AndroidManifest.xml "$cache/"
 cp rules.pro "$cache/"
 mkdir -p "$cache/assets/transfer"

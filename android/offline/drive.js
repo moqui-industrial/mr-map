@@ -140,6 +140,11 @@ window.driveGuide = (() => {
         // ramp) or a stop.
         steps.forEach((s, i) => {
             const road = roadOf(s), next = steps[i + 1];
+            // A stop in a tight series of turns must not hold up the departure instructions.
+            if (isStop(s) && next && next.offset - s.offset < 120 && !isStop(next) && next.cue !== "end") {
+                s.depart = "After your stop, " + action(next) + ".";
+                s.departClip = turnClip(next);
+            }
             // After an exit: the road on its sign ("Toward US-89 North, South Ogden": US-89 North), when the sign names one.
             const signRoad = s.exit ? (clean(s.toward).split(",")[0].trim().match(/^(?:[A-Z]{1,3}[- ]?\d+[A-Z]?(?: (?:North|South|East|West))?)$/) || [])[0] : null;
             const onto = s.exit ? signRoad : road;
@@ -156,7 +161,7 @@ window.driveGuide = (() => {
     function planner(route, pin, {log = () => {}} = {}) {
         const steps = plan(route, pin);
         const said = steps.map(() => ({first: false, now: false, early: false, cont: false, distance: 0}));
-        let cursor = 0, last = null;
+        let cursor = 0, last = null, pendingStop = null;
         function update(along, speed, at = Date.now()) {
             last = {along, speed: Math.max(0, speed || 0), at};
             return due(along + Math.max(3, last.speed) * LEAD, Math.max(3, last.speed), at);
@@ -172,6 +177,10 @@ window.driveGuide = (() => {
         }
         function due(ahead, v, at) {
             const out = [];
+            if (pendingStop && ahead - v * LEAD >= pendingStop.offset) {
+                out.push({kind:"stop", step:pendingStop, text:"You reached your stop" + stopName(pendingStop) + ".", keys:[]});
+                pendingStop = null;
+            }
             while (steps[cursor] && steps[cursor].offset < ahead - v * LEAD - 20) {
                 log({type: "passed", step: cursor, at, offset: steps[cursor].offset});
                 cursor++;
@@ -213,7 +222,10 @@ window.driveGuide = (() => {
             // only after the first turn, too late (journey replay; Organic Maps uses 50 m, kDistanceNotifyThresholdM).
             if (!s.now && combined && previous && step.offset - previous.offset < 120 && step.cue !== "end" && !isStop(step)) s.now = true;
             // A stop: said as the car reaches it.
-            if (!s.now && isStop(step) && remaining <= 0 && remaining > -40) {
+            if (!s.now && step.depart && remaining <= nowAt && remaining > 0) {
+                s.now = true; s.spoken = true; pendingStop = step;
+                out.push({kind:"now", step, text:step.depart, keys:[step.departClip], remaining:remaining + v * LEAD});
+            } else if (!s.now && isStop(step) && remaining <= 0 && remaining > -40) {
                 s.now = true; s.spoken = true;
                 out.push({kind: "now", step, text: texts(step, next, 0).now, keys: ["straight"], remaining: step.offset - ahead + v * LEAD});
             } else if (!s.now && !isStop(step) && remaining <= nowAt && remaining > -10) {
@@ -248,7 +260,7 @@ window.driveGuide = (() => {
             const t = texts(s, steps[i + 1], 0), end = s.cue === "end";
             const act = end ? "your destination is " + (s.side === "ahead" ? "ahead" : "on the " + s.side) : action(s);
             return {offset: Math.round(s.offset * 10) / 10, act, lanes: lanesText(s), now: t.now, early: t.early, title: cap(act), clip: turnClip(s),
-                ...(isStop(s) ? {stop: true} : {}), ...(s.cont ? {cont: s.cont} : {})};
+                ...(isStop(s) ? {stop: true} : {}), ...(s.depart ? {depart:s.depart, departClip:s.departClip, reached:"You reached your stop" + stopName(s) + "."} : {}), ...(s.cont ? {cont: s.cont} : {})};
         });
     }
     return {planner, plan, texts, recommend, action, signText, side, partAt, words, floorSpoken, nearSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};

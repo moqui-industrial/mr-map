@@ -160,3 +160,19 @@ test("A long road after a turn gets \"Continue on ... for N kilometers\" after t
     const list=driveGuide.cueList(route,line.at(-1));
     assert.ok(list.some(c=>c.stop && /^You reached your stop/.test(c.now)) && list.some(c=>c.cont==="I-9 North"),JSON.stringify(list));
 });
+test("A stop between close turns gives departure directions before the stop, and confirms arrival once",()=>{
+    const line=[[0,0],[2000,0]];
+    const route={line,metres:2000,steps:[{cue:"start",offset:0},{cue:"right",offset:970},
+        {cue:"straight",offset:1000,name:"Market",label:"Stop 1"},{cue:"left",offset:1011},
+        {cue:"right",offset:1023},{cue:"left",offset:1041,name:"Lake Road"}]};
+    const {cues}=drive(route,9,line.at(-1));
+    const why=JSON.stringify(cues.map(c=>[c.t,c.text]));
+    const after=cues.find(c=>c.text==="After your stop, turn left.");
+    const next=cues.find(c=>c.text==="Turn right, then turn left onto Lake Road.");
+    const reached=cues.filter(c=>c.text==="You reached your stop, Market.");
+    assert.ok(after && (after.t+3)*9<1000,why);
+    assert.ok(next && (next.t+4)*9<1023,why);
+    assert.ok(reached.length===1 && reached[0].t*9>=1000 && reached[0].t*9<1005,why);
+    const stop=driveGuide.cueList(route,line.at(-1)).find(c=>c.stop);
+    assert.equal(stop.depart,after.text);assert.equal(stop.departClip,"left");assert.equal(stop.reached,reached[0].text);
+});

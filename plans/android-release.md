@@ -233,14 +233,16 @@ commands: [test/journey](../test/journey/README.md). Use public places and synth
 3. **Compare.** `node test/journey/route.mjs`, then `node test/journey/compare.mjs`. Valhalla times our path
    (`trace_route`) and its own route. A trip fails when our path is more than 5 % slower, or when our line covers
    under 80 % of the reference's main road (drives and walks). Fix the cause, never the threshold.
-4. **Replay.** Install the release APK on the emulator. Open each drive, bike and walk trip, tap **Start**, start the
+4. **Replay.** Install the local test build with `MR_MAP_JOURNEY_TRACE=1` on the emulator. Open each drive, bike and walk trip, tap **Start**, start the
    screen recording, and run `python3 test/journey/replay.py TRIP DIR`: one fix a second at the road speeds of the
    route, slower at turns, with 4 m of correlated GPS noise, to arrival. The transcript lists every utterance from
    the voice (`Spoken start` and `Spoken done` in the `MapGuide` log) with its distance to the turn. Every cue must be
    a whole sentence, end before its turn, and each turn gets its second cue.
 5. **Review.** A separate reviewer with no build context watches the frames and reads the transcript as a driver
    would, and lists the problems. Its blocking findings are fixed before the release.
-6. Proof goes to `~/.cache/mr-map-android/proof/journey/`. Stop the emulator and the router after.
+6. Rebuild with journey tracing off. Check the signed APK with `android/verify` before publication.
+   Verify that the public build installs and opens. Keep recordings and transcripts local.
+7. Proof goes to `~/.cache/mr-map-android/proof/journey/`. Stop the emulator and the router after.
 
 The check does not prove real audio, Bluetooth, a real GPS receiver (tunnels, urban canyons) or vendor battery limits.
 
@@ -271,27 +273,26 @@ bike cue count and steps on a bike route, and walks on streamed tiles (the tiles
 
 ### Results (2026-12-20, 0.1.49)
 
-Same reference (all 6 trips pass `compare.mjs`, as in 0.1.48) and method. Replays use `--wait`: the replay holds the
-start a fix a second while the taps go on (`gps.py`). Proof: `~/.cache/mr-map-android/proof/049/`.
+All six reference comparisons passed. Valhalla timed both paths. The comparison used a downloaded walking section.
+The emulator used simulated GPS. The table uses the last complete replay for each trip across 0.1.49 candidates.
+These runs preceded the final stop timing and logging changes.
 
-| Trip | Mode | Voice on the replay |
-|---|---|---|
-| Provo → Salt Lake City | Drive | 20 cues, all before their turn; "Continue on I-15 North for 63 kilometers" after the merge (first replay of this trip) |
-| Salt Lake City → Ogden | Drive | 24 cues, all before their turn; "Continue on I-15 North for 18 kilometers" |
-| Wilmington → Dover | Drive | 24 cues, all before their turn; "Continue on DE-1 South for 64 kilometers" |
-| Luxembourg → Esch-sur-Alzette | Drive | 18 cues, all before their turn (the first try failed with "Streets not on this device"; the second passed) |
-| Luxembourg station → Philharmonie | Bike | 28 cues; the bike turn cue now starts about 5.5 s before the turn and joins a turn within 40 m. Before the fix, 5 of 34 cues ended 1–4 m after their turn. One "Make a U-turn now" starts 53 m before a U-turn the route makes 45 m before the end |
-| Ensign Peak | Walk | 23 cues, all before their turn (first replay of this trip); no "Off route" on the switchbacks (before the fix, 25 s of "Off route" while on the trail) |
+| Mode | Trips | Complete spoken cues | Late or cut off |
+|---|---|---|---|
+| Drive | 4 | 20, 25, 24 and 18 | 0 |
+| Bike | 1 | 30 | 0 |
+| Walk | 1 | 22 | 0 |
 
-UI journey: 13 taps; the stop said when reached ("You reached your stop, Chevron."); the sheet and Android's question
-both name the latest end of the ETA share; after arrival the tab shows "Sharing · 1", as before the ETA share.
+All six arrival screens were checked. One repeat drive stopped after the route loaded.
+The review found two blockers. After a walk or ride, the screen now shows the service's final position on wake.
+A short bend at the end no longer determines the destination side. A new area gets one retry for missing streets or a timeout.
 
-Found by the replays and fixed: the test GPS gives a fix only when one is set, so a page that asks after the set gets
-none, and `adb root` ends the replay's adb shell and log stream (the cause of "the test GPS stopped" in 0.1.48);
-a walk in a map saved for a drive found no path and did not read the streets; the walk position jumped to the next
-leg of a switchback; the service took 1.4 m/s for a fix with no speed, so bike turn cues came late.
-Open: walks on streamed tiles take a longer way than with a downloaded walking section (2.1 km against 1.1 km at
-Ensign Peak); the bike route's U-turn near its end.
+The separate 13-tap journey confirmed that the ETA share ended on arrival. Two cues overlapped a stop and the next turn.
+The app now announces a close departure turn before the stop and confirms the stop separately.
+A synthetic sequence of close turns tests the new order. Real audio and GPS remain unverified.
+
+The streamed walk still took a longer path than the downloaded walk (2.1 km versus 1.1 km).
+The bike route still had a U-turn near the destination.
 
 ### Results (2026-12-20, 0.1.48)
 

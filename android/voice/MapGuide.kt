@@ -28,6 +28,8 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.*
 
+// Only an explicit, local journey test build may write simulated routes and speech to logcat.
+private const val JOURNEY_TRACE = false
 private const val GUIDE_ORIGIN = "http://moqui-shell.localhost"
 private const val GUIDE_CHANNEL = "walking-guidance"
 private const val GUIDE_NOTICE = 8244
@@ -293,7 +295,7 @@ internal object GuideControl {
                 }
                 "stop-guide" -> { pending = null; service?.stopGuide() }
                 // The page's own log lines (drive events, errors), for a test device.
-                "log" -> android.util.Log.i("MapPage", m.optString("text").take(3000))
+                "log" -> if (JOURNEY_TRACE) android.util.Log.i("MapPage", m.optString("text").take(3000))
                 "alerts" -> { val a = m.optJSONArray("alerts") ?: JSONArray()
                     service?.route?.alerts = (0 until min(a.length(), 200)).map { a.getJSONObject(it) } }
                 "mute" -> { muted = m.optBoolean("value"); service?.voice?.muted = muted }
@@ -361,6 +363,7 @@ internal class DriveCues(private val cues: List<JSONObject>) {
     }
     private val first = BooleanArray(cues.size); private val now = BooleanArray(cues.size); private val early = BooleanArray(cues.size)
     private val cont = BooleanArray(cues.size)
+    private var pendingStop: JSONObject? = null
     // A turn's own "now" cue was spoken (a turn said only with the last one's "then" is not).
     private val spoken = BooleanArray(cues.size)
     var cursor = 0; private set
@@ -376,8 +379,14 @@ internal class DriveCues(private val cues: List<JSONObject>) {
     private fun turn(c: JSONObject) = c.optString("clip").takeIf { it.matches(Regex("[A-Za-z]{2,20}")) } ?: "straight"
     private fun due(ahead: Double, v: Double): List<Cue> {
         val out = ArrayList<Cue>()
+        pendingStop?.let { stop ->
+            if (ahead - v * LEAD >= stop.optDouble("offset")) {
+                out.add(Cue(stop.getString("reached"), emptyList()))
+                pendingStop = null
+            }
+        }
         while (cursor < cues.size && cues[cursor].optDouble("offset") < ahead - v * LEAD - 20) {
-            android.util.Log.i("MapGuide", "Turn passed: ${cursor} at ${System.currentTimeMillis()} offset ${cues[cursor].optDouble("offset").roundToInt()}")
+            if (JOURNEY_TRACE) android.util.Log.i("MapGuide", "Turn passed: ${cursor} at ${System.currentTimeMillis()} offset ${cues[cursor].optDouble("offset").roundToInt()}")
             cursor++
         }
         if (cursor >= cues.size) return out
@@ -415,7 +424,10 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         val stop = c.optBoolean("stop")
         if (!now[i] && combined && !stop && offset - cues[i - 1].optDouble("offset") < 120 && c.optString("act").startsWith("your destination").not()) now[i] = true
         // A stop is said as the car reaches it ("You reached your stop, Chevron.").
-        if (!now[i] && stop && remaining <= 0 && remaining > -40) { now[i] = true; spoken[i] = true; out.add(Cue(c.optString("now"), listOf("straight"))) }
+        if (!now[i] && stop && c.has("depart") && c.has("reached") && remaining <= nowAt && remaining > 0) {
+            now[i] = true; spoken[i] = true; pendingStop = c
+            out.add(Cue(c.optString("depart"), listOf(c.optString("departClip"))))
+        } else if (!now[i] && stop && remaining <= 0 && remaining > -40) { now[i] = true; spoken[i] = true; out.add(Cue(c.optString("now"), listOf("straight"))) }
         else if (!now[i] && !stop && remaining <= nowAt && remaining > -10) { now[i] = true; spoken[i] = true; out.add(Cue(c.optString("now"), listOf(turn(c)))) }
         return out
     }
@@ -454,7 +466,7 @@ internal class GuideVoice(private val context: Context) : TextToSpeech.OnInitLis
         if (ok) {
             tts.setAudioAttributes(attributes)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) { android.util.Log.i("MapGuide", "Spoken start $id at ${System.currentTimeMillis()}: ${texts[id]}") }
+                override fun onStart(id: String?) { if (JOURNEY_TRACE) android.util.Log.i("MapGuide", "Spoken start $id at ${System.currentTimeMillis()}: ${texts[id]}") }
                 override fun onDone(id: String?) { android.util.Log.i("MapGuide", "Spoken done $id at ${System.currentTimeMillis()}"); main.post { ended(id) } }
                 override fun onStop(id: String?, interrupted: Boolean) { android.util.Log.w("MapGuide", "Spoken stopped $id at ${System.currentTimeMillis()}"); main.post { ended(id) } }
                 @Deprecated("Deprecated in Java") override fun onError(id: String?) { android.util.Log.w("MapGuide", "Spoken error $id"); main.post { ended(id) } }
@@ -478,7 +490,7 @@ internal class GuideVoice(private val context: Context) : TextToSpeech.OnInitLis
             null -> { waiting.add(text to keys); return "waiting" }
             true -> {
                 val id = "guide-${++serial}"
-                texts[id] = text
+                if (JOURNEY_TRACE) texts[id] = text
                 if (open++ == 0) audio.requestAudioFocus(focus)
                 if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.SUCCESS) return "system"
                 texts.remove(id); ended(id)
@@ -527,7 +539,7 @@ internal class GuideVoice(private val context: Context) : TextToSpeech.OnInitLis
             audio.requestAudioFocus(focus)
             t.play()
             track = t
-            android.util.Log.i("MapGuide", "Spoken start clips at ${System.currentTimeMillis()}: $text")
+            if (JOURNEY_TRACE) android.util.Log.i("MapGuide", "Spoken start clips at ${System.currentTimeMillis()}: $text")
             main.postDelayed({ android.util.Log.i("MapGuide", "Spoken done clips at ${System.currentTimeMillis()}")
                 if (System.currentTimeMillis() >= clipsUntil - 200) audio.abandonAudioFocusRequest(focus) }, length + 300)
         }, start - System.currentTimeMillis())
@@ -593,7 +605,7 @@ class MapGuide : Service(), LocationListener {
     // A driving cue: the whole sentence, or its clips without system speech (no clip: a tone, never a part sentence).
     private fun cue(text: String, keys: List<String> = emptyList()) {
         val by = voice?.say(text, keys) ?: "none"
-        android.util.Log.i("MapGuide", "Cue at ${System.currentTimeMillis()} ($by): $text")
+        if (JOURNEY_TRACE) android.util.Log.i("MapGuide", "Cue at ${System.currentTimeMillis()} ($by): $text")
     }
     /**
      * The lock-screen line on a walk or a bike ride: the next turn and its distance as the title, then what is left.
@@ -669,7 +681,7 @@ class MapGuide : Service(), LocationListener {
         if (drive != null) ticker.postDelayed(tick, 250)
         android.util.Log.i("MapGuide", "Guidance started, ${next.lat.size} points, ${next.mode}")
         // The route and its cues in the log, in lines the log holds: for a simulated drive or hike on a test device.
-        run {
+        if (JOURNEY_TRACE) {
             val text = JSONObject().put("metres", next.metres).put("cues", JSONArray((if (next.cues.isEmpty()) next.steps else next.cues).map { it.optDouble("offset") })).put("parts", next.parts)
                 .put("line", JSONArray((next.lat.indices).map { JSONArray().put(next.lat[it]).put(next.lon[it]) })).toString()
             val id = System.currentTimeMillis(); val n = (text.length + 2999) / 3000
@@ -715,7 +727,7 @@ class MapGuide : Service(), LocationListener {
             else @Suppress("DEPRECATION") (getSystemService(VIBRATOR_SERVICE) as Vibrator)
         runCatching { vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1)) }
         val by = voice?.say(text, keys) ?: "none"
-        android.util.Log.i("MapGuide", "Cue ($by): $text")
+        if (JOURNEY_TRACE) android.util.Log.i("MapGuide", "Cue ($by): $text")
     }
 
     // Walk and bike: the smoothed speed along the route (m/s), -1 before the second fix of a route.
