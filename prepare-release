@@ -14,6 +14,9 @@ tag=v$version
 
 # Keep the verified copy stable while uploading. Never read the signing key.
 assets=$(cd "$(dirname "$0")/android/offline" && pwd)
+# Always check the packaged assets and reject a build that records journey test data.
+# The upgrade check against the previous APK is a separate release step.
+"$assets/../verify" --certificate "$CERT_SHA256" --first-release "$2"
 work=$(mktemp -d -p "$HOME" .android-release.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 name="mr-map-$version.apk"
@@ -36,10 +39,10 @@ if [[ ${CHECK_ONLY:-0} == 1 ]]; then
     exit 0
 fi
 
-cp "$assets/credits.txt" "$assets/florence.json" "$assets/utah-walk.json" "$assets/missouri-walk.json" .
-sha256sum credits.txt florence.json utah-walk.json missouri-walk.json >> SHA256SUMS
-gh release create "$tag" --repo "$repo" --target "$revision" --draft --title "$tag" --notes "Android preview with three offline walking areas." \
-    "$name" SHA256SUMS credits.txt florence.json utah-walk.json missouri-walk.json
+cp "$assets/credits.txt" "$assets/florence.json" "$assets/utah-walk.json" "$assets/missouri-walk.json" "$assets/orem-walk.json" .
+sha256sum credits.txt florence.json utah-walk.json missouri-walk.json orem-walk.json >> SHA256SUMS
+gh release create "$tag" --repo "$repo" --target "$revision" --draft --title "$tag" --notes "Android preview with four offline walking areas." \
+    "$name" SHA256SUMS credits.txt florence.json utah-walk.json missouri-walk.json orem-walk.json
 gh release download "$tag" --repo "$repo" --dir downloaded
 cmp SHA256SUMS downloaded/SHA256SUMS
 (cd downloaded && sha256sum -c SHA256SUMS)

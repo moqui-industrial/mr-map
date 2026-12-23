@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import zipfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("candidate", type=Path)
@@ -13,6 +14,7 @@ parser.add_argument("--certificate", required=True, help="SHA-256 of the trusted
 baseline = parser.add_mutually_exclusive_group(required=True)
 baseline.add_argument("--first-release", action="store_true")
 baseline.add_argument("--previous", type=Path)
+parser.add_argument("--report-destination", type=Path, help="Expected report destination file for a configured build")
 args = parser.parse_args()
 pin = args.certificate.replace(":", "").lower()
 if not re.fullmatch("[0-9a-f]{64}", pin):
@@ -52,6 +54,42 @@ def inspect(path):
 
 
 code, version = inspect(args.candidate)
+voice = Path(__file__).resolve().parent / "voice"
+with zipfile.ZipFile(args.candidate) as archive:
+    endpoint = "assets/report-endpoint.txt"
+    if args.report_destination:
+        if archive.read(endpoint) != args.report_destination.read_bytes():
+            parser.error("Wrong report destination")
+    elif endpoint in archive.namelist():
+        parser.error("Unexpected report destination")
+    dex = b"".join(archive.read(n) for n in archive.namelist() if re.fullmatch(r"classes[0-9]*[.]dex", n))
+    for marker in (b"/-/do/submitReport", b"X-App-Report", b"Report submitted", b"report-endpoint.txt"):
+        if marker not in dex:
+            parser.error("Missing direct report support")
+    if b"MapGuideRoute" in dex or b"Spoken start " in dex:
+        parser.error("Journey logging must be disabled for public builds")
+    if b"Copy report" in dex or b"Copy and open" in dex:
+        parser.error("Obsolete clipboard report action")
+    for name in ("engine","regions","stream","reader","download","tiles","dem","transfer"):
+        source = (voice if name=="transfer" else voice.parent/"offline") / (name+".js")
+        if archive.read("assets/transfer/" + name + ".js") != source.read_bytes():
+            parser.error(f"Wrong download worker asset {name}")
+    if any(n.lower().endswith((".onnx", ".gguf", ".pte")) for n in archive.namelist()):
+        parser.error("Model weights must stay outside the APK")
+    if archive.read("assets/models.txt") != (voice / "models.txt").read_bytes():
+        parser.error("Wrong model manifest")
+    files = ["SHA256SUMS", "DIRECTIONS.sha256"]
+    for line in (line for manifest in files for line in (voice / manifest).read_text().splitlines()):
+        digest, name = line.split()
+        with archive.open("assets/" + name) as model:
+            if hashlib.file_digest(model, "sha256").hexdigest() != digest:
+                parser.error(f"Wrong voice asset {name}")
+    for notice in (voice / "licenses").iterdir():
+        if archive.read("assets/licenses/" + notice.name) != notice.read_bytes():
+            parser.error(f"Wrong voice notice {notice.name}")
+    for abi in ("arm64-v8a", "x86_64"):
+        for library in ("libsherpa-onnx-jni.so", "libmoqui_mobile.so"):
+            archive.getinfo(f"lib/{abi}/{library}")
 if args.previous:
     previous_code, previous_version = inspect(args.previous)
     if code <= previous_code or version <= previous_version:
