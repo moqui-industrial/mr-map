@@ -44,7 +44,7 @@
     let hike=null,hikeMode=false,dragging=null,waterPoints=[],contourIndex=null;
     let trackGap=true,recording=null,activeTrack=[],shownTrack=null,savedTracks=[],trackNotice=null;
     const waterPoint=kind=>/^(?:seasonal )?spring$|^hot spring$|^drinking water$|^waterfall$/i.test(kind||"");
-    const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$/i.test(kind||"");
+    const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$|^thermal spring(?:\b|$)/i.test(kind||"");
     let streaming=localStorage.getItem("map.stream")!=="off";
     const stream=window.streetStream?.create(window.moquiDesktop?.packages?.overture,render);
     if(stream)window.terrain?.useSource?.(key=>streetStream.item(key));
@@ -1933,8 +1933,10 @@
             }finally{clearTimeout(timeout);}
         }
         if(current() && !seen.size && !results.length && !url && streaming){
-            node.append(sectionRow("Search beyond saved maps","Set up global search · Sends submitted searches only",()=>
-                setProvider("map.searchProvider","Pelias search receives submitted queries when streaming is on")));
+            const setup=sectionRow("Search beyond saved maps","Set up global search · Sends submitted searches only",()=>
+                setProvider("map.searchProvider","Pelias search receives submitted queries when streaming is on"));
+            setup.dataset.setup="1";
+            node.append(setup);
         }
         if(current()){
             signal(seen.size || results.length?"U01":"U00");
@@ -2039,6 +2041,7 @@
         }).catch(()=>{});
         if(submitted && here)select(results[0]);
     }
+    const universalHits=()=>($("#universal")?.querySelectorAll(".item:not([data-setup])").length||0);
     // Every search ends with results or a reason. A read that never answers stops at the limit.
     const pendingStatus=/…$/;
     async function settle(target,text,body){
@@ -2049,7 +2052,7 @@
         clearTimeout(timer);
         const small=$(".content small");
         if(!live() || !small || !pendingStatus.test(small.textContent))return;
-        const found=($("#universal")?.childElementCount||0)+results.length+others.length+areas.length+target.childElementCount+($("#business")?.childElementCount||0);
+        const found=universalHits()+results.length+others.length+areas.length+target.childElementCount+($("#business")?.childElementCount||0);
         tel()?.waitEnd(TASK_FIND_PLACE);
         tel()?.search("place",found,outcome==="timeout"||outcome==="error");
         small.textContent=found?(outcome==="timeout"?"Results so far · Some maps did not answer":"Available offline"):
@@ -2186,17 +2189,15 @@
             if(target.isConnected && (submitted || q.length>=3 && !/\d/.test(q)) && !target.childElementCount && !areas.length && !others.length && !results.length && stream){
                 if(/\d/.test(text)){
                     await searchAddress(text,target).catch(()=>{if(target.isConnected)toast("Address tiles unavailable.");});
-                    if(target.isConnected && $("#universal")?.childElementCount)$(".content small").textContent="Places";
+                    if(target.isConnected && universalHits())$(".content small").textContent="Places";
                     return;
                 }
-                if($("#universal")?.childElementCount){$(".content small").textContent="Places";return;}
+                if(universalHits()){$(".content small").textContent="Places";return;}
                 if(wide){
-                    $(".content small").textContent=$("#business").childElementCount?"Places":"Nothing found nearby or in saved maps.";
-                    return;
-                }
-                if(q.length>=3)return nearbyPlaces(text);
+                    if($("#business").childElementCount){$(".content small").textContent="Places";return;}
+                }else if(q.length>=3)return nearbyPlaces(text);
             }
-            if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length||target.childElementCount||$("#universal")?.childElementCount||$("#business").childElementCount?"Available offline":
+            if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length||target.childElementCount||universalHits()||$("#business").childElementCount?"Available offline":
                 incomplete?"Nothing found. Some maps could not be searched.":"Nothing found in offline maps. Check coverage in Maps.";
         }),160);
     }
