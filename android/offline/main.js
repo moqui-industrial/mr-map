@@ -56,7 +56,7 @@
     let hike=null,hikeMode=false,dragging=null,waterPoints=[],contourIndex=null;
     let trackGap=true,recording=null,activeTrack=[],shownTrack=null,savedTracks=[],trackNotice=null;
     const waterPoint=kind=>/^(?:seasonal )?spring$|^hot spring$|^drinking water$|^waterfall$/i.test(kind||"");
-    const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$/i.test(kind||"");
+    const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$|^thermal spring(?:\b|$)/i.test(kind||"");
     let streaming=localStorage.getItem("map.stream")!=="off";
     const stream=window.streetStream?.create(window.moquiDesktop?.packages?.overture,render);
     if(stream)window.terrain?.useSource?.(key=>streetStream.item(key));
@@ -746,8 +746,16 @@
         return (k.startsWith("seasonal")?"Seasonal: it can be dry. ":"")+source+
             (/drinking/.test(k)?"":" Treat or filter the water before you drink it.");
     }
+    const tel = () => window.mapTelemetry;
+    const TASK_FIND_PLACE = "mr-map:FindAndRoute/arcrd";
+    const TASK_PLAN_ROUTE = "mr-map:FindAndRoute/ar5rv";
+    const TASK_NAVIGATE = "mr-map:DriveTrip/adr14";
+    const TASK_DOWNLOAD_REGION = "mr-map:DownloadRegion/addon";
     let routeRequest,retryWalk;
     async function routeFrom(p){
+        tel()?.start(TASK_PLAN_ROUTE);
+        tel()?.pointer(TASK_PLAN_ROUTE);
+        tel()?.waitStart(TASK_PLAN_ROUTE);
         const request=++locationRequest;
         const goal=destination;
         const autostart=startAfterFix;startAfterFix=false;
@@ -782,7 +790,10 @@
         const extent=Math.max(Math.abs(start[0]-end[0])*111110,Math.abs(start[1]-end[1])*111320*Math.cos(lat*Math.PI/180));
         const km=[3,6,12,24].find(k=>k*1000>=extent+1000);
         const cancel=button("cancel-start","close","Cancel");
-        if(!km)return panel("Walking route unavailable","This walk exceeds the 24 km map limit.",button("data","map","Maps")+cancel);
+        if(!km){
+            tel()?.end(TASK_PLAN_ROUTE,"failed","no_route");
+            return panel("Walking route unavailable","This walk exceeds the 24 km map limit.",button("data","map","Maps")+cancel);
+        }
         // Route on the device first. Read only the street tiles along the trip, with progress and a time limit.
         routeRequest=async()=>{
             const controller=new AbortController();
@@ -810,6 +821,7 @@
                 if(valid())await use(id);
             }catch(error){
                 if(valid()){
+                    tel()?.end(TASK_PLAN_ROUTE,"failed",tel()?.routeFailureReason(error?.message,false)||"directions_failed");
                     retryWalk=()=>routeFrom(p);
                     panel("Could not get directions",String(error.message).slice(0,200),button("retry-walk","refresh","Retry","primary")+cancel);
                 }
@@ -1169,10 +1181,15 @@
         });
         if(trip!==t || request!==locationRequest)return;
         if(!t.routes.drive){
+            const reason=t.missing?"streets_missing":(t.state.drive==="No route"?"no_route":"directions_failed");
+            tel()?.end(TASK_PLAN_ROUTE,"failed",reason);
             panel("Could not get driving directions",t.state.drive||"No route",button("retry-drive","refresh","Retry","primary")+button("clear","close","Cancel"));
             retryWalk=()=>driveTrip(p,goal,autostart);
             return;
         }
+        tel()?.waitEnd(TASK_PLAN_ROUTE);
+        tel()?.step(TASK_PLAN_ROUTE);
+        tel()?.end(TASK_PLAN_ROUTE,"ok");
         itinerary=t.routes.drive;
         fit([...itinerary.line,picked.point]);explore();
         planModes(t,null,["walk","bike"]);
@@ -1266,14 +1283,19 @@
         try{await Promise.race([walkGuide.enable(),new Promise(done=>setTimeout(done,1500))]);}catch(_){}
         if(id!==guideId)return;
         muted=false;tracking=true;
-        drive={along:0,speed:0,heading:null,misses:0,fixAt:0,point:null,follow:true,prompted:new Set(),parts:new Map(),samples:[],part:-1,started:Date.now(),offerAt:Date.now()};
+        drive={along:0,speed:0,heading:null,misses:0,fixAt:0,gpsWaiting:true,point:null,follow:true,prompted:new Set(),parts:new Map(),samples:[],part:-1,started:Date.now(),offerAt:Date.now()};
+        tel()?.start(TASK_NAVIGATE);
+        tel()?.pointer(TASK_NAVIGATE);
+        tel()?.waitStart(TASK_NAVIGATE);
         newDrivePlan(itinerary,false);
         field.classList.add("driving","follow");
         anchor=.76;bearing=0;
         cueText="Finding your location…";explore();
         watch=navigator.geolocation.watchPosition(pos=>{if(id===guideId)driveFix(pos);},error=>{
             if(id!==guideId)return;
-            if(error?.code===1){stopGuide();explore();return toast("Guidance stopped. Allow location access to go on.");}
+            if(error?.code===1){tel()?.end(TASK_NAVIGATE,"failed","location_denied");stopGuide();explore();return toast("Guidance stopped. Allow location access to go on.");}
+            if(drive)drive.gpsWaiting=true;
+            tel()?.waitStart(TASK_NAVIGATE);
             cueText="Waiting for GPS…";driveView();
         },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
         clearInterval(driveTimer);driveTimer=setInterval(driveTick,250);
@@ -1306,7 +1328,8 @@
     }
     function driveFix(pos){
         const {latitude,longitude,accuracy,speed:gs,heading:gh}=pos.coords,now=pos.timestamp||Date.now();
-        if(!(accuracy<=30)){cueText="Waiting for a reliable position";return driveView();}
+        if(!(accuracy<=30)){if(drive)drive.gpsWaiting=true;tel()?.waitStart(TASK_NAVIGATE);cueText="Waiting for a reliable position";return driveView();}
+        if(drive?.gpsWaiting){drive.gpsWaiting=false;tel()?.waitEnd(TASK_NAVIGATE);tel()?.step(TASK_NAVIGATE);}
         const p=project(latitude,longitude);
         let v=Number.isFinite(gs) && gs>=0?gs:null,h=Number.isFinite(gh) && gs>1?gh:null;
         if(drive.point){
@@ -1345,6 +1368,8 @@
     // A new route from the car's position, in its direction of travel: never a U-turn when a forward route exists.
     function reroute(p){
         drive.misses=0;
+        tel()?.step(TASK_NAVIGATE);
+        tel()?.backtrack(TASK_NAVIGATE);
         const started=performance.now();
         const h=drive.heading,heading=h===null?undefined:Math.atan2(-Math.cos(h*Math.PI/180),Math.sin(h*Math.PI/180));
         const ends=[p,...(trip?.stops||[]).filter(s=>!s.passed).map(s=>s.point),picked.point];
@@ -1460,6 +1485,8 @@
         if(!muted && !trackRecorder.native)walkGuide.speakText?.(said+".");
         driveLog({type:"arrived"});
         people?.tripEnd?.(true);
+        tel()?.step(TASK_NAVIGATE);
+        tel()?.end(TASK_NAVIGATE,"ok");
         const goal=picked;
         stopGuide();
         // The X closes the card (no second Done button).
@@ -1722,9 +1749,13 @@
         if(!route && quiet)return false;
         if(!route){
             const gap=[p.point,destination.point].find(q=>!regionFiles.covers(data,q));
+            tel()?.end(TASK_PLAN_ROUTE,"failed",gap?"streets_missing":"no_route");
             if(gap)return missingMap(gap,(gap===p.point?"The start":"The destination")+" is outside your downloaded walking maps.");
             explore();return toast("No connected walk here. Choose a mapped entrance.");
         }
+        tel()?.waitEnd(TASK_PLAN_ROUTE);
+        tel()?.step(TASK_PLAN_ROUTE);
+        tel()?.end(TASK_PLAN_ROUTE,"ok");
         from=p;picked=destination;destination=null;itinerary=route;
         if(!route.trail && !route.plan && !route.track)startTrip(route);else trip=null;
         $("input").blur();$("input").value="";
@@ -1830,6 +1861,11 @@
     }
     function select(p){
         if(compassAim){compassAim=false;compassTarget={name:p.name==="Dropped pin"?"Picked point":p.name||"Picked point",point:p.point.slice()};return compassView();}
+        if(tel()?.isActive(TASK_FIND_PLACE)){
+            tel()?.pointer(TASK_FIND_PLACE);
+            tel()?.step(TASK_FIND_PLACE);
+            tel()?.end(TASK_FIND_PLACE,"ok");
+        }
         if(trip?.adding && itinerary && !tracking){
             trip.adding=false;trip.stops.push({name:p.name||"Stop",point:p.point.slice()});
             const t=trip,mode=t.mode,walk=t.routes.walk;
@@ -2501,6 +2537,7 @@
     async function discover(text,node,submitted){
         queryController?.abort();
         if(!node || !window.discovery || text.length<3)return;
+        if(submitted)tel()?.ensureStarted(TASK_FIND_PLACE);
         const token=queryController=new AbortController();
         const current=()=>node.isConnected && queryController===token && $("input").value.trim()===text.trim();
         if(submitted)signal("I00");
@@ -2551,10 +2588,16 @@
             }finally{clearTimeout(timeout);}
         }
         if(current() && !seen.size && !results.length && !url && streaming){
-            node.append(sectionRow("Search beyond saved maps","Set up global search · Sends submitted searches only",()=>
-                setProvider("map.searchProvider","Pelias search receives submitted queries when streaming is on")));
+            const setup=sectionRow("Search beyond saved maps","Set up global search · Sends submitted searches only",()=>
+                setProvider("map.searchProvider","Pelias search receives submitted queries when streaming is on"));
+            setup.dataset.setup="1";
+            node.append(setup);
         }
-        if(current())signal(seen.size || results.length?"U01":"U00");
+        if(current()){
+            signal(seen.size || results.length?"U01":"U00");
+            tel()?.waitEnd(TASK_FIND_PLACE);
+            tel()?.search("discover",seen.size+results.length,false);
+        }
     }
     // Settings (the menu in the search bar). The app's own pages cannot open prompt() on Android: an endpoint is typed
     // in the sheet.
@@ -2676,6 +2719,7 @@
         }).catch(()=>{});
         if(submitted && here)select(results[0]);
     }
+    const universalHits=()=>($("#universal")?.querySelectorAll(".item:not([data-setup])").length||0);
     // Every search ends with results or a reason. A read that never answers stops at the limit.
     const pendingStatus=/…$/;
     async function settle(target,text,body){
@@ -2686,7 +2730,9 @@
         clearTimeout(timer);
         const small=$(".content small");
         if(!live() || !small || !pendingStatus.test(small.textContent))return;
-        const found=($("#universal")?.childElementCount||0)+results.length+others.length+areas.length+target.childElementCount+($("#business")?.childElementCount||0);
+        const found=universalHits()+results.length+others.length+areas.length+target.childElementCount+($("#business")?.childElementCount||0);
+        tel()?.waitEnd(TASK_FIND_PLACE);
+        tel()?.search("place",found,outcome==="timeout"||outcome==="error");
         small.textContent=found?(outcome==="timeout"?"Results so far · Some maps did not answer":"Available offline"):
             outcome==="timeout"?"Nothing found in time. Some maps did not answer.":
             outcome==="error"?"Nothing found. Some maps could not be searched.":
@@ -2694,6 +2740,11 @@
     }
     function search(text,submitted=true,spoken=false,all=false,general=false){
         clearTimeout(searchTimer);locationRequest++;$(".notice").textContent="";
+        if(submitted && String(text||"").trim()){
+            tel()?.start(TASK_FIND_PLACE);
+            tel()?.input(TASK_FIND_PLACE);
+            tel()?.waitStart(TASK_FIND_PLACE);
+        }
         tab="explore"; if($("input").value!==text)$("input").value=text;
         const q=window.localMap.fold(text);
         const position=window.localMap.coordinates(text);
@@ -2821,17 +2872,15 @@
             if(target.isConnected && (submitted || q.length>=3 && !/\d/.test(q)) && !target.childElementCount && !areas.length && !others.length && !results.length && stream){
                 if(/\d/.test(text)){
                     await searchAddress(text,target).catch(()=>{if(target.isConnected)toast("Address tiles unavailable.");});
-                    if(target.isConnected && $("#universal")?.childElementCount)$(".content small").textContent="Places";
+                    if(target.isConnected && universalHits())$(".content small").textContent="Places";
                     return;
                 }
-                if($("#universal")?.childElementCount){$(".content small").textContent="Places";return;}
+                if(universalHits()){$(".content small").textContent="Places";return;}
                 if(wide){
-                    $(".content small").textContent=$("#business").childElementCount?"Places":"Nothing found nearby or in saved maps.";
-                    return;
-                }
-                if(q.length>=3)return nearbyPlaces(text);
+                    if($("#business").childElementCount){$(".content small").textContent="Places";return;}
+                }else if(q.length>=3)return nearbyPlaces(text);
             }
-            if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length||target.childElementCount||$("#universal")?.childElementCount||$("#business").childElementCount?"Available offline":
+            if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length||target.childElementCount||universalHits()||$("#business").childElementCount?"Available offline":
                 incomplete?"Nothing found. Some maps could not be searched.":"Nothing found in offline maps. Check coverage in Maps.";
         }),160);
     }
@@ -2968,6 +3017,10 @@
             ...(drive?{cues:driveGuide.cueList(route,picked?.point),parts:(route.parts||[]).filter(p=>p.seg).map(p=>[Math.round(p.offset),p.seg])}:{})});
     }
     function stopGuide(){
+        if(tel()?.isActive(TASK_NAVIGATE)){
+            if(drive && (drive.gpsWaiting || !drive.fixAt))tel()?.end(TASK_NAVIGATE,"failed","gps_wait");
+            else tel()?.end(TASK_NAVIGATE,"abandoned");
+        }
         guideId++;navState=null;hideBanner?.();
         clearInterval(driveTimer);driveTimer=null;
         if(drive){drive=null;bearing=0;anchor=.44;field.classList.remove("driving","follow");$(".drive-rail")?.remove();$(".speedo")?.remove();$(".nav-banner")?.classList.remove("drive");}
@@ -3769,6 +3822,9 @@
     }
     async function startDownload(){
         if(job)return downloadStatus();
+        tel()?.start(TASK_DOWNLOAD_REGION);
+        tel()?.pointer(TASK_DOWNLOAD_REGION);
+        tel()?.waitStart(TASK_DOWNLOAD_REGION);
         const controller=new AbortController();
         job=controller;transfer="Connecting to Overture…";downloadStatus();
         try{
@@ -3779,10 +3835,15 @@
                 return w<=bounds[0] && s<=bounds[1] && e>=bounds[2] && n>=bounds[3];
             });
             if(covering || await regionFiles.read(savedId)){
-                if(!controller.signal.aborted)await openRegion(covering||savedId);
+                if(!controller.signal.aborted){
+                    await openRegion(covering||savedId);
+                    tel()?.waitEnd(TASK_DOWNLOAD_REGION);
+                    tel()?.step(TASK_DOWNLOAD_REGION);
+                    tel()?.end(TASK_DOWNLOAD_REGION,"ok");
+                }
                 return;
             }
-            if(controller.signal.aborted)return;
+            if(controller.signal.aborted){tel()?.end(TASK_DOWNLOAD_REGION,"cancelled");return;}
             const sectionName=candidate.name==="Map section" ? candidate.lat.toFixed(3)+", "+candidate.lon.toFixed(3) : candidate.name;
             if(transferPort)return backgroundJob({area:{lat:candidate.lat,lon:candidate.lon,km:candidate.km,
                 name:sectionName.slice(0,66)+" · "+candidate.km+" km"}});
@@ -3790,12 +3851,15 @@
                 transfer=stage+" · "+(count/1048576).toFixed(1)+" MB received";
                 if($("#transfer"))$("#transfer").textContent=transfer;
             }});
-            if(controller.signal.aborted)return;
+            if(controller.signal.aborted){tel()?.end(TASK_DOWNLOAD_REGION,"cancelled");return;}
             const file=new File([JSON.stringify(pack)],"area.json");
             if(file.size>32*1024*1024)throw Error("This section exceeds 32 MB. Choose a smaller square.");
             const id=await regionFiles.install(file);
             if(!regionIds.includes(id))regionIds.push(id);
             hoursWait=0;hoursSweep();
+            tel()?.waitEnd(TASK_DOWNLOAD_REGION);
+            tel()?.step(TASK_DOWNLOAD_REGION);
+            tel()?.end(TASK_DOWNLOAD_REGION,"ok");
             if($("#transfer") && !controller.signal.aborted){
                 const here=outside?[outside.latitude,outside.longitude]:gps?degrees(gps):null;
                 if(!await openRegion(id))return;
@@ -3805,7 +3869,11 @@
                 toast("Available offline · "+pack.places.length+" searchable places and addresses");
             }else toast("Map saved. Open it in Maps.");
         }catch(error){
-            if(!controller.signal.aborted){
+            if(controller.signal.aborted){
+                tel()?.end(TASK_DOWNLOAD_REGION,"cancelled");
+            }else{
+                const reason=tel()?.downloadFailureReason(error)||"download_failed";
+                tel()?.end(TASK_DOWNLOAD_REGION,"failed",reason);
                 if($("#transfer"))panel("Download failed",String(error.message||error).slice(0,200),
                     button("get-area","refresh","Retry","primary")+button("resize-section","crop_free","Resize section")+button("data","map","Offline maps"));
                 else toast("Map download failed. Your previous maps are unchanged.");
