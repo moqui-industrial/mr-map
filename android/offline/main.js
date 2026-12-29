@@ -1584,6 +1584,47 @@
             reports:answer.reports.filter(r=>reportNames[r.type] && Number.isFinite(+r.lat) && Number.isFinite(+r.lon)).slice(0,500)
                 .map(r=>({...r,id:String(r.id),point:project(+r.lat,+r.lon)}))};
     }
+    // Lanes at the turns and motorway exit numbers, from OpenStreetMap through the signed-in server (Overture has
+    // neither). Asked once for a route; a tile the server has not read yet is asked again a minute later.
+    async function laneInfo(route){
+        if(!route?.line?.length || route.laned || !window.modeRouter?.laneList)return false;
+        route.laned=true;
+        const points=route.line.map(p=>degrees(p)),kept=[];
+        const step=Math.max(1,Math.ceil(points.length/590));
+        points.forEach((q,i)=>{if(i%step===0 || i===points.length-1)kept.push(q);});
+        let answer=null;
+        try{
+            const res=await roadRequest("roadLanes",{route:kept.map(q=>q[0].toFixed(5)+","+q[1].toFixed(5)).join(";")});
+            if(!res.ok || res.headers?.get?.("X-Moqui-Offline"))return false;
+            answer=await res.json();
+        }catch(_){return false;}
+        if(answer?.pending?.length)setTimeout(()=>{route.laned=false;if(itinerary===route)laneInfo(route);},70000);
+        const ways=(answer?.ways||[]).map(([f,b,c])=>({f,b,line:c.reduce((a,v,i)=>(i%2 || a.push(project(c[i],c[i+1])),a),[])})).filter(w=>w.line.length>1);
+        let found=0;
+        for(const s of route.steps){
+            if(!(s.offset>0) || s.cue==="end" || /^Stop/.test(s.label||""))continue;
+            // The way driven just before the turn, in the direction driven.
+            const at=Math.max(0,s.offset-Math.min(12,s.offset/2)),{point,heading}=pointAt(route,at);
+            let best=null;
+            for(const w of ways){
+                const {gap,at:along}=alongRoute({line:w.line},point,0,Infinity);
+                if(gap>13 || (best && gap>=best.gap))continue;
+                const dir=pointAt({line:w.line},along).heading,same=angleGap(dir,heading)<40,back=angleGap(dir,heading+180)<40;
+                const text=same?w.f:back?w.b:"";
+                if(text)best={gap,text};
+            }
+            const part=(route.parts||[]).find(p=>s.offset-1>=p.offset && s.offset-1<p.offset+p.length);
+            if(best && part){const list=modeRouter.laneList(best.text);if(list){part.lanes=list;found++;}}
+            if(s.exit && !s.exitNo && s.point){
+                const x=(answer.exits||[]).map(e=>({n:e[2],gap:distance(project(e[0],e[1]),s.point)})).sort((a,b)=>a.gap-b.gap)[0];
+                if(x && x.gap<90){s.exitNo=x.n;s.label="Take exit "+x.n;found++;}
+            }
+        }
+        console.info("MRMAP "+JSON.stringify({type:"lanes",ways:ways.length,found}));
+        // A drive under way: the turns still ahead get their lanes with the next plan of the route.
+        if(found && drive && itinerary===route && drive.along<30)newDrivePlan(route,false);
+        return found>0;
+    }
     // Reports near the route ahead, with their distance along it.
     function reportsAlong(route){
         return road.reports.filter(r=>reportShown(r.type)).map(r=>{
@@ -1686,6 +1727,7 @@
         tel()?.end(TASK_PLAN_ROUTE,"ok");
         itinerary=t.routes.drive;
         fit([...itinerary.line,picked.point]);explore();
+        laneInfo(itinerary);
         planModes(t,null,["walk","bike"]);
         if(autostart)tripGate(itinerary).then(ok=>{if(ok)startGuide();});
     }
@@ -1779,6 +1821,8 @@
         // The voice starts on the tap. A page that may not play audio yet still guides on the screen.
         try{await Promise.race([walkGuide.enable(),new Promise(done=>setTimeout(done,1500))]);}catch(_){}
         if(id!==guideId)return;
+        await within(laneInfo(itinerary),1500);
+        if(id!==guideId)return;
         muted=false;tracking=true;
         drive={along:0,speed:0,heading:null,misses:0,fixAt:0,gpsWaiting:true,point:null,follow:true,prompted:new Set(),parts:new Map(),samples:[],part:-1,started:Date.now(),offerAt:Date.now()};
         tel()?.start(TASK_NAVIGATE);
@@ -1811,6 +1855,7 @@
         })();
     }
     function newDrivePlan(route,reroute){
+        if(reroute)laneInfo(route);
         driveGuide.units?.(miles());
         drive.route=route;drive.along=0;drive.part=-1;
         drive.plan=driveGuide.planner(route,picked.point,{log:driveLog});
@@ -3702,7 +3747,7 @@
         // kx: this map's metres per degree of longitude. The service measures along the route in the same metres as the
         // step offsets; with its own scale it fell 100 m behind on an 80 km drive and a cue came 7 s late.
         const p0=route.line[0],kx=p0?project(degrees(p0)[0],degrees(p0)[1]+1)[0]-p0[0]:0;
-        driveGuide?.units?.(miles());walkGuide.units?.(miles());
+        window.driveGuide?.units?.(miles());walkGuide.units?.(miles());
         trackRecorder.guide({miles:miles(),line:route.line.map(p=>degrees(p)),metres:route.metres,mode:route.mode||"walk",seconds:seconds(route),reroute,kx:Math.abs(kx),
             steps:route.steps.map(s=>({offset:s.offset,label:s.label,name:String(s.name||""),cue:s.cue})),
             ...(drive?{cues:driveGuide.cueList(route,picked?.point),parts:(route.parts||[]).filter(p=>p.seg).map(p=>[Math.round(p.offset),p.seg])}:{})});

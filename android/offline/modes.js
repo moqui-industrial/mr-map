@@ -740,5 +740,5 @@ window.modeRouter = (() => {
         return {mode, line, metres, segments: mode === "drive" ? parts.filter(p => p.edge && p.length > 0).map(p => p.edge) : [], seconds, freeSeconds: free, traffic, parts, via, tolls: parts.some(p => p.toll), unpaved: parts.some(p => p.unpaved),
             highways: parts.some(p => p.highway), steps, startGap: start.gap, endGap: end.gap, incomplete: false};
     }
-    return {build, route, routes, times, frontier, access, speed, junction, carSpeeds, bikeSpeeds, topSpeeds, generic};
+    return {laneList, build, route, routes, times, frontier, access, speed, junction, carSpeeds, bikeSpeeds, topSpeeds, generic};
 })();
