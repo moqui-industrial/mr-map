@@ -64,7 +64,7 @@ window.walkGuide = (() => {
         return (point,accuracy)=>{
             if(!Number.isFinite(accuracy)||accuracy>30)return {status:"pause"};
             const {at,gap}=progress(route,point,previous);
-            if(gap>Math.max(25,accuracy*1.5))return {status:++misses>=3?"lost":"uncertain"};
+            if(gap>Math.max(18,accuracy*2))return {status:++misses>=2?"lost":"uncertain"};
             misses=0;
             if(at>previous+100 && (jump===null || Math.abs(at-jump)>25)){
                 jump=at;return {status:"uncertain"};

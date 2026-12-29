@@ -1,5 +1,6 @@
 package org.moqui.mobile
 
+import android.content.Intent
 import android.graphics.Color
 import android.view.View
 import android.webkit.WebView
@@ -31,7 +32,14 @@ internal class MapScreen(private val activity: MainActivity) {
         }
         WebViewCompat.addWebMessageListener(view, "mapScreen", setOf("http://moqui-shell.localhost")) { _, msg, _, top, proxy ->
             if (!top) return@addWebMessageListener
-            val m = runCatching { JSONObject(msg.data.orEmpty().take(200)) }.getOrNull() ?: return@addWebMessageListener
+            val m = runCatching { JSONObject(msg.data.orEmpty().take(60_000)) }.getOrNull() ?: return@addWebMessageListener
+            // Share: the text and its link, in Android's own share sheet.
+            m.optJSONObject("share")?.let { s ->
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s.optString("text").take(50_000))
+                    .putExtra(Intent.EXTRA_SUBJECT, s.optString("title").take(200)).putExtra(Intent.EXTRA_TITLE, s.optString("title").take(200))
+                runCatching { activity.startActivity(Intent.createChooser(send, null)) }
+                return@addWebMessageListener
+            }
             if (reply !== proxy) { reply = proxy; told = -1 }
             under = m.optBoolean("under")
             val dark = m.optBoolean("dark")

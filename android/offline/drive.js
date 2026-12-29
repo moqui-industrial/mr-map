@@ -255,7 +255,7 @@ window.driveGuide = (() => {
             const v = Math.max(3, speed || 0), out = [];
             for (const r of reports()) {
                 if (said.has(r.id) || !Number.isFinite(r.along)) continue;
-                const remaining = r.along - along, at = Math.max(200, Math.min(1500, v * 35));
+                const remaining = r.along - along, at = Math.max(400, Math.min(2000, v * 45));
                 if (remaining < 0 || remaining > at) continue;
                 said.add(r.id);
                 const d = floorSpoken(remaining);

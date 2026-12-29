@@ -19,7 +19,7 @@
     const appMenu = () => '<details class="issue-menu app-menu"><summary aria-label="Menu">'+icon("account_circle")+'</summary><div class="menu-items">'+
         (window.mapTimeline?button("timeline","timeline","Your timeline"):"")+button("people","share_location","Location sharing")+button("data","offline_pin","Offline maps")+
         button("hike","route","Plan a hike")+button("track","fiber_manual_record","Record a track")+button("compass","explore","Compass")+
-        (window.mapSos?button("sos-open","sos","Emergency SOS"):"")+button("settings","settings","Settings")+button("account","manage_accounts","Sharing account")+
+        (window.mapSos?button("sos-open","sos","Emergency SOS"):"")+button("settings","settings","Settings")+button("account","manage_accounts","Sharing account")+button("help","help","Help")+
         (window.moquiIssueReport?.postMessage?button("issue-report","feedback","Report an issue"):"")+'</div></details>';
     const escape = s => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
     const $ = sel => field.querySelector(sel);
@@ -65,10 +65,18 @@
     const screenBars=under=>{try{window.mapScreen?.postMessage(JSON.stringify({under,dark:isDark()}));}catch{}};
     if(window.mapScreen)window.mapScreen.onmessage=e=>{try{field.style.setProperty("--safe",Number(JSON.parse(e.data).top||0)+"px");}catch{}};
     addEventListener("pagehide",()=>screenBars(false));addEventListener("pageshow",e=>{if(e.persisted)screenBars(true);});
+    // A picture of the map around you, kept for the next start: it shows at once, and the live map comes over it.
+    let shotAt=0;
+    function keepShot(){
+        if(field.classList.contains("shot")){field.classList.remove("shot");field.style.backgroundImage="";}
+        if(Date.now()-shotAt<20000 || !following && shotAt || trip || picked || near || tracking || field.dataset.view!=="idle")return;
+        shotAt=Date.now();
+        setTimeout(()=>{if(!trip && !picked && !near && field.dataset.view==="idle")gl?.snapshot?.(url=>{try{if(url && url.length<600000)localStorage.setItem("map.shot",url);}catch(_){}});},600);
+    }
     try{
         gl=window.mapGl?.create({read:readTile,online:()=>streaming && navigator.onLine!==false,pack:()=>data && !data.virtual?data:null,degrees:()=>degrees,
             picture:(kind,z,x,y,signal)=>mapPicture(kind,z,x,y,signal)},
-            {look:{dark:isDark(),feet:miles(),type:lookSaved.type||"default",details:lookSaved.details||{}},onLost(){gl=null;field.classList.remove("gl");render();},onIdle(){if(data && $(".content"))idleMoved();}})||null;
+            {look:{dark:isDark(),feet:miles(),type:lookSaved.type||"default",details:lookSaved.details||{}},onLost(){gl=null;field.classList.remove("gl");render();},onIdle(){if(data && $(".content")){idleMoved();keepShot();}}})||null;
     }catch(error){console.warn("Simple map: "+String(error?.message||error).slice(0,200));gl=null;}
     field.classList.toggle("gl",!!gl);applyTheme();
     darkMedia?.addEventListener?.("change",applyTheme);
@@ -386,6 +394,12 @@
             for(const st of trip?.stops||[])if(!st.passed)ring(st.point);
             if(itinerary.approach)ring(itinerary.line.at(-1));
         }
+        // The turn of the step in the preview: a white arrow head on the route.
+        if(field.dataset.view==="step-view" && itinerary){
+            const st=itinerary.steps[stepAt],off=st?.offset||0,p=pointAt(itinerary,off).point,q=pointAt(itinerary,Math.min(itinerary.metres,off+30)).point,[x,y]=pixel(p),[u,v]=pixel(q);
+            ctx.save();ctx.translate(u,v);ctx.rotate(Math.atan2(v-y,u-x));ctx.beginPath();ctx.moveTo(16,0);ctx.lineTo(-9,-13);ctx.lineTo(-3,0);ctx.lineTo(-9,13);ctx.closePath();
+            ctx.fillStyle="#fff";ctx.fill();ctx.lineWidth=2.5;ctx.strokeStyle="#0b3d91";ctx.stroke();ctx.restore();ring(p);
+        }
         if(field.dataset.view==="timeline")for(const x of timelineDay?.items||[])if(x.type==="stop")ring(project(x.lat,x.lon));
         drawMarks();
         const top=$(".north");
@@ -691,7 +705,7 @@
             if(tracking && tab==="explore" && $('[data-act="stop-guide"]') && !driving())explore();};
         update();b.addEventListener("levelchange",update);b.addEventListener("chargingchange",update);
     }).catch(()=>{});
-    const batteryText=()=>!battery?"":" · Battery "+battery.level+"%"+(battery.charging?" (charging)":battery.level<=20?" · Low: text your position now":"");
+    const batteryText=()=>!battery || battery.charging || battery.level>20?"":" · Battery "+battery.level+"% · Low: text your position now";
     const guideHere=(cl="")=>(window.mapSos?button("sos-position","sms","Text my position",cl):"")+(compass?button("compass","explore","Compass",cl):"");
     // "Text my position" (sos.js) and the compass, where the sheet shows my position.
     const hereActions=()=>(window.mapSos?button("sos-position","sms","Text my position"):"")+(compass?button("compass","explore","Compass"):"");
@@ -867,6 +881,8 @@
     }
     function setLook(next){
         gl.set(next);
+        // Free photos end near this scale: closer they are a blur.
+        if(next.type==="satellite" && zoom>.85){zoom=.85;moved=true;render();}
         try{localStorage.setItem(lookKey,JSON.stringify({type:gl.look.type,details:gl.look.details}));}catch(_){}
         if(gl.look.details.traffic)areaTrafficRead();
         if(next.details && "3d" in next.details && next.details["3d"] && pitch<20 && zoom>.3){pitch=50;}
@@ -907,7 +923,9 @@
     // More on a place card (Google Maps: Add label, Download offline map, Set as parking location).
     // A link that opens the place on any phone or computer (OpenStreetMap), with the text of the place.
     const mapLink=(lat,lon)=>"https://www.openstreetmap.org/?mlat="+lat.toFixed(5)+"&mlon="+lon.toFixed(5)+"#map=17/"+lat.toFixed(5)+"/"+lon.toFixed(5);
+    window.mapShare=window.mapScreen?(title,text)=>shareText(title,text):null;
     function shareText(title,text){
+        if(window.mapScreen)return window.mapScreen.postMessage(JSON.stringify({share:{title:String(title||""),text:String(text||"")}}));
         if(navigator.share)return navigator.share({title,text}).catch(err=>{if(err.name!=="AbortError")toast(text);});
         if(navigator.clipboard)return navigator.clipboard.writeText(text).then(()=>toast("Copied. Paste it to share."),()=>toast(text));
         return toast(text);
@@ -985,7 +1003,7 @@
         } else if(picked) {
             const place=!["GPS","Coordinates","Path","Track","Plan","Address"].includes(picked.kind) && !/^GPS/.test(picked.kind||"") && !waterKind(picked.kind);
             const mine=picked.name==="My location",saved=pins.some(p=>coord(p.point)===coord(picked.point))||savedAnywhere(picked);
-            const about=picked.city?picked.address:[picked.note,picked.postal?.locality||(picked.kind==="Coordinates"?picked.near||"":placeKind(picked))].filter(Boolean).join(" · ");
+            const about=picked.city?picked.address:[picked.label && picked.label!==picked.name?picked.name:"",picked.note,picked.postal?.locality||(picked.kind==="Coordinates"?gl?"":picked.near||"":placeKind(picked))].filter(Boolean).join(" · ");
             const far=gps && Date.now()-fixTime<=60000 && driveDefault(gps,picked.point);
             panel(picked.label||picked.name,(about?about+" · ":"")+distanceLabel(picked.point),
                 (from?button("walk","directions_walk","Walk here","primary"):mine?"":button("directions","directions","Directions","primary"))+
@@ -1020,15 +1038,16 @@
         const m=p.meta||{},fold=localMap.fold,address=placeAddress(p)||p.address||"";
         const zone=m.z||window.placeSearch?.zoneOf(m.n,m.r)||undefined;
         const now=m.h?window.placeSearch?.status(m.h,{zone,hour12:hour12()}):null;
+        const dayNow=(new Date().getDay()+6)%7;
         const week=now?placeSearch.week(m.h,{hour12:hour12()}):[];
         const brand=m.b && !fold(p.name).includes(fold(m.b))?" · "+m.b:"";
         const fact=(symbol,html,cls="")=>'<div class="fact '+cls+'">'+icon(symbol)+'<div>'+html+'</div></div>';
         const web=/^https?:\/\//i.test(m.u||"")?m.u:"";
         return '<div class="place-facts">'+(brand?'<p>'+escape(placeKind(p)+brand)+'</p>':"")+
-            '<p id="card-drive">'+(p.drive!=null?icon("directions_car")+" "+escape(duration(p.drive)+" drive"):"")+'</p>'+
+            '<p id="card-drive">'+(p.drive!=null?icon("directions_car")+" "+escape(duration(p.drive)+" drive"):gl && gps && !p.noDrive && distance(gps,p.point)<=60000?icon("directions_car")+' <span class="quiet">Drive time…</span>':"")+'</p>'+
             (address?fact("location_on",escape(address)):p.near?fact("location_on","Near "+escape(p.near)):"")+
-            (now?'<details class="fact hours">'+'<summary>'+icon("schedule")+'<span class="'+(now.open?"open":"closed")+'">'+escape(now.label)+'</span>'+icon("expand_more")+'</summary><ol>'+
-                week.map(line=>'<li>'+escape(line)+'</li>').join("")+'</ol><p class="source">Hours from OpenStreetMap'+(zone?" · "+escape(zone.replace(/_/g," ")):"")+'. Check before you go.</p></details>':
+            (now?'<details class="fact hours" data-hours>'+'<summary>'+icon("schedule")+'<span class="'+(now.open?"open":"closed")+'">'+escape(now.label)+'</span>'+icon("expand_more")+'</summary><ol>'+
+                (week.length>=7?[...week.slice(dayNow,7),...week.slice(0,dayNow),...week.slice(7)]:week).map((line,i)=>'<li'+(i || week.length<7?"":' class="today"')+'>'+escape(line)+'</li>').join("")+'</ol><p class="source">Hours from OpenStreetMap'+(zone?" · "+escape(zone.replace(/_/g," ")):"")+'. Check before you go.</p></details>':
                 gl && /park|garden|monument|building|government|memorial|art|sculpture|peak|station|stop|parking|viewpoint|attraction|cemetery|school|worship|church|plaza|square|playground|field|court/i.test(p.kind||"")?"":
                 fact("schedule",gl && window.placeHours?.state!=="signed-out"?"Hours not known":escape(window.placeHours?placeHours.missing():"Hours: not in the map data. Check before you go."),"quiet"))+
             (m.p?fact("call",'<a href="tel:'+attr(String(m.p).replace(/[^+0-9]/g,""))+'">'+escape(m.p)+'</a>'):"")+
@@ -1037,6 +1056,8 @@
             fact("my_location",escape(coord(p.point)),"quiet")+'</div>';
     }
     // A pin, an address or coordinates: the address near it and the position.
+    // The hours of the week open the card to its full height, so no day is cut off.
+    document.addEventListener("toggle",e=>{if(gl && e.target.matches?.("[data-hours]") && e.target.open)expandResults(true);},true);
     function pointFacts(p){
         const fact=(symbol,text,cls="")=>text?'<div class="fact '+cls+'">'+icon(symbol)+'<div>'+escape(text)+'</div></div>':"";
         return '<div class="place-facts">'+fact("location_on",p.near||(typeof p.address==="string"?p.address:""))+(coord(p.point)===p.name?"":fact("my_location",coord(p.point),"quiet"))+'</div>';
@@ -1222,7 +1243,7 @@
         if(!window.terrain?.ready())return "";
         route.climb??=hikePlan.metrics(route.line,p=>terrain.height(...degrees(p)));
         if(route.climb.ascent===null)return "<p>Elevation is missing for part of this route.</p>";
-        return "<p>"+escape(hikeSummary(route.climb))+"</p><div id=\"profile\"></div>";
+        return (trip && route.mode?"":"<p>"+escape(hikeSummary(route.climb))+"</p>")+"<div id=\"profile\"></div>";
     }
     // What the map data can and cannot say about a water source.
     function waterNote(kind){
@@ -1334,8 +1355,23 @@
         while(i<s.length){la+=next();lo+=next();out.push([la/k,lo/k]);}
         return out;
     }
+    // The transit time in the row of modes, once the person has said yes to transit.
+    async function transitQuiet(t){
+        if(!gl || !localStorage.getItem("map.transit.ok") || t.transit!==undefined || !t.routes)return;
+        t.transit=null;t.state.transit="…";
+        const deg=p=>degrees(p.point).map(v=>v.toFixed(5)).join(",");
+        let list=[];
+        try{
+            const res=await roadRequest("transitPlan",{from:deg(t.from),to:deg(t.to),time:new Date(t.when?.at||Date.now()).toISOString(),arriveBy:String(t.when?.type==="arrive")});
+            if(res.ok)list=(await res.json())?.itineraries||[];
+        }catch(_){}
+        if(trip!==t || t.mode==="transit")return;
+        t.transit=list;t.state.transit=list[0]?"":"—";
+        if($(".trip") && itinerary)tripSheet();
+    }
     async function transitPlan(){
         const t=trip;
+        if(t.transit?.length && localStorage.getItem("map.transit.ok")){t.mode="transit";t.transitPick=null;itinerary=null;return transitSheet();}
         if(!localStorage.getItem("map.transit.ok"))return panel("Transit","","",'<p>Transit times come from Transitous, a free service with open timetables. Your server sends it the start, the destination and the time of this trip, without your name.</p><div class="sheet-end">'+button("explore","close","Not now")+button("transit-ok","check","Continue","primary")+'</div>',false,{kind:"depart"});
         t.mode="transit";t.transit=null;t.transitPick=null;itinerary=null;t.state.transit="…";transitSheet();
         const deg=p=>degrees(p.point).map(v=>v.toFixed(5)).join(",");
@@ -1436,7 +1472,9 @@
                 // trunk roads the search needs however far from the straight line (streetStream.trip).
                 let wait;
                 const limit=new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("Directions took too long. Check the connection and retry.")),window.mapRouteLimit||60000);});
-                const built=await Promise.race([limit,streetStream.trip(ends,{project,degrees,read,online:streaming && !!read,limit:8000,car:true,guide:gl?(z,x,y)=>gl.tiles.load(z,x,y):null})]).finally(()=>clearTimeout(wait));
+                // The place card already read these roads for its drive time.
+                const card=gl && cardTrip && ends.length===2 && cardTrip.project===project && Date.now()-cardTrip.at<300000 && distance(cardTrip.from,t.from.point)<80 && distance(cardTrip.point,t.to.point)<2?cardTrip.built:null;
+                const built=(card && await Promise.race([limit,card]).catch(()=>null)) || await Promise.race([limit,streetStream.trip(ends,{project,degrees,read,online:streaming && !!read,limit:8000,car:true,guide:gl?(z,x,y)=>gl.tiles.load(z,x,y):null})]).finally(()=>clearTimeout(wait));
                 if(trip!==t)return;
                 console.info("MRMAP "+JSON.stringify({type:"trip-tiles",tiles:built.tiles,full:built.full,main:built.main,fast:built.fast,rounds:built.rounds,fetched:built.fetched,missing:built.missing}));
                 t.graph=built.graph||modeRouter.build(built.pieces,project);
@@ -1538,13 +1576,14 @@
         const drive=mode==="drive",o=t.options||{},slow=drive && r.freeSeconds && r.seconds>r.freeSeconds*1.15;
         const alts=t.alternatives||[],best=drive && alts.length>1 && r===alts[0];
         const chips=(drive?'<div class="filters">'+button("depart",t.when?"event":"schedule",whenText(t))+
-            [["tolls","Avoid tolls"],["highways","Avoid highways"],["unpaved","Avoid unpaved"]].map(([k,label])=>'<button type="button" data-act="avoid-'+k+'" aria-pressed="'+!!o[k]+'">'+(o[k]?icon("check"):"")+label+'</button>').join("")+'</div>':
+            [["highways","Avoid highways"],["tolls","Avoid tolls"],["ferries","Avoid ferries"],["unpaved","Avoid unpaved"]].map(([k,label])=>'<button type="button" data-act="avoid-'+k+'" aria-pressed="'+(k==="ferries" || !!o[k])+'">'+(k==="ferries" || o[k]?icon("check"):"")+label+'</button>').join("")+'</div>':
             '<div class="filters">'+button("depart",t.when?"event":"schedule",whenText(t))+'</div>');
         const arrive=arrivalText(t,seconds(r)),climb=drive?"":routeClimb(r);
         const about=drive?(best?"Fastest route":alts.length>1?"Other route":"")+(trafficKnown()?" now, with traffic":""):mode==="walk" && r.climb && r.climb.ascent!==null?(r.climb.ascent<Math.max(12,r.metres*.012)?"Mostly flat":"Hilly"):"";
-        const more='<div class="route-more">'+(drive?alternativesHtml(t):"")+climb+note+(drive?driveNotes(t,r):"")+
-            (mode==="walk"?'<p class="hint">Use caution: walking directions may not always reflect real-world conditions.</p>':"")+
+        const more='<div class="route-more">'+climb+
             '<h3>Steps</h3><div class="steps">'+stepRows(r)+'</div>'+
+            (drive && alts.length>1?"<h3>Other routes</h3>"+alternativesHtml(t):"")+note+(drive?driveNotes(t,r):"")+
+            (mode==="walk"?'<p class="hint">Use caution: walking directions may not always reflect real-world conditions.</p>':"")+
             (drive?"":button("trip-save","download","Save route area","item line")+button("preview-route","view_in_ar","3D preview","item line"))+'</div>';
         panel(modeNames[mode],"",
             (here?button("guide","navigation","Start","primary"):button("step-view","double_arrow","Preview","primary"))+button("trip-stop","add_location_alt","Add stops")+
@@ -1565,9 +1604,35 @@
         const name=p=>p.name==="My location"?"Your location":p.label||p.name||"Pin";
         card.innerHTML='<div class="ends"><button type="button" class="back" aria-label="Back" data-act="trip-back">'+icon("arrow_back")+'</button><div>'+
             '<button type="button" class="end-field" data-act="trip-from">'+icon(t.from.name==="My location"?"my_location":"trip_origin")+'<b>'+escape(name(t.from))+'</b></button>'+
-            t.stops.map((s,i)=>'<div class="end-field stop">'+icon("adjust")+'<b>'+escape(s.name||"Stop")+'</b>'+(i?'<button type="button" aria-label="Move '+escape(s.name||"stop")+' up" data-act="stopup-'+i+'">'+icon("arrow_upward")+'</button>':"")+
+            t.stops.map((s,i)=>'<div class="end-field stop">'+icon("adjust")+'<b>'+escape(s.name||"Stop")+'</b>'+(gl?'<span class="drag" data-stop="'+i+'" role="img" aria-label="Drag to move '+escape(s.name||"stop")+'">'+icon("drag_handle")+'</span>':i?'<button type="button" aria-label="Move '+escape(s.name||"stop")+' up" data-act="stopup-'+i+'">'+icon("arrow_upward")+'</button>':"")+
                 '<button type="button" aria-label="Remove '+escape(s.name||"stop")+'" data-act="stopdrop-'+i+'">'+icon("close")+'</button></div>').join("")+
             '<button type="button" class="end-field" data-act="trip-to">'+icon("location_on")+'<b>'+escape(name(t.to))+'</b></button></div>'+button("trip-swap","swap_vert","Swap","round",false)+'</div>';
+        for(const h of card.querySelectorAll(".drag"))dragStop(h,card);
+    }
+    // A stop follows the finger from its handle; let go, and the trip goes through the stops in the new order. Dragged onto
+    // the last row, it becomes the destination (Google Maps).
+    function dragStop(handle,card){
+        const from=+handle.dataset.stop,row=handle.closest(".end-field");
+        handle.onpointerdown=e=>{
+            e.preventDefault();handle.setPointerCapture(e.pointerId);
+            const rows=[...card.querySelectorAll(".end-field")].slice(1),y0=e.clientY,mid=rows.map(r=>{const b=r.getBoundingClientRect();return (b.top+b.bottom)/2;});
+            let to=from;row.classList.add("held");
+            handle.onpointermove=m=>{
+                const y=mid[from]+m.clientY-y0;row.style.transform="translateY("+(m.clientY-y0)+"px)";
+                to=mid.reduce((best,v,i)=>Math.abs(v-y)<Math.abs(mid[best]-y)?i:best,0);
+                rows.forEach((r,i)=>{if(r!==row)r.style.transform=i>from && i<=to?"translateY(-44px)":i<from && i>=to?"translateY(44px)":"";});
+            };
+            handle.onpointerup=handle.onpointercancel=u=>{
+                handle.onpointermove=handle.onpointerup=handle.onpointercancel=null;row.classList.remove("held");
+                for(const r of rows)r.style.transform="";
+                if(u.type==="pointercancel" || to===from || !trip)return;
+                const all=[...trip.stops,{name:trip.to.label||trip.to.name,point:trip.to.point,end:trip.to}],[one]=all.splice(from,1);all.splice(to,0,one);
+                const last=all.pop();
+                trip.stops=all.map(s=>({name:s.name,point:s.point}));
+                if(!last.end)picked=trip.to={name:last.name,kind:"Place",point:last.point};
+                replanStops();
+            };
+        };
     }
     function stepRows(r){
         return r.steps.map((s,i)=>'<button type="button" class="item step" data-act="play-'+i+'">'+icon(turnIcons[s.cue]||"straight")+'<span>'+escape(s.label+(s.name && !/^(footway|path|residential|service|unknown)$/i.test(s.name)?" · "+s.name:""))+
@@ -1600,9 +1665,38 @@
     function departSheet(type=trip?.when?.type||"leave"){
         const at=new Date((trip.when?.type===type && trip.when.at||Math.ceil((Date.now()+(type==="arrive" && itinerary?seconds(itinerary)*1000+600000:120000))/300000)*300000)-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
         panel("When","","",'<div class="modes when" role="tablist">'+[["now","Leave now"],["leave","Leave at"],["arrive","Arrive by"]].map(([k,l])=>'<button type="button" role="tab" data-act="when-'+k+'" aria-selected="'+(k===type)+'">'+l+'</button>').join("")+'</div>'+
-            '<input type="datetime-local" id="when-at" aria-label="Date and time" value="'+at+'">'+
+            (type==="now"?"":gl?wheelHtml():"")+'<input type="datetime-local" id="when-at" aria-label="Date and time"'+(gl?" hidden":"")+' value="'+at+'">'+
             '<p class="hint">The travel time uses the road speeds. There is no traffic forecast.</p><div class="sheet-end">'+button("explore","close","Cancel")+button("when-set","check","Done","primary")+'</div>',false,{kind:"depart"});
         $("#when-at").dataset.type=type;
+        if(gl)wheels($("#when-at"));
+    }
+    // Day, hour and minute on wheels that snap, ready at once (Google Maps). The hidden field keeps the value.
+    const wheelHtml=()=>'<div class="wheels" role="group" aria-label="Date and time">'+["day","hour","minute"].map(k=>'<div class="wheel" data-wheel="'+k+'" tabindex="0" role="listbox" aria-label="'+k+'"></div>').join("")+'</div>';
+    function wheels(input){
+        const box=$(".wheels");
+        if(!box)return;
+        const at=new Date(input.value),day0=new Date();day0.setHours(0,0,0,0);
+        const h12=window.mapClockHour12?.()??true,lists={
+            day:[...Array(14).keys()].map(i=>{const d=new Date(day0);d.setDate(d.getDate()+i);return i===0?"Today":d.toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"});}),
+            hour:[...Array(24).keys()].map(h=>h12?(h%12||12)+(h<12?" AM":" PM"):String(h).padStart(2,"0")),
+            minute:[...Array(12).keys()].map(m=>String(m*5).padStart(2,"0"))};
+        const pick={day:Math.max(0,Math.min(13,Math.round((new Date(at).setHours(0,0,0,0)-day0)/86400000))),hour:at.getHours(),minute:Math.floor(at.getMinutes()/5)};
+        const write=()=>{
+            const d=new Date(day0);d.setDate(d.getDate()+pick.day);d.setHours(pick.hour,pick.minute*5,0,0);
+            input.value=new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+        };
+        for(const el of box.children){
+            const k=el.dataset.wheel,row=44;
+            el.innerHTML=lists[k].map((t,i)=>'<div role="option" aria-selected="'+(i===pick[k])+'">'+t+'</div>').join("");
+            el.scrollTop=pick[k]*row;
+            let wait=0;
+            el.onscroll=()=>{
+                const i=Math.max(0,Math.min(lists[k].length-1,Math.round(el.scrollTop/row)));
+                if(i!==pick[k]){el.children[pick[k]]?.setAttribute("aria-selected","false");el.children[i].setAttribute("aria-selected","true");pick[k]=i;clearTimeout(wait);wait=setTimeout(write,60);}
+            };
+            el.onclick=e=>{const i=[...el.children].indexOf(e.target);if(i>=0)el.scrollTo({top:i*row,behavior:"smooth"});};
+        }
+        write();
     }
     // One step at a time on the map (Google Maps: Route preview).
     let stepAt=0;
@@ -1610,8 +1704,13 @@
         const r=itinerary,n=r.steps.length;
         stepAt=Math.max(0,Math.min(n-1,i));
         const st=r.steps[stepAt],p=st.point||pointAt(r,st.offset||0).point,ahead=pointAt(r,Math.min(r.metres,(st.offset||0)+5));
-        panel("Route preview",(stepAt+1)+" of "+n,button("step-prev","chevron_left","Back")+button("step-next","chevron_right","Next","primary"),
-            '<div class="step-now">'+icon(turnIcons[st.cue]||"straight")+'<div><b>'+escape(st.label+(st.name?" · "+st.name:""))+'</b><small>'+(st.metres?metres(st.metres):"")+'</small></div></div>',false,{kind:"step-view"});
+let top=$(".step-banner");
+        if(gl){
+            if(!top){top=document.createElement("div");top.className="step-banner";top.setAttribute("role","status");field.append(top);}
+            top.innerHTML='<span class="icon turn">'+(turnIcons[st.cue]||"straight")+'</span><div><b>'+escape(st.label)+'</b><span>'+escape(st.name||st.ref||"")+'</span></div>';
+        }
+        panel("Route preview",(stepAt+1)+" of "+n+(st.metres?" · then "+metres(st.metres):""),button("step-prev","chevron_left","Back")+button("step-next","chevron_right","Next","primary"),
+            gl?"":'<div class="step-now">'+icon(turnIcons[st.cue]||"straight")+'<div><b>'+escape(st.label+(st.name?" · "+st.name:""))+'</b><small>'+(st.metres?metres(st.metres):"")+'</small></div></div>',false,{kind:"step-view"});
         center=p.slice();if(gl){bearing=ahead.heading*Math.PI/180;pitch=45;}zoom=r.mode==="drive"?1.4:2.4;moved=true;render();
     }
     let navState=null;
@@ -1756,7 +1855,10 @@
             for(const w of ways){
                 const {gap,at:along}=alongRoute({line:w.line},point,0,Infinity);
                 if(gap>13 || (best && gap>=best.gap))continue;
+                // Lane arrows are for the end of their way: a way that goes on past this turn says nothing about it.
+                const long=w.line.reduce((n,q,i)=>i?n+distance(w.line[i-1],q):0,0);
                 const dir=pointAt({line:w.line},along).heading,same=angleGap(dir,heading)<40,back=angleGap(dir,heading+180)<40;
+                if((same?long-along:along)>Math.max(45,s.offset-at+30))continue;
                 const text=same?w.f:back?w.b:"";
                 if(text)best={gap,text};
             }
@@ -1861,7 +1963,7 @@
         tel()?.waitEnd(TASK_PLAN_ROUTE);tel()?.step(TASK_PLAN_ROUTE);tel()?.end(TASK_PLAN_ROUTE,"ok");
         itinerary=t.routes.walk;$("input").blur();$("input").value="";
         fit([...itinerary.line,b.point]);explore();
-        planModes(t,null,["drive","bike"]);
+        planModes(t,null,["drive","bike"]);transitQuiet(t);
         return true;
     }
     async function driveTrip(p,goal,autostart=false){
@@ -1895,7 +1997,7 @@
         itinerary=t.routes.drive;
         fit([...itinerary.line,picked.point]);explore();
         laneInfo(itinerary);
-        planModes(t,null,["walk","bike"]);
+        planModes(t,null,["walk","bike"]);transitQuiet(t);
         if(autostart)tripGate(itinerary).then(ok=>{if(ok)startGuide();});
     }
     function alternativesHtml(t){
@@ -1965,7 +2067,9 @@
             for(const [name,kind,x,y,fields] of places){
                 const d=distance(point,[x,y]),address=kind==="Address";
                 if(d>(address?150:60))continue;
-                const label=address&&Array.isArray(fields)?[[fields[1],fields[0]].filter(Boolean).join(" ").replace(/[\s,]+$/,""),fields[3]].filter(Boolean).join(", "):name;
+                // "Utah State Capitol 350 N State St," is a building name before its address: the address stays.
+                const street=String(fields?.[0]||"").replace(/[\s,]+$/,"").replace(/^\D+\s(?=\d+[A-Za-z]?\s+\S)/,"");
+                const label=address&&Array.isArray(fields)?[/^\d/.test(street) && fields[1] && street.startsWith(fields[1])?street:[fields[1],street].filter(Boolean).join(" "),fields[3]].filter(Boolean).join(", "):name;
                 // A place at the point comes before an address near it.
                 const score=d+(address?40:0);
                 if(label && (!best || score<best.score))best={score,label};
@@ -2152,7 +2256,7 @@
         if(!best || !drive)return;
         // The time left on the route now, with the traffic of now: a jam that came after Start counts.
         const left=leftWithTraffic(itinerary,drive.along);
-        const saves=left-best.seconds;
+        const saves=left-leftWithTraffic(best,0);
         driveLog({type:"faster-check",left:Math.round(left),best:Math.round(best.seconds),saves:Math.round(saves)});
         if(saves>=Math.max(120,left*.1)){
             drive.offer={route:best,saves};
@@ -2217,7 +2321,8 @@
     function driveView(){
         if(!drive)return;
         const r=itinerary,st=drive.plan?.step,next=drive.plan?.next,along=drive.along||0;
-        const left=Math.max(0,r.metres-along),time=left*r.seconds/Math.max(1,r.metres);
+        // The time left, with the traffic of now: a jam that came after Start moves the arrival time.
+        const left=Math.max(0,r.metres-along),jam=road.speeds.size>0 && (r.parts||[]).some(p=>p.seg && road.speeds.has(p.seg)),time=jam?leftWithTraffic(r,along):left*r.seconds/Math.max(1,r.metres);
         let banner=$(".nav-banner");
         if(!banner){banner=document.createElement("div");banner.className="nav-banner";banner.setAttribute("role","status");field.append(banner);}
         banner.hidden=false;banner.classList.add("drive");
@@ -2263,7 +2368,7 @@
             (limit?'<div class="limit'+(limit.unit==="mph"?" us":"")+'" aria-label="Speed limit">'+(limit.unit==="mph"?"<small>SPEED<br>LIMIT</small>":"")+'<b>'+limit.value+'</b></div>':"");
         const offer=drive.offer?'<div class="offer">'+icon("bolt")+'<span>Faster route · saves '+escape(duration(drive.offer.saves))+'</span>'+
             button("take-faster","check","Take it","primary")+button("skip-faster","close","No thanks")+'</div>':"";
-        const late=r.freeSeconds && r.seconds>r.freeSeconds*1.15;
+        const late=jam?time>left*(r.freeSeconds||r.seconds)/Math.max(1,r.metres)*1.15:r.freeSeconds && r.seconds>r.freeSeconds*1.15;
         // Another sheet (search along the route, a report, a card) stays open while the banner and the map update.
         if(drive.sheet && drive.sheet!=="main"){render();return;}
         people?.tripUpdate?.({eta:Date.now()+time*1000,metres:left});
@@ -2273,7 +2378,7 @@
             button("overview","alt_route","Route overview","fork",false)+button("stop-guide","close","Exit","exit"),
             offer+etaMore((["police","crash","hazard","closure","camera"].some(reportShown)?button("report","add_comment","Add a report","item"):"")+
                 (people?button("person-trip","share_location",people.tripActive?.()?"ETA shared":"Share trip progress","item"):"")+
-                button("along","search","Search along route","item")+button("steps","format_list_numbered","Directions","item")+button("drive-settings","settings","Settings","item")+
+                button("along","search","Search along route","item")+button("overview","alt_route","Route preview","item")+button("steps","format_list_numbered","Directions","item")+button("drive-settings","settings","Settings","item")+
                 '<p class="drive-note'+(late?" late":"")+'">'+escape(trafficNote())+'</p>'),false,{noClose:true,kind:"drive"});
         field.classList.toggle("late",!!late);
         etaBar();
@@ -2287,6 +2392,15 @@
         panel("Search along route","Ahead on your route",tracking?"":button("explore","arrow_back","Back"),
             '<div class="chips along">'+kinds.map(([k,i])=>button("along-"+k,i,k)).join("")+'</div><div id="along-results">'+(text?"<p>Searching…</p>":"")+'</div>');
         if(text)alongSearch(text);
+        else if(gl)alongWarm();
+    }
+    // The place tiles along the route are read while the person looks at the kinds, so the list comes at once.
+    function alongWarm(){
+        const target=$("#along-results"),r=itinerary;
+        if(!stream || !r)return;
+        const rest=r.line.slice(-Math.max(2,r.line.length)),xs=rest.map(p=>p[0]),ys=rest.map(p=>p[1]);
+        if(Math.max(...xs)-Math.min(...xs)>30000 || Math.max(...ys)-Math.min(...ys)>30000)return;
+        stream.search(geographic([Math.min(...xs)-1000,Math.min(...ys)-1000,Math.max(...xs)+1000,Math.max(...ys)+1000]),"places",project,[1e12,1e12,-1e12,-1e12],streaming,()=>target?.isConnected,()=>{}).catch(()=>{});
     }
     async function alongSearch(text){
         const target=$("#along-results");
@@ -2405,6 +2519,7 @@
     }
     function driveAction(key){
         if(key.startsWith("alt-") && trip?.alternatives){trip.choice=+key.slice(4);itinerary=trip.routes.drive=trip.alternatives[trip.choice];return explore();}
+        if(key==="avoid-ferries")return toast("Drives here never use a ferry: the road map has no ferry lines.");
         if(key.startsWith("avoid-") && trip){
             const k=key.slice(6);trip.options={...trip.options,[k]:!trip.options?.[k]};
             localStorage.setItem("map.drive.avoid",JSON.stringify(trip.options));
@@ -2445,9 +2560,24 @@
         }
     }
     let startAfterFix=false;
+    let cardTrip=null;
     async function cardDrive(p){
         try{
             const far=distance(gps,p.point);
+            if(gl){
+                // The same roads and route as Directions, so the time is the same and Directions opens at once.
+                if(far>60000 || tracking)return;
+                const from=gps.slice(),at=[from,p.point].map(q=>degrees(q)),read=window.mapReader?.();
+                const plan=cardTrip={point:p.point.slice(),from,project,at:Date.now(),
+                    built:streetStream.trip(at,{project,degrees,read,online:streaming && !!read,limit:8000,car:true,guide:(z,x,y)=>gl.tiles.load(z,x,y)})};
+                const built=await plan.built.catch(()=>null);
+                const way=built?.graph && modeRouter.route(built.graph,"drive",from,p.point,{traffic:road.speeds,avoid:driveOptions()});
+                if(way)p.drive=way.seconds;else p.noDrive=true;
+                if(picked!==p)return;
+                const box=$("#card-drive");
+                if(box)box.innerHTML=way?icon("directions_car")+" "+escape(duration(p.drive)+" drive from your location"):"";
+                return;
+            }
             if(far>12000)return;
             const graph=await areaGraph(gps,Math.max(4,Math.ceil(far*2.2/1000)+1)),way=graph && modeRouter.route(graph,"drive",gps,p.point,{traffic:road.speeds,avoid:driveOptions()});
             if(!way || picked!==p)return;
@@ -2710,6 +2840,7 @@
         const parked=stored("map.parking",null);
         panel("You","","",'<div class="head-row"><h3>Your lists</h3>'+button("bm-new","add","New list","pill")+'</div>'+rows+
             (parked?'<h3>Parking</h3>'+placeLine({...asPlace(parked),name:"Parked here"},"local_parking",(parked.address||parked.name)+" · "+dayName(parked.at)):"")+
+            (gl && window.mapTimeline?'<button type="button" class="item line" data-act="timeline"><span class="disc">'+icon("timeline")+'</span><span>Timeline<small>'+(mapTimeline.on()?"Your days, on this phone":"Off · your days, on this phone")+'</small></span></button>':"")+
             '<h3>Home and Work</h3>'+homeWork()+
             (recentPlaces().length?'<div class="head-row"><h3>Recent places</h3>'+button("clear-recent","delete","Clear","pill")+'</div>'+recentRows(20):"")+
             (history().length?button("history","history","Destinations on this map","item line"):""),false,{kind:"you",size:"full"});
@@ -2818,7 +2949,9 @@
             case "bm-share":{
                 const items=marks.marks.filter(m=>m.list===current.id);
                 if(!items.length)return toast("No places in this list.");
-                return shareText(current.name,current.name+"\n"+items.slice(0,100).map(m=>"\n"+m.name+(m.address?" · "+m.address:"")+"\n"+mapLink(m.lat,m.lon)).join("\n"));
+                // One link that opens the whole list on a map: the places are in the link itself, after the #, so no server gets them.
+                const open=items.length<=60?"https://geojson.io/#data=data:application/json,"+encodeURIComponent(JSON.stringify({type:"FeatureCollection",features:items.map(m=>({type:"Feature",properties:{name:m.name,...(m.address?{address:m.address}:{})},geometry:{type:"Point",coordinates:[+m.lon.toFixed(5),+m.lat.toFixed(5)]}}))})):"";
+                return shareText(current.name,current.name+(open?"\n"+open:"")+"\n"+items.slice(0,100).map(m=>"\n"+m.name+(m.address?" · "+m.address:"")+"\n"+mapLink(m.lat,m.lon)).join("\n"));
             }
             case "bm-rename":return askName("Rename "+current.name,current.name,name=>{
                 marks=bookmarkLists.load();
@@ -2962,9 +3095,17 @@
         const ticket=opening,map={degrees,project};
         placeHours.join(api.points,map).then(n=>{if(n && ticket===opening)render();}).catch(()=>{});
     }
-    function sortChips(){
+    // The kinds of place among the results, the most frequent first: one tap keeps only that kind.
+    let kindPick="",kindList=[];
+    function kindsOf(list){
+        const n=new Map();for(const p of list){const k=placeKind(p);n.set(k,(n.get(k)||0)+1);}
+        kindList=gl && n.size>1?[...n].sort((a,b)=>b[1]-a[1]).slice(0,5).map(x=>x[0]):[];
+        if(kindPick && !kindList.includes(kindPick))kindList.unshift(kindPick);
+        return kindList;
+    }
+    function sortChips(kinds=[]){
         return '<div class="sorts" role="group" aria-label="Sort results">'+[["relevance","Relevance"],["open","Open now"],["distance","Distance"]]
-            .map(([key,label])=>'<button type="button" data-act="sort-'+key+'" aria-pressed="'+(placeSort===key)+'">'+label+'</button>').join("")+'</div>';
+            .map(([key,label])=>'<button type="button" data-act="sort-'+key+'" aria-pressed="'+(placeSort===key)+'">'+label+'</button>').join("")+kinds.map((k,i)=>'<button type="button" data-act="kind-'+i+'" aria-pressed="'+(kindPick===k)+'">'+escape(k)+'</button>').join("")+'</div>';
     }
     function placeKind(p){
         const kind=String(p.kind||"Place");
@@ -3008,7 +3149,7 @@
         const intent=placeSearch.understand(text),fold=placeSearch.fold;
         const fresh=!area && (start?start===gps:gps && !outside && Date.now()-fixTime<=120000);
         const origin=(start||(fresh?gps:center)).slice();
-        if(placeText!==text){placeSort="relevance";placeText=text;}
+        if(placeText!==text){placeSort="relevance";kindPick="";placeText=text;}
         const request=near={text,origin,gps:!!fresh,zoom,center:center.slice(),places:true};
         field.classList.add("nearby");field.classList.remove("searching","changed");
         expandResults(false);
@@ -3019,8 +3160,8 @@
         const worth=placeSearch.probe(intent);
         // "Harmons City Creek": the map knows the shop as Harmons. A place whose whole name or brand starts the query
         // counts when nothing has the full name.
-        let exactHit=false,exactTimer=0,exactDone=null;
-        const landmark=p=>gl && !intent.category && asked.includes(" ") && fold(p.name)===asked && fold(p.meta?.b||"")!==asked;
+        let directory=null,exactHit=false,exactTimer=0,exactDone=null;
+        const landmark=p=>gl && !intent.category && asked.includes(" ") && fold(p.name)===asked && fold(p.meta?.b||"")!==asked && !directory?.length;
         const named1=p=>gl && !intent.category && fold(p.name)===asked;
         const asked=fold(text),loose=new Map(),starts=n=>{const f=fold(n||"");return f.length>=4 && asked.startsWith(f+" ");};
         function add(p){
@@ -3037,14 +3178,14 @@
         }
         function show(){
             if(!live())return;
-            results=sortPlaces(ranked).slice(0,24);
+            results=sortPlaces(kindPick?ranked.filter(p=>placeKind(p)===kindPick):ranked).slice(0,24);
             const rows=results.map((p,i)=>placeRow(p,i,metres(p.gap))).join("");
             const where=request.gps?"My location":area?"This area":"Map center";
             const searching=status==="Searching…";
             panel(title,(gl?[request.gps?"Near you":area?"In this area":"Near the map center",rows?(status==="Straight line"?"":status):searching?status:ranked.length?"":"Nothing found"]:
                 [where,radius?"Within "+metres(radius):"",rows||searching?status:"Nothing found"+(status?" · "+status:"")]).filter(Boolean).join(" · "),"",
                 // Near me only when the list is not already around you; Search all maps at the end of the list.
-                (request.gps?"":button("near-gps","my_location","Near me"))+(ranked.length?sortChips():"")+
+                (request.gps?"":button("near-gps","my_location","Near me"))+(ranked.length?sortChips(kindsOf(ranked)):"")+
                 (rows||'<p>'+(searching?"Searching…":ranked.length?"None of these places is open now by its mapped hours.":"No matching places nearby.")+'</p>')+
                 button("all-maps","search","Search all maps","item more-results"),true);
             render();
@@ -3063,7 +3204,7 @@
             console.info("MRMAP "+JSON.stringify({type:"place-search",ms:Math.round(performance.now()-t0),places:api.points?.length||0,hits:ranked.length}));
         }
         show();
-        let saved=[],directory=null;
+        let saved=[];directory=null;
         try{saved=(await within(regionFiles.list(),limit))||[];}catch(_){}
         try{
             if(!retail){const response=await within(fetch("/shell/start/retail.json"),limit);if(response?.ok)retail=await response.json();}
@@ -3071,7 +3212,7 @@
         }catch(_){}
         if(!live())return;
         // Chains of the bundled directory whose brand matches the query, with their branches.
-        directory=(retail||[]).filter(([brand,kind])=>placeSearch.textScore({name:brand,kind,meta:{b:brand}},intent)>=.9);
+        directory=(retail||[]).filter(([brand,kind])=>placeSearch.textScore({name:brand,kind:kind+" store",meta:{b:brand}},intent)>=.9);
         const loaded=new Map(),readTiles=new Set();
         let partial="",began=started;
         return rings(0);
@@ -3153,7 +3294,7 @@
         done=true;status=partial||"Straight line";
         // One place has exactly the name asked for: its card at once, as Google Maps does.
         const same=ranked.filter(p=>named1(p));
-        if(same.length && near===request && same.every(p=>distance(p.point,same[0].point)<1500)){
+        if(same.length && (!directory.length || ranked.length===1) && near===request && same.every(p=>distance(p.point,same[0].point)<1500)){
             near=null;results=[];field.classList.remove("nearby");
             const one=same.sort((a,b)=>Object.keys(b.meta||{}).length-Object.keys(a.meta||{}).length)[0];
             select(one);
@@ -3267,7 +3408,7 @@
             if(!towns.isConnected)return;
             const [la,lo]=degrees(gps||center);
             const found=locationOverview.cities(text).filter(c=>fold(c.name).startsWith(q)).sort((a,b)=>Math.hypot(a.lat-la,a.lon-lo)-Math.hypot(b.lat-la,b.lon-lo)).filter((c,i,a)=>a.findIndex(x=>x.name===c.name)===i).slice(0,2);
-            for(const c of found){const [name,...rest]=c.name.split(", ");const row=sectionRow(name,rest.join(", "),()=>{$("input").value=name;$("input").blur();showCity(c);});row.querySelector(".icon").textContent="location_city";towns.append(row);}
+            for(const c of found){const [name,...rest]=c.name.split(", ");const row=sectionRow(name,rest.join(", "),()=>{$("input").value=name;$("input").blur();showCity(c);});if(gl){row.className="item line";row.innerHTML='<span class="disc">'+icon("location_city")+"</span>"+row.innerHTML.replace(/^<span class="icon[^>]*>[^<]*<\/span>/,"");}else row.querySelector(".icon").textContent="location_city";towns.append(row);}
         }).catch(()=>{});
     }
     let widened={text:"",at:0};
@@ -3432,7 +3573,10 @@
         const box=[origin[0]-5000,origin[1]-5000,origin[0]+5000,origin[1]+5000],bounds=geographic(box);
         const match=localMap.placeMatcher(text),hits=[];
         const add=(name,kind,point,detail)=>{
-            if(hits.some(h=>h.name===name && distance(h.point,point)<30))return;
+            // The same place from two sources, and a place already in the rows above (used lately): one row.
+            const key=localMap.fold(name),mine=gl?shortRows:[];
+            if(hits.some(h=>gl?localMap.fold(h.name)===key && distance(h.point,point)<400:h.name===name && distance(h.point,point)<30))return;
+            if(mine.some(m=>m && localMap.fold(m.name)===key && distance(m.point,point)<600))return;
             hits.push({name,kind:detail||kind,point,gap:distance(origin,point)});
         };
         let drawn=0;
@@ -4057,7 +4201,7 @@
         clearInterval(driveTimer);driveTimer=null;
         if(drive){drive=null;gl?.set({drive:false});bearing=0;pitch=0;anchor=.44;$(".recenter")?.remove();field.classList.remove("driving","follow","late");$(".drive-rail")?.remove();$(".speedo")?.remove();$(".nav-banner")?.classList.remove("drive");}
         if(watch!==null)navigator.geolocation.clearWatch(watch);
-        watch=null;walkFix=null;if(tracking)trackRecorder.stopGuide();tracking=false;cueText="";walkGuide.reset();
+        watch=null;walkFix=null;if(tracking){trackRecorder.stopGuide();if(gl && !driving()){bearing=0;pitch=0;anchor=.44;}}tracking=false;cueText="";walkGuide.reset();
     }
     async function startGuide(){
         if(!itinerary || itinerary.incomplete || (itinerary.approach && !itinerary.accepted))return;
@@ -4069,7 +4213,7 @@
         if(id!==guideId)return;
         muted=false;tracking=true;guideService(itinerary);
         let track=walkGuide.tracker(itinerary),lastStatus="",waitingForStart=!!itinerary.trail;
-        cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps,itinerary.mode);if(!waitingForStart)walkGuide.say("start",itinerary.steps[0]);
+        cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps,itinerary.mode);if(!waitingForStart && !trackRecorder.native)walkGuide.say("start",itinerary.steps[0]);
         let webFixAt=0;
         // The guidance service has its own GPS, also with the screen locked: its position moves the map when the page's own
         // watch gives none (a phone just unlocked, airplane mode).
@@ -4085,10 +4229,10 @@
                 const gap=distance(p,from.point);
                 if(gap>20){cueText=metres(gap)+" to trail start · Straight line";explore();return;}
                 waitingForStart=false;
-                if(!muted)walkGuide.say("start",itinerary.steps[0]);
+                if(!muted && !trackRecorder.native)walkGuide.say("start",itinerary.steps[0]);
             }
             const result=track(p,accuracy);
-            const say=(...cues)=>{if(!muted)walkGuide.say(...cues);};
+            const say=(...cues)=>{if(!muted && !trackRecorder.native)walkGuide.say(...cues);};
             if(result.status==="pause"||result.status==="uncertain"){
                 cueText="Waiting for a reliable position";
                 if(result.status==="pause" && lastStatus!=="pause")say("pause");
@@ -4110,6 +4254,11 @@
             }else{
                 window.mapTimeline?.add(latitude,longitude,{accuracy,mode:itinerary.mode==="bike"?"bike":"walk"});
                 gps=p;fixTime=Date.now();center=p.slice();zoom=Math.max(zoom,itinerary.mode==="drive"?.5:1.6);
+                // The way ahead points up and the map leans, as on a drive (Google Maps).
+                if(gl && Number.isFinite(result.along) && result.along<itinerary.metres-3){
+                    const want=pointAt(itinerary,Math.min(itinerary.metres-1,result.along+12)).heading*Math.PI/180,off=Math.atan2(Math.sin(want-bearing),Math.cos(want-bearing));
+                    bearing+=Math.abs(off)>.9?off:off*.5;pitch=48;anchor=.62;
+                }
                 if(lastStatus==="lost")say("onRoute");
                 navState=result;
                 const step=result.step;
@@ -4167,6 +4316,7 @@
             return search(query,true,false,true);
         }
         if(key==="hear-stop")return stopVoice();
+        if(/^kind-\d$/.test(key)){const k=kindList[+key.slice(5)];kindPick=kindPick===k?"":k;return resort?.();}
         if(key.startsWith("sort-")){placeSort=key.slice(5);return resort?.();}
         if(near?.places && (key==="near-name" || key==="near-center")){
             $("input").blur();
@@ -4246,6 +4396,10 @@
         case "transit-ok":localStorage.setItem("map.transit.ok","yes");return transitPlan();
         case "transit-list":trip.transitPick=null;return transitSheet();
         case "layers":return layersSheet();
+        case "help":return panel("Help","","",[["search","Find a place","Type a name, a kind of place or an address in the bar at the top. The microphone listens on this phone."],["directions","Get directions","Open a place and tap Directions. Tap another route on the map to choose it. Add stops puts places on the way."],
+            ["navigation","While you drive","Swipe the bar at the bottom up for reports, search along the route and sharing your trip."],["layers","Change the map","Layers has satellite, terrain, traffic and cycling. Turn and tilt with two fingers; the compass turns north up."],
+            ["offline_pin","Use it with no network","Menu, Offline maps, Select your own map. Search, directions and voice then work with no signal."],["sos","SOS","Add your contacts first. Then hold SOS for 3 seconds. Practice sends only a test text."]].map(([i,h,t])=>'<details class="fact help"><summary>'+icon(i)+'<span>'+h+'</span>'+icon("expand_more")+'</summary><p>'+t+'</p></details>').join("")+
+            (window.moquiIssueReport?.postMessage?button("issue-report","feedback","Report an issue","item line"):""),false,{kind:"help"});
         case "depart":return departSheet();
         case "step-view":return stepView(0);
         case "step-prev":return stepAt?stepView(stepAt-1):(tripView="",explore());
@@ -4383,7 +4537,7 @@
             }
             // The preview of the steps closes to the route it belongs to.
             if(field.dataset.view==="step-view" && itinerary){explore();return fitLine([...itinerary.line]);}
-        case "clear": bearing=0;pitch=0;stopGuide();locationRequest++;destination=picked=from=itinerary=trip=null; $("input").value=""; return explore();
+        case "clear": $("input").placeholder="Search here";bearing=0;pitch=0;stopGuide();locationRequest++;destination=picked=from=itinerary=trip=null; $("input").value=""; return explore();
         case "explore":return explore();
         case "saved":return savedLists();
         case "people":return openAccount();
@@ -4443,7 +4597,7 @@
             return shareText(title,[outside?"":picked.meta||picked.address?picked.name:"",outside?"":placeAddress(picked)||picked.near||(typeof picked.address==="string"?picked.address:""),lat.toFixed(5)+", "+lon.toFixed(5),mapLink(lat,lon)].filter(Boolean).join("\n"));
         }
         case "issue-report":
-            $(".issue-menu").open=false;
+            if($(".issue-menu"))$(".issue-menu").open=false;
             return window.moquiIssueReport.postMessage("open");
         case "account":return openAccount();
         case "mic":return listen().catch(()=>{stopVoice();toast("Voice input unavailable.");});
@@ -4831,6 +4985,11 @@
                 const pending=parts.filter(p=>!done(p)).map(p=>({...p,name:node.children?node.name+" · "+p.name:label}));
                 confirmSection(pending,()=>sectionMenu(node,path));
             }));
+            const one=byId.get(node.id);
+            if(gl && !node.children && one && done(node)){
+                $(".content .rowline small").textContent=((one.bytes+(one.dem?.bytes||0))/1048576).toFixed(1)+" MB · Map data "+releaseDate(one.release)+(one.updatedAt?" · Saved "+dayName(one.updatedAt).toLowerCase():"");
+                list.append(sectionRow("Update",old(node)?"New map data: "+releaseDate(areaDownload.release):"This map has the newest data",()=>old(node)?installSections([{id:one.id,name:one.name,bounds:one.bounds,elevation:one.elevation}],()=>sectionMenu(node,path)):toast("Up to date. New map data comes about once a month.")));
+            }
             if(!node.children && byId.has(node.id))list.append(sectionRow("Remove download",label,async()=>{
                 if(sectionJob){toast("Wait for the current download to end or pause it first.");return;}
                 if(!confirm("Remove "+label+" from this device?"))return;
@@ -5421,10 +5580,12 @@
         startup("Opening offline map…");
         // The bar and the sheet stand where they will be, so the map comes up behind them; the words only when it takes long.
         if(gl){field.classList.add("starting");field.innerHTML='<div class="top"><form class="ghost" aria-hidden="true">'+icon("search")+'<span>Search here</span></form></div><div class="loading late">Opening the map…</div><div class="panel ghost" aria-hidden="true"></div>';}
+        const shot=gl && localStorage.getItem("map.shot");
+        if(shot){field.style.backgroundImage="url("+shot+")";field.style.backgroundSize="cover";field.classList.add("shot");}
         let id;
         try {id=localStorage.getItem("map.active");}catch(_){}
         // The drawn map needs no map file to start: a grid around the place shown last. A downloaded walking map still opens.
-        const last=gl && !String(id||"").startsWith("[")?stored("map.camera",null)||{lat:39.5,lon:-98.35,zoom:.00025}:null;
+        const last=gl && (!String(id||"").startsWith("[") || (streaming && navigator.onLine!==false))?stored("map.camera",null)||{lat:39.5,lon:-98.35,zoom:.00025}:null;
         if(last && Number.isFinite(last.lat) && Number.isFinite(last.lon)){
             await openRegion("trip:start",undefined,gridAt(last.lat,last.lon));
             center=project(last.lat,last.lon);zoom=last.zoom||1;moved=true;

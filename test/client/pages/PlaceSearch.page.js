@@ -159,3 +159,9 @@ test("Ranking a full region stays under 300 ms",()=>{
     assert.ok(ranked.some(p=>p.name==="Starbucks"));
     assert.ok(elapsed<300,elapsed+" ms");
 });
+test("One place written in two ways is one result; the row keeps the details of both",()=>{
+    const s=window.placeSearch,intent=s.understand("coffee"),spot=(name,x,meta)=>({name,kind:"coffee shop",point:[x,0],meta});
+    const out=s.rank([spot("District Coffee Co.",100,{p:"1"}),spot("District Coffee Company",130,{h:"Mo-Su 08:00-18:00"}),spot("Harbor Coffee",135,{}),spot("District Coffee Co.",900,{})],intent,[0,0]);
+    assert.deepEqual(out.map(p=>p.name),["District Coffee Co.","Harbor Coffee","District Coffee Co."]);
+    assert.ok(out[0].meta.p && out[0].meta.h);
+});

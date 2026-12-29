@@ -103,7 +103,7 @@ test("Guide a left turn once and distinguish loss of GPS from a missed turn",()=
     assert.equal(track([200,98],4).status,"on");
     assert.equal(track([200,5],4).status,"end");
     const missed=walkGuide.tracker(route);
-    for(const state of ["uncertain","uncertain","lost"])assert.equal(missed([100,200],5).status,state);
+    for(const state of ["uncertain","lost"])assert.equal(missed([100,200],5).status,state);
 });
 test("Decode the offline voice bank and check every cue",async()=>{
     const clips=await (await loadAsset("/files/component/mr-map/android/offline/voice.json")).json();

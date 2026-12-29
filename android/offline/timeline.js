@@ -36,7 +36,10 @@ window.mapTimeline = (() => {
                 out.push({type: "stop", from: list[i][0], to: list[j][0], lat: mean(1), lon: mean(2)});
                 i = j + 1; continue;
             }
-            const move = out.at(-1)?.type === "move" ? out.at(-1) : null, before = list[i - 1];
+            const move = out.at(-1)?.type === "move" ? out.at(-1) : null;
+            // Faster than an express train: the app was closed on the way, or the phone was wrong. No line across the city.
+            const jump = i && metres(list[i - 1], list[i]) > 300 && metres(list[i - 1], list[i]) / Math.max(1, (list[i][0] - list[i - 1][0]) / 1000) > 70, before = jump ? null : list[i - 1];
+            if (jump) { out.push({type: "move", from: list[i][0], to: list[i][0], line: [list[i]]}); i++; continue; }
             if (move) { if (list[i][0] - move.to > 1800000) out.push({type: "move", from: list[i][0], to: list[i][0], line: [list[i]]}); else { move.line.push(list[i]); move.to = list[i][0]; } }
             else out.push({type: "move", from: before?.[0] ?? list[i][0], to: list[i][0], line: before ? [before, list[i]] : [list[i]]});
             i++;

@@ -697,6 +697,12 @@ class MapGuide : Service(), LocationListener {
             for (i in 0 until n) android.util.Log.i("MapGuideRoute", "$id ${i + 1}/$n " + text.substring(i * 3000, min(text.length, (i + 1) * 3000)))
         }
         if (next.reroute && replaced && System.currentTimeMillis() - reroutedAt > 10_000) { reroutedAt = System.currentTimeMillis(); cue("Rerouting.", listOf("reroute")) }
+        // A walk or a ride says how it starts, and that a new route came.
+        if (next.mode != "drive") {
+            val first = next.steps.firstOrNull()
+            if (replaced) cue("Route updated.", listOf("reroute"))
+            else cue((first?.optString("label")?.take(60)?.ifEmpty { null } ?: "Start") + (first?.optString("name")?.let { street(it) }?.replaceFirst(" onto ", " on ") ?: "") + ".", listOf("start"))
+        }
         notifications.notify(GUIDE_NOTICE, notice("Guidance on"))
     }
     fun stopGuide() {
@@ -766,10 +772,11 @@ class MapGuide : Service(), LocationListener {
         if (r != null && r.mode == "drive" && fix.accuracy <= 30) driveFix(r, fix, previous, update)
         else if (r != null && fix.accuracy <= 30) {
             val (gap, at) = r.progress(fix.latitude, fix.longitude, along, min(150.0, max(80.0, r.metres * .4)), firstNear = true).let { it[0] to it[1] }
-            val speak = !GuideControl.visible
-            if (gap > max(25.0, fix.accuracy * 1.5)) {
+            // the service speaks with the map open too, as on a drive: one voice, ducking other audio, over Bluetooth
+            val speak = true
+            if (gap > max(18.0, fix.accuracy * 2.0)) {
                 misses++
-                if (misses >= 3 && (!off || System.currentTimeMillis() - lastWarning > 60_000)) {
+                if (misses >= 2 && (!off || System.currentTimeMillis() - lastWarning > 60_000)) {
                     off = true; lastWarning = System.currentTimeMillis()
                     if (speak) alert("Off route. Check the map.", listOf("lost"), longArrayOf(0, 500, 250, 500, 250, 500))
                 }
@@ -861,7 +868,7 @@ class MapGuide : Service(), LocationListener {
             val v = max(3.0, speed)
             for (a in r.alerts) {
                 val id = a.optString("id"); val remaining = a.optDouble("along", -1.0) - along
-                if (id.isEmpty() || id in alerted || remaining < 0 || remaining > (v * 35).coerceIn(200.0, 1500.0)) continue
+                if (id.isEmpty() || id in alerted || remaining < 0 || remaining > (v * 45).coerceIn(400.0, 2000.0)) continue
                 alerted.add(id)
                 val dist = DriveCues.floorSpoken(remaining)
                 cue(a.optString("text").take(80) + if (dist >= 100) ", ${DriveCues.words(dist)}." else ".")
@@ -879,7 +886,7 @@ class MapGuide : Service(), LocationListener {
     }
     @Deprecated("Deprecated in Java") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     override fun onProviderDisabled(provider: String) {
-        if (route != null && !GuideControl.visible) alert("GPS is off. Guidance paused.", listOf("pause"), longArrayOf(0, 600))
+        if (route != null) alert("GPS is off. Guidance paused.", listOf("pause"), longArrayOf(0, 600))
     }
     override fun onProviderEnabled(provider: String) {}
     override fun onDestroy() {

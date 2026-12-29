@@ -706,6 +706,50 @@ window.modeRouter = (() => {
         for (let i = 1; i < steps.length; i++) steps[i - 1].metres = steps[i].offset - steps[i - 1].offset;
         if (steps.length) steps.at(-1).metres = metres - steps.at(-1).offset;
         if (steps[0]) steps[0].label = {drive: "Start driving", bike: "Start cycling", walk: "Start walking"}[mode];
+        const pointAt = d => {
+            let along = 0;
+            for (let i = 1; i < line.length; i++) {
+                const len = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+                if (along + len >= d) { const t = len ? (d - along) / len : 0; return [line[i - 1][0] + t * (line[i][0] - line[i - 1][0]), line[i - 1][1] + t * (line[i][1] - line[i - 1][1])]; }
+                along += len;
+            }
+            return line.at(-1);
+        };
+        // The turn in degrees from the road `back` metres before `from` to the road `on` metres after `to` (right is positive).
+        const at0 = o => parts.find(p => o >= p.offset && o < p.offset + p.length);
+        const bend = (from, to, back = 35, on = 35) => {
+            const a = pointAt(Math.max(0, from - back)), b = pointAt(from), c = pointAt(to), e = pointAt(Math.min(metres, to + on));
+            const d = heading(c, e) - heading(a, b);
+            return Math.atan2(Math.sin(d), Math.cos(d)) * 180 / Math.PI;
+        };
+        if (mode === "drive") {
+            // One junction, one instruction: "keep right, keep left, turn left" within 30 m (a divided road, a slip lane) is
+            // the one real turn. Two real turns (a jog across a street) stay two.
+            const out = [];
+            for (let i = 0; i < steps.length;) {
+                let j = i;
+                while (i && j + 1 < steps.length && steps[j + 1].offset - steps[j].offset < 30) j++;
+                const group = steps.slice(i, j + 1), real = group.filter(s => s.cue === "left" || s.cue === "right");
+                if (group.length > 1 && real.length <= 1 && !group.some(s => s.forkExit || at0(s.offset + 1)?.highway || at0(s.offset - 1)?.highway)) {
+                    const d = bend(group[0].offset, group.at(-1).offset), name = group.at(-1).name;
+                    if (Math.abs(d) >= 25 && Math.abs(d) < 155) {
+                        const s = real[0] || group[0], sharp = Math.abs(d) > 50;
+                        out.push({...s, name, cue: sharp ? d > 0 ? "right" : "left" : d > 0 ? "slightRight" : "slightLeft", label: sharp ? d > 0 ? "Turn right" : "Turn left" : "", fork: !sharp && group.some(s => s.fork)});
+                    } else if (Math.abs(d) >= 155) out.push(...group);
+                } else out.push(...group);
+                i = j + 1;
+            }
+            steps = out;
+            // "Keep right" for a square turn (the first metres of the new road leave at a small angle): it is a turn.
+            for (const s of steps) {
+                if (!s.offset || (s.cue !== "slightRight" && s.cue !== "slightLeft")) continue;
+                const d = bend(s.offset, s.offset);
+                if (Math.abs(d) < 60 || Math.abs(d) > 150 || at0(s.offset - 1)?.highway) continue;
+                s.cue = d > 0 ? "right" : "left"; s.label = d > 0 ? "Turn right" : "Turn left"; s.fork = s.forkExit = false;
+            }
+            for (let i = 1; i < steps.length; i++) steps[i - 1].metres = steps[i].offset - steps[i - 1].offset;
+            if (steps.length) steps.at(-1).metres = metres - steps.at(-1).offset;
+        }
         const at = o => parts.find(p => o >= p.offset && o < p.offset + p.length) || parts.at(-1);
         for (const s of steps) {
             const after = at(s.offset + 1), before = s.offset > 1 ? at(s.offset - 1) : null;
@@ -717,15 +761,6 @@ window.modeRouter = (() => {
         }
         // A "turn" that the road's own shape makes (a kink where tile pieces join, a short jog) is no turn: compare the
         // direction 40 m before and 40 m after it on the route, and keep only real turns.
-        const pointAt = d => {
-            let along = 0;
-            for (let i = 1; i < line.length; i++) {
-                const len = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
-                if (along + len >= d) { const t = len ? (d - along) / len : 0; return [line[i - 1][0] + t * (line[i][0] - line[i - 1][0]), line[i - 1][1] + t * (line[i][1] - line[i - 1][1])]; }
-                along += len;
-            }
-            return line.at(-1);
-        };
         steps = steps.filter((s, i) => {
             if (!i || mode !== "drive" || s.exit || s.merge || s.fork || s.offset < 40 || s.offset > metres - 40) return true;
             const a = pointAt(s.offset - 40), b = pointAt(s.offset), c = pointAt(s.offset + 40);

@@ -361,7 +361,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             '<input readonly aria-label="Guest link" value="'+escape(link.url).replaceAll('"',"&quot;")+'">'+
             (link.pathOnly?"<small>This server has no web address set. Add your server address before the link.</small>":"")+
             '<small>Copy the link now. The app cannot show it again. Tap Stop in People to end it.</small>'+
-            (navigator.share?action("send","share","Send link","primary"):"")+
+            (navigator.share||window.mapShare?action("send","share","Send link","primary"):"")+
             '<a class="item" href="'+escape(mail)+'">Email</a><a class="item" href="'+escape(sms)+'">Text message</a>'+
             action("copy","content_copy","Copy link","item")+'<p role="status"></p>');
     }
@@ -369,7 +369,8 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         if(!sent)return;
         const status=$('.people-sheet [role="status"]');
         try{
-            if(how==="send")await navigator.share({title:"My location",text:"See my location until "+time(sent.end),url:sent.url});
+            if(how==="send" && !navigator.share)window.mapShare("My location","See my location until "+time(sent.end)+"\n"+sent.url);
+            else if(how==="send")await navigator.share({title:"My location",text:"See my location until "+time(sent.end),url:sent.url});
             else{await navigator.clipboard.writeText(sent.url);if(status)status.textContent="Link copied.";}
         }catch(_){
             if(how==="copy"){const input=$('.people-sheet input');input?.select();if(status)status.textContent="Select the link and copy it.";}

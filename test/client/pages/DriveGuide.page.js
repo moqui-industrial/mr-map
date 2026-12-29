@@ -176,3 +176,16 @@ test("A stop between close turns gives departure directions before the stop, and
     const stop=driveGuide.cueList(route,line.at(-1)).find(c=>c.stop);
     assert.equal(stop.depart,after.text);assert.equal(stop.departClip,"left");assert.equal(stop.reached,reached[0].text);
 });
+test("One junction gives one instruction: a divided road before a left turn, and a square turn that leaves at a small angle",()=>{
+    const m=1/111000,E="Elm Street",O="Oak Street";
+    // North on Elm, which splits by 8 m just before the crossing, then a left turn onto Oak: no "keep right, keep left".
+    const split=[piece("e1",{class:"secondary","@name":E},P(0,0),P(400*m,0)),piece("e2",{class:"secondary","@name":E,access_restrictions:'[{"access_type":"denied","when":{"heading":"backward"}}]'},P(400*m,0),P(410*m,6*m),P(420*m,6*m)),
+        piece("e3",{class:"secondary","@name":E,access_restrictions:'[{"access_type":"denied","when":{"heading":"forward"}}]'},P(400*m,0),P(420*m,-6*m)),
+        piece("o1",{class:"primary","@name":O},P(420*m,6*m),P(420*m,-6*m)),piece("o2",{class:"primary","@name":O},P(420*m,-6*m),P(420*m,-600*m))];
+    const r=modeRouter.route(modeRouter.build(split,project),"drive",at(P(0,0)),at(P(420*m,-600*m)));
+    assert.deepEqual(r.steps.filter(s=>s.offset>10).map(s=>s.cue+" "+s.name),["left "+O],JSON.stringify(r.steps.map(s=>[Math.round(s.offset),s.cue,s.name])));
+    // The new road leaves at 35 degrees and is square to the old one after 20 m.
+    const bend=[piece("a",{class:"primary","@name":E},P(0,0),P(400*m,0)),piece("b",{class:"primary","@name":O},P(400*m,0),P(410*m,7*m),P(414*m,20*m),P(414*m,500*m)),piece("c",{class:"primary","@name":E},P(400*m,0),P(700*m,0))];
+    const q=modeRouter.route(modeRouter.build(bend,project),"drive",at(P(0,0)),at(P(414*m,500*m)));
+    assert.deepEqual(q.steps.filter(s=>s.offset>10).map(s=>s.cue+" "+s.label),["right Turn right"],JSON.stringify(q.steps.map(s=>[Math.round(s.offset),s.cue,s.label])));
+});

@@ -37,7 +37,7 @@ window.mapGl = (() => {
         L.at(-1).paint["fill-opacity"] = ["interpolate", ["linear"], ["zoom"], 5, .35, 12, .8];
         fill("parkland", "landcover", ["match", ["get", "subclass"], ["park", "garden", "golf_course", "recreation_ground"], true, false], c.park);
         fill("pitch", "landuse", cls("pitch"), c.pitch, {minzoom: 14});
-        if (type === "terrain") L.push({id: "hills", type: "hillshade", source: "relief", paint: {"hillshade-exaggeration": .45, "hillshade-shadow-color": dark ? "#000" : "#5a6350", "hillshade-highlight-color": dark ? "#5d6b6d" : "#ffffff", "hillshade-accent-color": dark ? "#10181b" : "#7d8a6d"}});
+        if (type === "terrain") L.push({id: "hills", type: "hillshade", source: "relief", paint: {"hillshade-exaggeration": .8, "hillshade-shadow-color": dark ? "#000" : "#5a6350", "hillshade-highlight-color": dark ? "#5d6b6d" : "#ffffff", "hillshade-accent-color": dark ? "#10181b" : "#7d8a6d"}});
         add("stream", {type: "line", filter: ["!", cls("river", "canal")], minzoom: 11, paint: {"line-color": c.stream, "line-width": width(11, .6, 15, 1.6, 18, 4)}}, "map", "waterway");
         add("river", {type: "line", filter: cls("river", "canal"), paint: {"line-color": c.stream, "line-width": width(6, .5, 12, 1.6, 18, 8)}}, "map", "waterway");
         fill("water", "water", ["!=", ["get", "brunnel"], "tunnel"], c.water);
@@ -219,7 +219,20 @@ window.mapGl = (() => {
                 padding: {left: 0, right: 0, top: Math.max(0, (2 * anchor - 1) * height), bottom: Math.max(0, (1 - 2 * anchor) * height)}});
             if (map.isStyleLoaded?.() !== undefined) map.redraw();
         }
-        return {root, map, set, camera, tiles,
+        // A small picture of the map as it is now (the drawing buffer is read right after it is drawn).
+        function snapshot(done) {
+            if (lost) return;
+            map.once("render", () => {
+                try {
+                    const from = map.getCanvas(), k = Math.min(1, 540 / from.width), to = document.createElement("canvas");
+                    to.width = Math.round(from.width * k); to.height = Math.round(from.height * k);
+                    to.getContext("2d").drawImage(from, 0, 0, to.width, to.height);
+                    done(to.toDataURL("image/jpeg", .72));
+                } catch (_) { done(null); }
+            });
+            map.triggerRepaint();
+        }
+        return {root, map, set, camera, tiles, snapshot,
             get look() { return look; }, get lost() { return lost; },
             project(la, lo) { const p = map.project([lo, la]); return [p.x, p.y]; },
             unproject(x, y) { const p = map.unproject([x, y]); return [p.lat, p.lng]; },

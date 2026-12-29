@@ -153,8 +153,8 @@ window.terrain = (() => {
         const known = profile.filter(([, h]) => Number.isFinite(h));
         if (known.length < 2) return;
         const total = profile.at(-1)[0] || 1, low = Math.min(...known.map(p => p[1])), high = Math.max(...known.map(p => p[1]));
-        const span = Math.max(20, high - low), W = 320, H = 90, words = window.mapHeight || (m => Math.round(m) + " m");
-        const path = known.map(([d, h], i) => (i ? "L" : "M") + (d / total * W).toFixed(1) + " " + (H - 8 - (h - low) / span * (H - 20)).toFixed(1)).join(" ");
+        const span = Math.max(20, high - low), W = 320, H = 104, words = window.mapHeight || (m => Math.round(m) + " m");
+        const path = known.map(([d, h], i) => (i ? "L" : "M") + (d / total * W).toFixed(1) + " " + (H - 20 - (h - low) / span * (H - 38)).toFixed(1)).join(" ");
         element.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Elevation profile from ' + words(low) +
             ' to ' + words(high) + '" style="width:100%;height:auto"><path d="' + path + ' L' + W + ' ' + H + ' L0 ' + H +
             ' Z" fill="#d9e8d2"/><path d="' + path + '" fill="none" stroke="#3d6b35" stroke-width="2"/>' +

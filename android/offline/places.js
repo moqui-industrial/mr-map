@@ -391,6 +391,29 @@ window.placeSearch=(()=>{
             return re.test(hay) || !ascii.test(hay);
         };
     }
+    // One place that two sources write in two ways ("Arlo" and "Arlo Restaurant", "District Coffee Co." and "District
+    // Coffee Company"): the same spot, and the same name without its general words, or the same brand.
+    const general=new Set("the and of a an co company inc llc ltd corp corporation restaurant cafe coffee shop store bar grill kitchen market house roasters roasting roastery slc".split(" "));
+    const bare=n=>fold(n).split(" ").filter(w=>w && !general.has(w)).join(" ")||fold(n);
+    const starts=(a,b)=>!!a && !!b && (a===b || a.startsWith(b+" ") || b.startsWith(a+" "));
+    function samePlace(a,b){
+        if(Math.hypot(a.point[0]-b.point[0],a.point[1]-b.point[1])>90)return false;
+        const x=bare(a.name),y=bare(b.name);
+        if(x===y || (starts(x,y) && fold(a.kind)===fold(b.kind)))return true;
+        const p=fold(a.meta?.b||""),q=fold(b.meta?.b||"");
+        return starts(p,q) && fold(a.kind)===fold(b.kind);
+    }
+    function merge(list){
+        const out=[];
+        for(const p of list){
+            const same=out.find(o=>samePlace(o,p));
+            if(!same){out.push(p);continue;}
+            // The one that stays takes what it does not know from the other.
+            if(p.meta){same.meta??={};for(const k of Object.keys(p.meta))if(same.meta[k]===undefined)same.meta[k]=p.meta[k];}
+            if(!same.address && p.address)same.address=p.address;
+        }
+        return out;
+    }
     // match × boost × distance decay × confidence. Distance halves the score at 3 km.
     function rank(candidates,intent,origin,{limit=60}={}){
         const scored=[],worth=probe(intent),chain=candidates.some(p=>p.meta?.b && fold(p.meta.b)===intent.core);
@@ -404,7 +427,7 @@ window.placeSearch=(()=>{
             scored.push({...p,gap,text,score:text*brand*confidence/(1+gap/3000)});
         }
         const best=Math.max(0,...scored.map(p=>p.text));
-        return scored.filter(p=>p.text>=best*.5).sort((a,b)=>b.score-a.score||a.gap-b.gap).slice(0,limit);
+        return merge(scored.filter(p=>p.text>=best*.5).sort((a,b)=>b.score-a.score||a.gap-b.gap)).slice(0,limit);
     }
     // Stop widening at 8 strong matches, at 3 once the square reaches 10 km, or at 1 at 25 km.
     function enough(ranked,radius=0){
@@ -420,5 +443,5 @@ window.placeSearch=(()=>{
         return withStatus;
     }
     return {fold,tidy,understand,details,rowDetails,validDetails,isDetails,parseHours,status,week,clock,zoneOf,joinHours,
-        textScore,probe,rank,enough,radii,sort,categories};
+        textScore,probe,rank,merge,enough,radii,sort,categories};
 })();

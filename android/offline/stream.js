@@ -310,6 +310,7 @@ window.streetStream=(()=>{
             progress(state);
         }
         if(section.elevation!==false && window.demReader)await installElevation(state,read,progress,signal);
+        if(complete(state)){state.updatedAt=Date.now();await offline("sections","readwrite",s=>s.put(state,id));}
         // A section that was not complete on an older release: its old tiles go once the new ones are in.
         if(previous?.release && previous.release!==state.release && complete(state))await dropRelease(id,previous.release);
         return state;
