@@ -92,3 +92,13 @@ test("A town outline: the ring of the named town, without the edges of the tile 
 test("Kinds of place get their icon",()=>{
     assert.deepEqual(["Coffee shop","Gas station","Italian restaurant","Thing"].map(k=>mapGl.kindIcon(k).symbol),["local_cafe","local_gas_station","restaurant","location_on"]);
 });
+test("The quick road reader gives what the general tile reader gives, also with a layer after the roads",()=>{
+    const bytes=mapTiles.encode({connector:[{type:1,rings:[[[5,5]]],properties:{id:"c"}}],
+        segment:[{type:2,rings:[[[0,0],[100,50],[4096,60]]],properties:{class:"motorway",subtype:"road",id:"a","@name":"Côte 東",level:-3,width:2.5,open:true}},
+            {type:2,rings:[[[9,9],[1,2]],[[7,7],[8,8]]],properties:{class:"footway",subtype:"road",id:"b"}},{type:2,rings:[[[0,1],[9,9]]],properties:{class:"rail",subtype:"rail"}}],
+        zebra:[{type:2,rings:[[[0,0],[1,1]]],properties:{class:"motorway"}}]});
+    const plain=read(bytes).segment,quick=streetStream.roadLayer(bytes,null),show=f=>JSON.stringify([f.type,f.extent,f.properties,f.loadGeometry().map(l=>l.map(p=>[p.x,p.y]))]);
+    assert.equal(quick.length,2,"roads only");
+    for(const i of [0,1])assert.equal(show(quick.feature(i)),show(plain.feature(i)));
+    assert.equal(streetStream.roadLayer(bytes,p=>p.class==="motorway").length,1);
+});

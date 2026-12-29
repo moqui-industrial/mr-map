@@ -446,7 +446,7 @@ window.streetStream=(()=>{
                         new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("timeout")),limit);})]);
                     bytes=result?.data||new ArrayBuffer(0);
                     counts.fetched++;
-                    try{await save(tile.key,bytes);}catch(_){}
+                    save(tile.key,bytes).catch(()=>{});   // the route does not wait for the cache
                 }catch(_){bytes=null;}finally{clearTimeout(wait);}
             }
             let pieces=[];
@@ -762,8 +762,80 @@ window.streetStream=(()=>{
     // Road pieces of one tile, as degrees with their global tile-grid keys. Each line is cut at the tile edge, so
     // that the two pieces of a segment that crosses it end at one shared key: the segment ID and the edge.
     // `keep(props)` skips a feature before its geometry is read (a tile of main roads reads only those).
+    // The road features of a tile, read straight from its bytes (Mapbox Vector Tile 2.1): a long trip wants the few fast
+    // roads of a hundred tiles, and the general reader decodes every name in each. A feature that `keep` refuses costs its
+    // class and nothing else.
+    const plainDecode=vectorMaps.decode,textReader=new TextDecoder();
+    function roadLayer(bytes,keep){
+        const b=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes),view=new DataView(b.buffer,b.byteOffset,b.byteLength);let at=0;
+        const varint=()=>{let v=0,k=1,c;do{c=b[at++];v+=(c&127)*k;k*=128;}while(c>127);return v;};
+        const skip=wire=>{if(wire===0)varint();else if(wire===1)at+=8;else if(wire===2){const n=varint();at+=n;}else if(wire===5)at+=4;else throw Error("Bad tile");};
+        const text=(from,to)=>{
+            if(to-from>40)return textReader.decode(b.subarray(from,to));
+            let out="";for(let i=from;i<to;i++){if(b[i]>127)return textReader.decode(b.subarray(from,to));out+=String.fromCharCode(b[i]);}return out;
+        };
+        const list=[];
+        while(at<b.length){
+            const tag=varint();
+            if(tag!==26){skip(tag&7);continue;}                       // Tile.layers
+            const size=varint(),end=at+size,keys=[],values=[],features=[];let name="",extent=4096;
+            while(at<end){
+                const t=varint(),field=t>>>3,wire=t&7;
+                if(field===5 && wire===0){extent=varint();continue;}
+                if(wire!==2 || field>4){skip(wire);continue;}
+                const n=varint(),from=at;at+=n;
+                if(field===1)name=text(from,at);else if(field===3)keys.push(text(from,at));else if(field===4)values.push([from,at]);else if(field===2)features.push(from,at);
+                if(field===1 && name!=="segment"){at=end;break;}
+            }
+            at=end;
+            if(name!=="segment")continue;
+            const seen=new Array(values.length);
+            const value=i=>{
+                if(i in seen)return seen[i];
+                let [p,e]=values[i],v=null;at=p;
+                while(at<e){
+                    const t=varint(),f=t>>>3;
+                    if(f===1){const n=varint();v=text(at,at+n);at+=n;}
+                    else if(f===2){v=view.getFloat32(at,true);at+=4;}
+                    else if(f===3){v=view.getFloat64(at,true);at+=8;}
+                    else if(f===6){const z=varint();v=z%2?-(z+1)/2:z/2;}
+                    else if(f===7)v=!!varint();
+                    else if(f===4||f===5)v=varint();
+                    else skip(t&7);
+                }
+                return seen[i]=v;
+            };
+            const cls=keys.indexOf("class"),sub=keys.indexOf("subtype");
+            for(let i=0;i<features.length;i+=2){
+                at=features[i];const e=features[i+1],tags=[];let type=0,geometry=0,stop=0;
+                while(at<e){
+                    const t=varint(),f=t>>>3;
+                    if(f===2){const n=varint(),z=at+n;while(at<z)tags.push(varint());}
+                    else if(f===3)type=varint();
+                    else if(f===4){const n=varint();geometry=at;at+=n;stop=at;}
+                    else skip(t&7);
+                }
+                if(type!==2)continue;
+                let c,st;for(let j=0;j<tags.length;j+=2){if(tags[j]===cls)c=value(tags[j+1]);else if(tags[j]===sub)st=value(tags[j+1]);}
+                if((st && st!=="road") || (keep && !keep({class:c,subtype:st})))continue;
+                const properties={};for(let j=0;j<tags.length;j+=2)properties[keys[tags[j]]]=value(tags[j+1]);
+                list.push({type,extent,properties,loadGeometry(){
+                    const lines=[];let line=null,x=0,y=0;at=geometry;
+                    const step=()=>{const z=varint();return z%2?-(z+1)/2:z/2;};
+                    while(at<stop){
+                        const word=varint(),op=word&7;let n=Math.floor(word/8);
+                        while(n-->0 && op<3){x+=step();y+=step();if(op===1)lines.push(line=[]);line.push({x,y});}
+                    }
+                    return lines;
+                }});
+            }
+            at=end;
+        }
+        return {length:list.length,feature:i=>list[i]};
+    }
     function segmentPieces(bytes,tile,keep=null){
-        const layer=vectorMaps.decode(bytes).segment,out=[];
+        // A spec puts its own tiles behind vectorMaps.decode.
+        const layer=vectorMaps.decode===plainDecode?roadLayer(bytes,keep):vectorMaps.decode(bytes).segment,out=[];
         for(let i=0;i<(layer?.length||0);i++){
             const f=layer.feature(i),p=f.properties;
             if(f.type!==2 || (p.subtype && p.subtype!=="road") || (keep && !keep(p)))continue;
@@ -1078,6 +1150,6 @@ window.streetStream=(()=>{
         }
         return [...out];
     }
-    return {create,visible,archive,parse,searchTiles,nearTiles,searchPoints,sections,install,removeSection,ranges,
+    return {roadLayer,create,visible,archive,parse,searchTiles,nearTiles,searchPoints,sections,install,removeSection,ranges,
         elevationPlan,complete,outdated,describe,item:permanent,corridor,corridorTiles,segmentPieces,trip,tilePieces,joinPieces,joinEnds,stitch,stored,save,keep,put,placeAreas};
 })();
