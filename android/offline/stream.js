@@ -693,16 +693,23 @@ window.streetStream=(()=>{
             else if(leg<=150000)await load(corridorTiles(a,b,Math.ceil(leg/1000)+8,Math.max(1500,Math.min(4000,leg*.06))),3);
         }
         const pieces=()=>{const out=[...tiles.values()].flatMap(t=>t.pieces);joinPieces(out);return out;};
-        const built=()=>graph??=modeRouter.build(pieces(),project);
+        const built=()=>graph??=modeRouter.build(pieces(),project,car?["drive"]:undefined);
         // A leg under 8 km lies in the tiles read above: no freeway farther away can be faster.
+        // The first round has the time of a real route as its limit. The later rounds take the search's own time, longer by
+        // the same share for turns and waits: a real route needs seconds on a graph of 70 km.
+        const share=new Map(),joined=new Set();
         while(tiles.size<maxTiles && !(car && legs.every(([a,b])=>metres(a,b)<8000))){
             rounds++;
             built();
             const open=new Map();
             for(const [a,b] of legs){
-                const now=modeRouter.route(graph,"drive",project(...a),project(...b));
+                const now=share.has(a) || rounds>1 && !joined.has(a)?null:modeRouter.route(graph,"drive",project(...a),project(...b));
                 // Only a way that could save over 3 % of the time is worth more tiles (the journey check allows 5 %).
-                for(const o of modeRouter.frontier(graph,"drive",project(...a),project(...b),{bound:now?now.seconds*.97:undefined}).open){
+                const seen=modeRouter.frontier(graph,"drive",project(...a),project(...b),share.has(a)?{slack:share.get(a)}:{bound:now?now.seconds*.97:undefined});
+                // The first round whose search gets to the end: one real route gives the time to beat from then on.
+                if(!now && !joined.has(a) && Number.isFinite(seen.end)){joined.add(a);open.set("again",null);}
+                if(now && Number.isFinite(seen.end))share.set(a,Math.max(1,now.seconds/seen.end)*.97);
+                for(const o of seen.open){
                     // Only a fast road (motorway, trunk) or a primary road that leaves the tiles read leads on: into a
                     // tile of fast roads, or of primary and fast roads.
                     const e=graph.at[o.node]?.filter(e=>roadLevels[e.cls]<=2).sort((x,y)=>roadLevels[y.cls]-roadLevels[x.cls])[0];
@@ -721,11 +728,13 @@ window.streetStream=(()=>{
                     };
                     for(const x of new Set([Math.floor(fx-1e-6),Math.floor(fx+1e-6)]))for(const y of new Set([Math.floor(fy-1e-6),Math.floor(fy+1e-6)]))add(x,y);
                     add(Math.floor(fx+gx/g*1.2),Math.floor(fy+gy/g*1.2));
-                    if(want===1)for(const k of [2.2,3.2,4.2,5.2])add(Math.floor(fx+gx/g*k),Math.floor(fy+gy/g*k));
+                    // Not at the end yet: a freeway is read 8 tiles ahead at once instead of 5, for fewer rounds.
+                    if(want===1)for(let k=2.2;k<(Number.isFinite(seen.end)?6:9);k++)add(Math.floor(fx+gx/g*k),Math.floor(fy+gy/g*k));
                 }
             }
             log?.({round:rounds,open:open.size,tiles:tiles.size});
-            if(!open.size)break;
+            const again=open.delete("again");
+            if(!open.size){if(again)continue;break;}
             const next=[...open.values()].sort((x,y)=>x.f-y.f).slice(0,Math.max(1,Math.min(batch,maxTiles-tiles.size)));
             await load(next.filter(o=>o.at===1).map(o=>o.t),1);
             await load(next.filter(o=>o.at===2).map(o=>o.t),2);
