@@ -403,3 +403,6 @@
 #field .tools button.done {width:auto;height:40px;border-radius:20px;padding:0 18px 0 14px;background:var(--accent);color:var(--onaccent)}
 #field:has(.alert:not([hidden])) .speedo {display:none}
 #field[data-view=drive] .notice {left:88px}
+#field[data-view=frame] .chips,#field[data-view=frame] nav,#field[data-view=frame] .top,#field[data-view=frame] .rail,#field[data-view=frame] .sos,#field[data-view=frame] .ruler {display:none}
+#field[data-view=frame] #frame-size {font-size:15px;margin:2px 0 6px}
+#field .own-map {color:var(--accent);font-weight:500}

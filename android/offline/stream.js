@@ -142,6 +142,15 @@ window.streetStream=(()=>{
         }else for(let x=left;x<=right;x++)for(let y=top;y<=bottom;y++)add(x,y);
         return tiles.sort((a,b)=>Math.hypot(a.x-(left+right)/2,a.y-(top+bottom)/2)-Math.hypot(b.x-(left+right)/2,b.y-(top+bottom)/2));
     }
+    // The bytes one tile takes on the device after a download: from the device, else read and packed.
+    async function packedSize(theme,z,x,y,read){
+        const key=[areaDownload.release,theme,z,x,y].join("/"),kept=await permanent(key);
+        if(kept)return kept.bytes.byteLength;
+        let bytes=(await store("readonly",s=>s.get(key)).catch(()=>null))?.bytes;
+        if(!bytes){if(!read)return null;bytes=(await archive(theme,read).getZxy(z,x,y))?.data||new ArrayBuffer(0);save(key,bytes).catch(()=>{});}
+        if(bytes.byteLength<2048 || !window.CompressionStream)return bytes.byteLength;
+        return (await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()).byteLength;
+    }
     // The z14 tiles of `bounds`, nearest to its center first, less those in `done`. With `stored`, only the tiles
     // on the device (installed sections and the browsing cache), for squares too large to read from the network.
     async function nearTiles([west,south,east,north],theme,done=new Set(),stored=false){
@@ -1150,6 +1159,6 @@ window.streetStream=(()=>{
         }
         return [...out];
     }
-    return {roadLayer,create,visible,archive,parse,searchTiles,nearTiles,searchPoints,sections,install,removeSection,ranges,
+    return {roadLayer,packedSize,create,visible,archive,parse,searchTiles,nearTiles,searchPoints,sections,install,removeSection,ranges,
         elevationPlan,complete,outdated,describe,item:permanent,corridor,corridorTiles,segmentPieces,trip,tilePieces,joinPieces,joinEnds,stitch,stored,save,keep,put,placeAreas};
 })();

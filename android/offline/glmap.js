@@ -173,7 +173,19 @@ window.mapGl = (() => {
         root.className = "gl-map"; root.setAttribute("aria-hidden", "true");
         maplibregl.setWorkerUrl(options.worker || "/shell/start/maplibre-worker.js");
         maplibregl.setWorkerCount?.(2);
-        const tiles = mapTiles.create(ports);
+        // A tile that did not come (a slow network) is asked for again by itself, a little later each time.
+        let again = new Map(), againTimer = 0, tries = 0, last = 0;
+        const tiles = mapTiles.create({...ports, onMissing(t, dropped) {
+            if (dropped || !ports.online()) return;
+            again.set(t.z + "/" + t.x + "/" + t.y, t);
+            if (Date.now() - last > 60000) tries = 0;
+            last = Date.now();
+            if (againTimer || tries > 6) return;
+            againTimer = setTimeout(() => {
+                const list = [...again.values()]; again = new Map(); againTimer = 0; tries++;
+                map.refreshTiles?.("map", list);
+            }, 2500 * 2 ** tries);
+        }});
         maplibregl.addProtocol("mrmap", async (request, abort) => {
             const [, kind, z, x, y] = /^mrmap:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)/.exec(request.url);
             if (kind === "tile") return {data: await tiles.load(+z, +x, +y, abort.signal)};

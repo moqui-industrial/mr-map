@@ -3475,7 +3475,7 @@ index 28a17996e6..361cdc5606 100644
 +    }
  }
 diff --git a/crates/moqui-mobile/src/bridge.js b/crates/moqui-mobile/src/bridge.js
-index 715de9c4ff..1fa80c0211 100644
+index 715de9c4ff..803151a2af 100644
 --- a/crates/moqui-mobile/src/bridge.js
 +++ b/crates/moqui-mobile/src/bridge.js
 @@ -17,6 +17,20 @@
@@ -3508,8 +3508,21 @@ index 715de9c4ff..1fa80c0211 100644
              storageScope: String(page.storageScope || ""),
              openInShell: (path) => ask("open_in_shell", { path: String(path || "") }),
              openExternal: (url) => ask("open_external", { url: String(url || "") }),
+@@ -489,7 +503,11 @@
+         // download (WorkManager; wifiOnly waits for Wi-Fi), its cancel, a delete and the states; never a path. A
+         // package's files are read at /__moqui-app/maps/<packageId>/<path> on this origin.
+         packages: Object.freeze({
+-            overture: (url, start, end) => shellAsk("overture_read", { url, start: start ?? null, end: end ?? null }),
++            // the answer is raw: the HTTP status in two bytes, then the file's bytes (base64 text held the page's thread)
++            overture: (url, start, end) => shellAsk("overture_read", { url, start: start ?? null, end: end ?? null }).then((raw) => {
++                const all = raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw);
++                return { status: all[0] * 256 + all[1], bytes: all.slice(2) };
++            }),
+             list: () => shellAsk("packages_list"),
+             download: (packageId, revision, wifiOnly) => shellAsk("packages_download", { packageId: String(packageId || ""),
+                 revision: Number(revision), wifiOnly: wifiOnly === true }),
 diff --git a/crates/moqui-mobile/src/commands.rs b/crates/moqui-mobile/src/commands.rs
-index 4b1b627af0..7dabef3be9 100644
+index 4b1b627af0..a876edfca8 100644
 --- a/crates/moqui-mobile/src/commands.rs
 +++ b/crates/moqui-mobile/src/commands.rs
 @@ -1600,6 +1600,40 @@ pub(crate) async fn sim_call_log(
@@ -3553,6 +3566,15 @@ index 4b1b627af0..7dabef3be9 100644
  /// Download public Overture catalog JSON or bounded ranges of geographic data.
  /// Only the signed app shell can request this. Never forward account headers or cookies.
  #[tauri::command]
+@@ -1610,7 +1644,7 @@ pub(crate) async fn overture_read(
+     url: String,
+     start: Option<u64>,
+     end: Option<u64>,
+-) -> Result<crate::web::WebAnswer, String> {
++) -> Result<tauri::ipc::Response, String> {
+     let host = host(&app)?;
+     if !moqui_client_tauri::ShellHost::is_shell_page(host.as_ref(), &webview, nonce.as_deref()) {
+         return Err("Only the application shell can download a region".into());
 @@ -1619,6 +1653,13 @@ pub(crate) async fn overture_read(
          "stac.overturemaps.org".to_string(),
          "overturemaps-us-west-2.s3.us-west-2.amazonaws.com".to_string(),
@@ -3585,15 +3607,23 @@ index 4b1b627af0..7dabef3be9 100644
          {
              vec![("range".to_string(), format!("bytes={a}-{}", b - 1))]
          }
-@@ -1643,7 +1686,7 @@ pub(crate) async fn overture_read(
+@@ -1643,9 +1686,14 @@ pub(crate) async fn overture_read(
      };
      // The catalog rejects anonymous HTTP clients with no User-Agent (HTTP 403).
      headers.push(("user-agent".to_string(), "MRMoqui/1.0 (offline maps)".to_string()));
 -    tauri::async_runtime::spawn_blocking(move || crate::web::request("GET", &url, &headers, None, &hosts))
-+    tauri::async_runtime::spawn_blocking(move || crate::web::request_file(&url, &headers, &hosts))
++    // Raw bytes, the HTTP status first: a map reads hundreds of tiles, and base64 in JSON is slow in the page.
++    let (status, bytes) = tauri::async_runtime::spawn_blocking(move || crate::web::request_file(&url, &headers, &hosts))
          .await
-         .map_err(|err| format!("Region download stopped: {err}"))?
+-        .map_err(|err| format!("Region download stopped: {err}"))?
++        .map_err(|err| format!("Region download stopped: {err}"))??;
++    let mut answer = Vec::with_capacity(bytes.len() + 2);
++    answer.extend_from_slice(&status.to_be_bytes());
++    answer.extend_from_slice(&bytes);
++    Ok(tauri::ipc::Response::new(answer))
  }
+ 
+ #[cfg(test)]
 diff --git a/crates/moqui-mobile/src/commands_tests.rs b/crates/moqui-mobile/src/commands_tests.rs
 index 9624658357..eb50747095 100644
 --- a/crates/moqui-mobile/src/commands_tests.rs
@@ -3784,7 +3814,7 @@ index e257be09a7..14d0a1429e 100644
 +    assert_eq!(sending(&ann.id), vec!["300".to_string()]);
 +}
 diff --git a/crates/moqui-mobile/src/web.rs b/crates/moqui-mobile/src/web.rs
-index 1bce22e4b4..074bdea6c4 100644
+index 1bce22e4b4..5a4780b275 100644
 --- a/crates/moqui-mobile/src/web.rs
 +++ b/crates/moqui-mobile/src/web.rs
 @@ -54,6 +54,8 @@ pub(crate) const REDIRECTS_MAX: usize = 5;
@@ -3805,17 +3835,34 @@ index 1bce22e4b4..074bdea6c4 100644
  
  /// One allow-list entry, checked: a lower-case DNS name with at least one dot, or `*.` and one.
  pub(crate) fn host_entry(entry: &str) -> Result<String, String> {
-@@ -415,6 +419,22 @@ pub(crate) fn request(
-     headers: &[(String, String)],
+@@ -416,6 +420,40 @@ pub(crate) fn request(
      body: Option<&str>,
      hosts: &[String],
-+) -> Result<WebAnswer, String> {
-+    request_in(&SLOTS, method_text, url, headers, body, hosts)
+ ) -> Result<WebAnswer, String> {
++    let raw = request_in(&SLOTS, method_text, url, headers, body, hosts)?;
++    let (body, body_base64) = answer_body(raw.content_type.as_deref(), raw.bytes);
++    Ok(WebAnswer {
++        status: raw.status,
++        headers: raw.headers,
++        body,
++        body_base64,
++        url: raw.url,
++    })
 +}
 +
-+/// [`request`] for a public map file, with its own count of reads at a time.
-+pub(crate) fn request_file(url: &str, headers: &[(String, String)], hosts: &[String]) -> Result<WebAnswer, String> {
-+    request_in(&FILE_SLOTS, "GET", url, headers, None, hosts)
++/// [`request`] for a public map file, with its own count of reads at a time: the HTTP status and the body as it came.
++pub(crate) fn request_file(url: &str, headers: &[(String, String)], hosts: &[String]) -> Result<(u16, Vec<u8>), String> {
++    let raw = request_in(&FILE_SLOTS, "GET", url, headers, None, hosts)?;
++    Ok((raw.status, raw.bytes))
++}
++
++/// An answer before its body is made text or base64.
++struct RawAnswer {
++    status: u16,
++    headers: Vec<(String, String)>,
++    content_type: Option<String>,
++    bytes: Vec<u8>,
++    url: String,
 +}
 +
 +fn request_in(
@@ -3825,10 +3872,11 @@ index 1bce22e4b4..074bdea6c4 100644
 +    headers: &[(String, String)],
 +    body: Option<&str>,
 +    hosts: &[String],
- ) -> Result<WebAnswer, String> {
++) -> Result<RawAnswer, String> {
      let deadline = Instant::now() + Duration::from_secs(TIMEOUT_SECONDS);
      let allowed = host_list(hosts)?;
-@@ -428,9 +448,9 @@ pub(crate) fn request(
+     let mut url = allowed_url(url, &allowed)?;
+@@ -428,9 +466,9 @@ pub(crate) fn request(
      if body.as_ref().is_some_and(|body| body.len() > BODY_MAX) {
          return Err("The body is too long".to_string());
      }
@@ -3840,6 +3888,22 @@ index 1bce22e4b4..074bdea6c4 100644
      let client = client()?;
      for _ in 0..=REDIRECTS_MAX {
          let same_host = url.host_str().map(str::to_ascii_lowercase) == first_host;
+@@ -490,12 +528,11 @@ pub(crate) fn request(
+         if bytes.len() > BODY_MAX {
+             return Err("The answer is too long".to_string());
+         }
+-        let (body, body_base64) = answer_body(content_type.as_deref(), bytes);
+-        return Ok(WebAnswer {
++        return Ok(RawAnswer {
+             status: status.as_u16(),
+             headers: answer_headers,
+-            body,
+-            body_base64,
++            content_type,
++            bytes,
+             url: url.to_string(),
+         });
+     }
 diff --git a/docs/tools/Maps.md b/docs/tools/Maps.md
 index 6326786b40..838794693a 100644
 --- a/docs/tools/Maps.md

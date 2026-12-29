@@ -291,7 +291,7 @@ window.mapTiles = (() => {
             try {
                 if (signal?.aborted) return null;
                 const path = await current(ports.read);
-                const answer = await ports.read(HOST + path + "/" + z + "/" + x + "/" + y + ".pbf");
+                const answer = await ports.read(HOST + path + "/" + z + "/" + x + "/" + y + ".pbf", undefined, undefined, signal);
                 if (answer.status !== 200 && answer.status !== 204) return null;
                 const bytes = await inflate(body(answer));
                 streetStream.save(key, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)).catch(() => {});
@@ -314,7 +314,7 @@ window.mapTiles = (() => {
                 // One source for a tile: a second copy of a layer would hide the first.
                 if (!bytes) bytes = local(z, x, y, ports.pack(), ports.degrees());
             }
-            if (!bytes) { missing.add(id); return new ArrayBuffer(0); }
+            if (!bytes) { missing.add(id); ports.onMissing?.({z, x, y}, signal?.aborted); return new ArrayBuffer(0); }
             missing.delete(id);
             return join(LAND, bytes).buffer;
         }

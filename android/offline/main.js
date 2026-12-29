@@ -50,7 +50,7 @@
     let bearing=0,anchor=.44,pitch=0;
     // The drawn map (glmap.js): the ground, roads, names, places and the route. This page's canvas on top keeps the
     // gestures, pins and positions. With no WebGL the canvas draws a simple map itself (gl is null).
-    const readTile=window.moquiDesktop?.packages?.overture;
+    const readTile=window.mapReader?.();
     let gl=null;
     const lookKey="map.look";
     const lookSaved=(()=>{try{return JSON.parse(localStorage.getItem(lookKey)||"{}")||{};}catch(_){return {};}})();
@@ -64,13 +64,13 @@
     addEventListener("pagehide",()=>screenBars(false));addEventListener("pageshow",e=>{if(e.persisted)screenBars(true);});
     try{
         gl=window.mapGl?.create({read:readTile,online:()=>streaming && navigator.onLine!==false,pack:()=>data && !data.virtual?data:null,degrees:()=>degrees,
-            picture:(kind,z,x,y)=>mapPicture(kind,z,x,y)},
+            picture:(kind,z,x,y,signal)=>mapPicture(kind,z,x,y,signal)},
             {look:{dark:isDark(),feet:miles(),type:lookSaved.type||"default",details:lookSaved.details||{}},onLost(){gl=null;field.classList.remove("gl");render();},onIdle(){if(data && $(".content"))idleMoved();}})||null;
     }catch(error){console.warn("Simple map: "+String(error?.message||error).slice(0,200));gl=null;}
     field.classList.toggle("gl",!!gl);applyTheme();
     darkMedia?.addEventListener?.("change",applyTheme);
     // Photos (USGS, public domain, in the United States; Sentinel-2 cloudless elsewhere) and hill heights (Terrain Tiles).
-    async function mapPicture(kind,z,x,y){
+    async function mapPicture(kind,z,x,y,signal){
         const key=kind+"/"+z+"/"+x+"/"+y;
         try{const kept=await streetStream.stored(key);if(kept?.bytes)return kept.bytes;}catch(_){}
         if(!streaming || !readTile)return null;
@@ -83,7 +83,7 @@
             if(url===world && z>14)continue;
             if(url===usgs && z>16)continue;
             try{
-                const answer=await readTile(url);
+                const answer=await readTile(url,undefined,undefined,signal);
                 if(answer.status!==200)continue;
                 const bytes=answer.bytes?answer.bytes.slice().buffer:Uint8Array.from(atob(answer.bodyBase64||""),c=>c.charCodeAt(0)).buffer;
                 if(bytes.byteLength<200)continue;
@@ -114,7 +114,7 @@
     const waterPoint=kind=>/^(?:seasonal )?spring$|^hot spring$|^drinking water$|^waterfall$/i.test(kind||"");
     const waterKind=kind=>/^(?:seasonal )?(?:spring|stream|river|lake|pond)$|^(?:hot spring|reservoir|canal|ditch|waterfall|drinking water)$|^thermal spring(?:\b|$)/i.test(kind||"");
     let streaming=localStorage.getItem("map.stream")!=="off";
-    const stream=window.streetStream?.create(window.moquiDesktop?.packages?.overture,render);
+    const stream=window.streetStream?.create(window.mapReader?.(),render);
     if(stream)window.terrain?.useSource?.(key=>streetStream.item(key));
     function bound(){
         const [lat,lon]=degrees(center);
@@ -296,6 +296,13 @@
             }else marker(me,"#186eda",8);
         }
         compassUpdate();
+        if(framed && field.dataset.view==="frame"){
+            // Everything outside of the frame in shade.
+            const [x0,y0,x1,y1]=frameBox();
+            ctx.save();ctx.fillStyle="#0a2a2f8c";ctx.beginPath();ctx.rect(0,0,width,height);ctx.rect(x0,y0,x1-x0,y1-y0);ctx.fill("evenodd");
+            ctx.strokeStyle="#1a66e8";ctx.lineWidth=3;ctx.strokeRect(x0,y0,x1-x0,y1-y0);ctx.restore();
+            frameSize();
+        }
         if(planning){
             const radius=candidate.km*500*zoom;
             const [u,v]=pixel(center);
@@ -1273,7 +1280,7 @@
             let wait;
             try{
                 const limit=new Promise((_,reject)=>{wait=setTimeout(()=>{controller.abort();reject(Error("Directions took too long. Check the connection and retry."));},window.mapRouteLimit||45000);});
-                const read=window.moquiDesktop?.packages?.overture;
+                const read=window.mapReader?.();
                 const built=await Promise.race([limit,streetStream.corridor(start,end,{km,read,online:streaming && !!read,signal:controller.signal,
                     progress:(done,total,fetched)=>{
                         if(!valid())return controller.abort();
@@ -1393,7 +1400,7 @@
     // The ways for a walk or a ride: every road and path near the line of each leg. Trips over 60 km: no walk or ride.
     function footGraph(t,ends){
         return t.foot??=(async()=>{
-            const read=window.moquiDesktop?.packages?.overture,tiles=new Map();
+            const read=window.mapReader?.(),tiles=new Map();
             for(let i=1;i<ends.length;i++){
                 const [a,b]=[ends[i-1],ends[i]],k=111320*Math.cos(a[0]*Math.PI/180),leg=Math.hypot((b[1]-a[1])*k,(b[0]-a[0])*111110);
                 if(leg>60000){t.footNote="Too far";return null;}
@@ -1412,7 +1419,7 @@
         // A route with stops reads the tiles around each stop too (streetStream.trip).
         try{
             if(!t.graph){
-                const read=window.moquiDesktop?.packages?.overture;
+                const read=window.mapReader?.();
                 // Every road near the start, the stops and the end, main roads between them, and the motorways and
                 // trunk roads the search needs however far from the straight line (streetStream.trip).
                 let wait;
@@ -1793,7 +1800,7 @@
     let driveArea=null;
     async function areaGraph(origin,km){
         if(driveArea && driveArea.project===project && distance(driveArea.origin,origin)<400 && driveArea.km>=km)return driveArea.graph;
-        const at=degrees(origin),read=window.moquiDesktop?.packages?.overture;
+        const at=degrees(origin),read=window.mapReader?.();
         const built=await streetStream.corridor(at,at,{km,band:km*500,read,online:streaming && !!read,limit:8000,maxTiles:220});
         if(!built.pieces.length)return null;
         const graph=modeRouter.build(built.pieces,project);
@@ -4213,7 +4220,9 @@
         }
         case "parking-place":keepStored("map.parking",{...fixedPlace(picked),at:Date.now()});toast("Parking location saved.");return explore();
         case "parking-clear":localStorage.removeItem("map.parking");toast("Parking location cleared.");return explore();
-        case "area-place":{const [lat,lon]=degrees(picked.point);return confirmDownload({lat,lon,name:picked.name,km:6});}
+        case "own-map":return frameView();
+        case "frame-get":return frameGet();
+        case "area-place":if(gl){const p=picked;center=p.point.slice();zoom=p.city?.03:.06;return frameView(p.city?p.name:p.label||p.name==="Dropped pin"?p.near||"":p.name);}{const [lat,lon]=degrees(picked.point);return confirmDownload({lat,lon,name:picked.name,km:6});}
         case "mode-drive":case "mode-walk":case "mode-bike":{
             const m=key.slice(5);
             if(!trip || tracking)return;
@@ -4825,7 +4834,7 @@
         const start=sectionRow("Download",parts.length+" section"+(parts.length===1?"":"s")+" · Checking size…",()=>installSections(parts,back));
         start.disabled=true;
         actions.append(start,sectionRow("Cancel","Return to list",back));
-        const read=window.moquiDesktop?.packages?.overture;
+        const read=window.mapReader?.();
         const ready=text=>{if(!note.isConnected)return;note.textContent=text;start.disabled=false;
             start.querySelector("small").textContent=parts.length+" section"+(parts.length===1?"":"s");};
         if(parts.every(p=>p.elevation===false))return ready("Roads, places and addresses. Elevation skipped for driving.");
@@ -4858,7 +4867,7 @@
             for(const part of parts){
                 if(control.signal.aborted)break;
                 task.status=part.name;
-                await streetStream.install(part,window.moquiDesktop?.packages?.overture,s=>{
+                await streetStream.install(part,window.mapReader?.(),s=>{
                     task.status=part.name+" · "+streetStream.describe(s).label;
                     if($('[data-act="pause-section"]'))$(".content small").textContent=task.status;
                 },control.signal);
@@ -4936,6 +4945,66 @@
             return;
         }
         confirmDownload(place);
+    }
+    // "Select your own map" (Google Maps: Download this map?): a frame on the map, which moves under it, the size of the
+    // download, Cancel and Download. Without the drawn map the square of confirmDownload does this job.
+    let framed=null,frameTimer=0;
+    function frameBox(){
+        const top=(parseFloat(field.style.getPropertyValue("--safe"))||0)+76,sheet=$(".panel").getBoundingClientRect().top-field.getBoundingClientRect().top;
+        return [20,top,width-20,Math.max(top+120,sheet-22)];
+    }
+    function frameView(name=""){
+        if(sectionJob)return sectionProgress();
+        follow(null);bearing=0;pitch=0;overview=false;
+        zoom=Math.max(.008,Math.min(zoom,.09));
+        framed={name,bounds:null,tiles:0,key:"",sizes:new Map()};
+        panel("Download this map?","Move the map to choose the area","",'<p id="frame-size" role="status">Working out the size…</p><div class="sheet-end">'+
+            button("data","close","Cancel")+button("frame-get","download","Download","primary")+'</div>',false,{kind:"frame",noClose:true});
+        render();frameSize();
+    }
+    // The size: a few tiles of the frame are read and packed as the download packs them, then taken for all of them.
+    function frameSize(){
+        clearTimeout(frameTimer);
+        frameTimer=setTimeout(async()=>{
+            const f=framed;
+            if(!f || field.dataset.view!=="frame")return;
+            const [x0,y0,x1,y1]=frameBox(),[n,w]=degrees(world(x0,y0)),[s,e]=degrees(world(x1,y1)),bounds=[w,s,e,n].map(v=>+v.toFixed(5)),key=bounds.join();
+            if(f.key===key)return;
+            f.key=key;f.bounds=bounds;
+            const out=$("#frame-size"),go=$('[data-act="frame-get"]'),wide=(e-w)*111.32*Math.cos((n+s)/2*Math.PI/180),high=(n-s)*111.1;
+            if(!out)return;
+            const big=wide*high>4000;
+            go.disabled=big;
+            if(big){out.textContent="This area is too large. Zoom in.";return;}
+            out.textContent="Working out the size…";
+            const ranges=streetStream.ranges(bounds),read=window.mapReader?.();let bytes=0;
+            await Promise.all(ranges.filter(r=>r.z>=13).map(async r=>{
+                const cx=r.l+Math.floor(r.width/2),cy=r.t+Math.floor(r.count/r.width/2),id=[r.theme,r.z,cx,cy].join("/");
+                if(!f.sizes.has(id))f.sizes.set(id,await within(streetStream.packedSize(r.theme,r.z,cx,cy,read),9000).catch(()=>null)??120000);
+                // Half of the tiles are thinner than the one in the middle.
+                bytes+=f.sizes.get(id)*r.count*.7;
+            }));
+            if(framed!==f || f.key!==key || !out.isConnected)return;
+            const mb=bytes/1048576;f.wide=wide;
+            out.textContent="About "+(mb<10?mb.toFixed(0)||1:Math.round(mb/5)*5)+" MB · "+metres(wide*1000)+" × "+metres(high*1000)+(navigator.onLine===false?" · No network":"");
+        },350);
+    }
+    const cityName=c=>String(c.find((v,i)=>i>1 && typeof v==="string" && /[a-z]{2}/i.test(v))||"").split(", ")[0];
+    async function frameGet(){
+        const f=framed;
+        if(!f?.bounds)return;
+        const [w,s,e,n]=f.bounds;let name=f.name;
+        if(!name)try{
+            await locationOverview.load();
+            const at=[(s+n)/2,(w+e)/2],gap=c=>Math.hypot(c[1]-at[0],(c[0]-at[1])*Math.cos(at[0]*Math.PI/180));
+            const near=locationOverview.within([w-.15,s-.15,e+.15,n+.15]).sort((a,b)=>gap(a)-gap(b))[0];
+            name=near?cityName(near):"";
+            if(!name)name=at.map(v=>v.toFixed(2)).join(", ");
+        }catch(_){}
+        framed=null;render();
+        const lists=await streetStream.sections().catch(()=>[]);
+        let title=name||"My map",k=2;while(lists.some(x=>x.name===title))title=(name||"My map")+" "+k++;
+        return installSections([{id:"own-"+[w,s,e,n].map(v=>v.toFixed(3)).join("_"),name:title,bounds:f.bounds,elevation:f.wide<=40}],regions);
     }
     function planCenter(p){
         if(job)return downloadStatus();
@@ -5065,8 +5134,9 @@
         }).catch(()=>{});
     }
     async function regions(){
-        tab="explore";
+        tab="explore";framed=null;render();
         panel("Offline maps",job?transfer:"Choose a country, region or city","",
+            (gl && stream?button("own-map","crop_free","Select your own map","item own-map"):"")+'<div id="installed-first"></div>'+
             '<input type="search" id="region-query" placeholder="Search countries, regions and cities" aria-label="Search countries, regions and cities">'+
             '<div id="region-options"></div><div id="suggested"></div>'+
             (sectionJob?button("show-section","download",sectionJob.status):button("catalog","public","Countries and regions","item"))+
@@ -5077,7 +5147,8 @@
             (activeId.startsWith("[")?button("remove-region","delete","Remove current map"):"")+
             '<details><summary>Included sample maps</summary><div id="samples"></div></details>'+
             '<input id="map-file" type="file" accept=".json,application/json" hidden>'+button("import","file_open","Import file","item")+button("settings","settings","Settings","item"));
-        const target=$("#installed");
+        // Drawn map: the downloads come first, under the button for a new one.
+        const target=gl?$("#installed-first"):$("#installed"),trips=[];
         const input=$("#region-query"),matches=$("#region-options");
         input.oninput=async()=>{
             matches.replaceChildren();
@@ -5116,12 +5187,24 @@
         for(const [i,id] of regionIds.entries()){
             const record=await regionFiles.read(id);
             if(!record)continue;
+            // The small files saved for each trip fold into one row.
+            if(gl && record.name==="Route map"){trips.push([i,new Blob([record.raw]).size,JSON.parse(id)]);continue;}
             const row=document.createElement("button");
             row.dataset.act="region-"+i;row.className="item";
             row.innerHTML=icon(id===activeId&&!outside?"check_circle":"offline_pin")+"<span>"+escape(record.name)+
                 "<small>"+(new Blob([record.raw]).size/1048576).toFixed(1)+" MB · On device</small></span>";
             target.prepend(row);
         }
+        if(trips.length){await locationOverview.load().catch(()=>{});tripFiles(target,trips);}
+    }
+    // The trip files of the page above, in one row that opens.
+    function tripFiles(target,trips){
+        if(!trips.length)return;
+        const box=document.createElement("details"),mb=n=>(n/1048576).toFixed(1)+" MB";
+        box.innerHTML="<summary>"+icon("route")+"Saved with your trips · "+trips.length+" · "+mb(trips.reduce((n,t)=>n+t[1],0))+"</summary>"+
+            trips.map(([i,size,[w,s,e,n]])=>{const near=locationOverview.within?.([w-.2,s-.2,e+.2,n+.2])?.[0];
+                return '<button class="item" data-act="region-'+i+'">'+icon("offline_pin")+'<span>'+escape(near?"Near "+cityName(near):"Trip area")+'<small>'+mb(size)+'</small></span></button>';}).join("");
+        target.append(box);
     }
     async function removeCurrent(){
         if(!activeId || !confirm("Remove this map? Saved pins will stay on this device."))return;
