@@ -411,3 +411,6 @@
 #field .ghost span:not(.icon) {color:var(--muted);font-size:16.5px}
 #field .panel.ghost {height:132px;pointer-events:none}
 #field .loading.late {opacity:0;animation:late .3s 4s forwards}@keyframes late {to {opacity:1}}
+#field.gl:not(.expanded):not([data-sheet=full]):not(.searching) .content {touch-action:pan-x}
+#field.gl[data-view=search]:has(.duo) .rowline:has(h2) {margin:0;padding:0}
+#field.gl.expanded:not([data-view=idle]) .rail,#field.gl.expanded:not([data-view=idle]) .layers,#field.gl.expanded .chips {visibility:hidden}

@@ -1960,7 +1960,7 @@
             for(const [name,kind,x,y,fields] of places){
                 const d=distance(point,[x,y]),address=kind==="Address";
                 if(d>(address?150:60))continue;
-                const label=address&&Array.isArray(fields)?[[fields[1],fields[0]].filter(Boolean).join(" "),fields[3]].filter(Boolean).join(", "):name;
+                const label=address&&Array.isArray(fields)?[[fields[1],fields[0]].filter(Boolean).join(" ").replace(/[\s,]+$/,""),fields[3]].filter(Boolean).join(", "):name;
                 // A place at the point comes before an address near it.
                 const score=d+(address?40:0);
                 if(label && (!best || score<best.score))best={score,label};
@@ -2656,7 +2656,11 @@
     async function selectShown(hit){
         const place={name:hit.name,kind:String(hit.sub||hit.cls||"Place").replaceAll("_"," ").replace(/^./,c=>c.toUpperCase()),point:project(hit.lat,hit.lon)};
         select(place);
-        if(!stream || place.point!==picked?.point)return;
+        return fillPlace(place);
+    }
+    // The address, phone, website and hours of the shown place from the place tiles, when its card has none.
+    async function fillPlace(place){
+        if(!stream || picked!==place)return;
         const p=place.point,box=[p[0]-120,p[1]-120,p[0]+120,p[1]+120],match=localMap.placeMatcher(place.name),fold=localMap.fold;
         let best=null;
         const take=rows=>{for(const row of rows){
@@ -2962,7 +2966,8 @@
     // "South State Street 451" as people write it there: "451 S State St". Other countries keep the street first.
     const written=p=>p?.kind==="Address" && p.postal?.number && ["us","ca"].includes(p.postal.country)?
         {...p,name:localMap.addressLabel(p.postal),postal:{...p.postal,locality:localMap.localityLabel(p.postal)}}:p;
-    function placeAddress(p){
+    function placeAddress(p){return placeLineOf(p).replace(/[\s,]+$/,"");}
+    function placeLineOf(p){
         const m=p.meta||{},line=p.address||[m.a,m.l].filter(Boolean).join(", ");
         return line && !String(p.kind||"").includes(line)?line:"";
     }
@@ -3009,6 +3014,7 @@
         // counts when nothing has the full name.
         let exactHit=false,exactTimer=0,exactDone=null;
         const landmark=p=>gl && !intent.category && asked.includes(" ") && fold(p.name)===asked && fold(p.meta?.b||"")!==asked;
+        const named1=p=>gl && !intent.category && fold(p.name)===asked;
         const asked=fold(text),loose=new Map(),starts=n=>{const f=fold(n||"");return f.length>=4 && asked.startsWith(f+" ");};
         function add(p){
             if(!p?.name || p.kind==="Address" || !Array.isArray(p.point))return;
@@ -3137,10 +3143,12 @@
         if(!ranked.length)return search(text,true,false,false,true);
         done=true;status=partial||"Straight line";
         // One place has exactly the name asked for: its card at once, as Google Maps does.
-        const same=ranked.filter(p=>landmark(p));
+        const same=ranked.filter(p=>named1(p));
         if(same.length && near===request && same.every(p=>distance(p.point,same[0].point)<1500)){
             near=null;results=[];field.classList.remove("nearby");
-            return select(same.sort((a,b)=>Object.keys(b.meta||{}).length-Object.keys(a.meta||{}).length)[0]);
+            const one=same.sort((a,b)=>Object.keys(b.meta||{}).length-Object.keys(a.meta||{}).length)[0];
+            select(one);
+            return one.meta?.p || one.meta?.u?undefined:fillPlace(one);
         }
         show();
         showAll(request);
@@ -4481,16 +4489,33 @@
     // the card (Google Maps). A tap on the grip switches.
     function resultsSheet(){
         const grip=$(".sheet-grip"),sheet=$(".panel");
-        let start=null,drag=null;
+        let start=null,drag=null,held=false;
         const usable=e=>!field.classList.contains("searching") && !["drive","walk"].includes(field.dataset.view) && (e.target===grip || grip.contains(e.target) || e.target.closest(".rowline")) && !e.target.closest(".rowline button");
+        // The body of the sheet pulls it too (Google Maps): up while it is half, down from full when its text is at the top.
+        const body=e=>gl && e.target.closest(".content") && !e.target.closest(".rowline button,input,textarea,select") && !field.classList.contains("searching") &&
+            field.dataset.sheet!=="full" && !["drive","walk","frame"].includes(field.dataset.view);
+        const atTop=e=>{for(let el=e.target;el && el!==sheet;el=el.parentElement)if(el.scrollTop>0)return false;return true;};
+        let pulls=0;
+        sheet.addEventListener("touchstart",e=>{pulls=e.touches.length===1?e.touches[0].clientY:0;},{passive:true});
+        sheet.addEventListener("touchmove",e=>{
+            if(e.cancelable && pulls && start!==null && (drag || (field.classList.contains("expanded") && e.touches[0].clientY-pulls>0 && atTop(e))))e.preventDefault();
+        },{passive:false});
         grip.onclick=()=>expandResults(!field.classList.contains("expanded"));
         sheet.addEventListener("pointerdown",e=>{
-            if(!usable(e))return;
+            if(!usable(e)){
+                if(!body(e) || (field.classList.contains("expanded") && !atTop(e)))return;
+                start=e.clientY;drag=null;held=true;return;
+            }
+            held=false;
             start=e.clientY;drag=null;
             try{(e.target.closest(".sheet-grip,.rowline")||grip).setPointerCapture(e.pointerId);}catch(_){}
         });
         sheet.addEventListener("pointermove",e=>{
-            if(start===null || (!drag && Math.abs(e.clientY-start)<6))return;
+            if(start===null || (!drag && Math.abs(e.clientY-start)<(held?9:6)))return;
+            if(held && !drag){
+                if(e.clientY<start && field.classList.contains("expanded")){start=null;return;}   // full: the text scrolls
+                try{grip.setPointerCapture(e.pointerId);}catch(_){}
+            }
             const content=$(".content");
             if(!drag){drag={h:content.getBoundingClientRect().height,y:start,t:performance.now()};field.classList.add("dragging");}
             content.style.height=Math.max(40,Math.min(field.clientHeight-90,drag.h-(e.clientY-start)))+"px";
@@ -4498,6 +4523,7 @@
         });
         const end=e=>{
             if(start===null)return;
+            if(held && !drag){start=null;return;}   // a tap on a button of the sheet
             const moved=start-e.clientY,was=field.classList.contains("expanded"),view=field.dataset.view;
             start=null;field.classList.remove("dragging");$(".content").style.height="";
             if(e.type==="pointercancel" || (Math.abs(moved)<=16)){drag=null;return fitSheet();}
@@ -4507,8 +4533,8 @@
             else if(["place","layers","more","list-options","save","depart","report"].includes(view))action("close");
             // A drag can also emit a click. Consume only that click.
             const suppress=event=>{event.stopImmediatePropagation();};
-            grip.addEventListener("click",suppress,{capture:true,once:true});
-            requestAnimationFrame(()=>grip.removeEventListener("click",suppress,true));
+            sheet.addEventListener("click",suppress,{capture:true,once:true});
+            requestAnimationFrame(()=>sheet.removeEventListener("click",suppress,true));
         };
         sheet.addEventListener("pointerup",end);sheet.addEventListener("pointercancel",end);
         window.ResizeObserver && new ResizeObserver(fitSheet).observe(sheet);
@@ -5057,8 +5083,9 @@
         }catch(_){}
         framed=null;render();
         const lists=await streetStream.sections().catch(()=>[]);
-        let title=name||"My map",k=2;while(lists.some(x=>x.name===title))title=(name||"My map")+" "+k++;
-        return installSections([{id:"own-"+[w,s,e,n].map(v=>v.toFixed(3)).join("_"),name:title,bounds:f.bounds,elevation:f.wide<=40}],regions);
+        const ownId="own-"+[w,s,e,n].map(v=>v.toFixed(3)).join("_"),again=lists.find(x=>x.id===ownId);
+        let title=again?.name||name||"My map",k=2;while(!again && lists.some(x=>x.name===title))title=(name||"My map")+" "+k++;
+        return installSections([{id:ownId,name:title,bounds:f.bounds,elevation:f.wide<=40}],regions);
     }
     function planCenter(p){
         if(job)return downloadStatus();
