@@ -555,9 +555,9 @@ window.streetStream=(()=>{
     }
     // Walks and rides: the tiles leave out the shortest links (a crossing, the few metres from a street to a trail), so a
     // path ends beside the way it meets and a walk took a 1 km detour (Ensign Peak: 2.1 km for 1.1 km). A path end
-    // that meets nothing gets a link to the closest way within 16 m, never to a motorway, a bridge or a tunnel.
+    // that meets nothing gets a link to the closest way within 20 m, and the end of a small street to the closest path, never to a motorway, a bridge or a tunnel.
     const walked=new Set(["footway","path","steps","pedestrian","cycleway","bridleway","track"]);
-    function stitch(pieces,reach=16){
+    function stitch(pieces,reach=20){
         const uses=new Map(),level=p=>/is_bridge|is_tunnel/.test(String(p.props.road_flags||""));
         for(const p of pieces)p.keys.forEach((k,i)=>uses.set(k,(uses.get(k)||0)+(i===0 || i===p.keys.length-1?2:1)));
         const la0=pieces[0]?.coords[0]?.[1]||0,kx=111320*Math.cos(la0*Math.PI/180),xy=c=>[c[0]*kx,c[1]*111110],size=60;
@@ -571,14 +571,15 @@ window.streetStream=(()=>{
         for(const p of targets)for(let j=0;j+1<p.keys.length;j++)put(p,j);
         const links=[];
         for(const p of pieces){
-            if(!walked.has(p.props.class) || level(p))continue;
+            const foot=walked.has(p.props.class);
+            if(level(p) || !(foot || /^(service|residential|living_street|unclassified)$/.test(p.props.class)))continue;
             for(const i of [0,p.keys.length-1]){
                 const k=p.keys[i];
                 if(k.startsWith("e:") || uses.get(k)!==2)continue;
                 const q=xy(p.coords[i]);
                 let best=null;
                 for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const [o,ka,kb] of cells.get((Math.floor(q[0]/size)+dx)+":"+(Math.floor(q[1]/size)+dy))||[]){
-                    if(o===p)continue;
+                    if(o===p || (!foot && !walked.has(o.props.class)))continue;
                     const j=o.keys.indexOf(ka);
                     if(j<0 || o.keys[j+1]!==kb)continue;
                     const a=xy(o.coords[j]),b=xy(o.coords[j+1]),ex=b[0]-a[0],ey=b[1]-a[1],l=ex*ex+ey*ey,t=l?Math.max(0,Math.min(1,((q[0]-a[0])*ex+(q[1]-a[1])*ey)/l)):0;

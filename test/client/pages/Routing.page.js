@@ -194,5 +194,5 @@ test("A walk: a trail that ends 12 m from the street it meets gets a link; one 4
     assert.ok(pieces[0].keys.includes(link.keys[1]),"the street has a point at the link");
     const {project}=localMap.projection({bounds:[20.49,-.01,20.52,.01],scale:111320}),graph=modeRouter.build(pieces,project);
     const walk=modeRouter.route(graph,"walk",project(0,20.5),project(400*m,20.5+100*m));
-    assert.ok(walk && Math.abs(walk.metres-512)<8,JSON.stringify(walk?.metres));
+    assert.ok(walk && Math.abs(walk.metres-500)<8,JSON.stringify(walk?.metres));
 });
