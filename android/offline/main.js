@@ -774,6 +774,7 @@
             (start || end || trip?.adding || choosing?'<button type="button" class="item line" data-act="pick-on-map"><span class="disc">'+icon("location_on")+'</span><span>Choose on map</span></button>':"")+
             homeWork()+(recentRows()||'<p class="hint">Places you open show here. They stay on this phone.</p>')+
             (recentPlaces().length?button("clear-recent","delete","Clear recent places","item line quiet"):""),false,{kind:"search"});
+        if(gl && !start && !end && !choosing && !trip?.adding && $(".rowline h2"))$(".rowline h2").hidden=true;
         $("input").placeholder=start?"Choose starting point":end?"Choose destination":trip?.adding?"Add a stop":"Search here";
     }
     // The town in the middle of the map, for the idle sheet's title.
@@ -2661,12 +2662,14 @@
     // The address, phone, website and hours of the shown place from the place tiles, when its card has none.
     async function fillPlace(place){
         if(!stream || picked!==place)return;
-        const p=place.point,box=[p[0]-120,p[1]-120,p[0]+120,p[1]+120],match=localMap.placeMatcher(place.name),fold=localMap.fold;
+        const p=place.point,box=[p[0]-120,p[1]-120,p[0]+120,p[1]+120],fold=localMap.fold,name=fold(place.name);
         let best=null;
         const take=rows=>{for(const row of rows){
-            if(row[1]==="Address" || !Number.isFinite(match(fold(row[0]))) && !Number.isFinite(localMap.placeMatcher(row[0])(fold(place.name))))continue;
-            const gap=distance(p,[row[2],row[3]]);
-            if(gap<120 && (!best || gap<best.gap))best={gap,row};
+            if(row[1]==="Address")continue;
+            // The same name; or one name that starts with the other, close by ("Harmons", "Harmons Grocery"). Never a shop
+            // that only has this name inside its own ("Boxing Gym Trolley Square" for Trolley Square).
+            const other=fold(row[0]),gap=distance(p,[row[2],row[3]]),rank=other===name?0:gap<50 && (other.startsWith(name+" ") || name.startsWith(other+" "))?1:9;
+            if(rank<9 && gap<120 && (!best || rank<best.rank || (rank===best.rank && gap<best.gap)))best={gap,rank,row};
         }};
         try{await within(stream.search(geographic(box),"places",project,box,streaming,()=>picked===place,take),8000);}catch(_){}
         if(picked!==place || !best)return;
@@ -5221,13 +5224,14 @@
             '<input type="search" id="region-query" placeholder="Search countries, regions and cities" aria-label="Search countries, regions and cities">'+
             '<div id="region-options"></div><div id="suggested"></div>'+
             (sectionJob?button("show-section","download",sectionJob.status):button("catalog","public","Countries and regions","item"))+
+            (gl?'<details><summary>'+icon("tune")+'More map files</summary>':"")+
             '<details><summary>Walking sections</summary>'+
             button("browse","search",job?"View download":"City or coordinates")+button("nearby","my_location","Near me")+
             button("plan-center","crop_free","Download walking section","item")+"</details>"+
             '<div id="installed"></div>'+
             (activeId.startsWith("[")?button("remove-region","delete","Remove current map"):"")+
             '<details><summary>Included sample maps</summary><div id="samples"></div></details>'+
-            '<input id="map-file" type="file" accept=".json,application/json" hidden>'+button("import","file_open","Import file","item")+button("settings","settings","Settings","item"));
+            '<input id="map-file" type="file" accept=".json,application/json" hidden>'+button("import","file_open","Import file","item")+(gl?"</details>":"")+button("settings","settings","Settings","item"));
         // Drawn map: the downloads come first, under the button for a new one.
         const target=gl?$("#installed-first"):$("#installed"),trips=[];
         const input=$("#region-query"),matches=$("#region-options");
