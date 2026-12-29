@@ -219,7 +219,18 @@
         }
     }
     function drawMarks(){
-        for(const p of pins) marker(p.point,"#e1942c",5);
+        if(!gl)for(const p of pins) marker(p.point,"#e1942c",5);
+        else if(pins.length){
+            // Saved places: the icon of their list on a disc of its color.
+            ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.font='14px "Material Symbols Outlined"';
+            for(const p of pins){
+                const [x,y]=pixel(p.point);
+                if(x<-20||y<-20||x>width+20||y>height+20)continue;
+                ctx.beginPath();ctx.arc(x,y,zoom>.05?11:5,0,7);ctx.fillStyle=PIN_COLORS[p.symbol]||PIN_COLORS.bookmark;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle="#fff";ctx.stroke();
+                if(zoom>.05){ctx.fillStyle="#fff";ctx.fillText(p.symbol||"bookmark",x,y+.5);}
+            }
+            ctx.restore();
+        }
         if(gl && picked?.outline && !itinerary){
             ctx.save();ctx.lineJoin=ctx.lineCap="round";
             for(const line of picked.outline)stroke(line,"#d93a2b22",9);
@@ -2611,7 +2622,7 @@
     const savedAnywhere=p=>{try{const [lat,lon]=degrees(p.point);return !!bookmarkLists.at(marks||bookmarkLists.load(),lat,lon);}catch(_){return false;}};
     // The bookmarks of the lists shown on the map, as this map's pins.
     function markPins(){
-        return bookmarkLists.visible(marks||bookmarkLists.load()).map(m=>({name:m.name,kind:m.kind,point:project(m.lat,m.lon),mark:m.id,
+        return bookmarkLists.visible(marks||bookmarkLists.load()).map(m=>({name:m.name,kind:m.kind,point:project(m.lat,m.lon),mark:m.id,symbol:listIcon(bookmarkLists.list(marks||bookmarkLists.load(),m.list)?.name),
             ...(m.address?{address:m.address}:{})}));
     }
     function storeMarks(done){
@@ -2621,13 +2632,17 @@
     // Saved: the lists, each with its count and its switch for the map (Organic Maps' bookmark lists, Google Maps' You).
     // You (Google Maps): the lists, Home and Work, the places used lately and the tools for them.
     const STARTERS=[["Favorites","favorite"],["Want to go","flag"],["Travel plans","luggage"],["Starred places","star"]];
+    const placesOf=n=>n+" place"+(n===1?"":"s");
+    const PIN_COLORS={favorite:"#d13b78",flag:"#2a8a4a",luggage:"#2f73d8",star:"#c98500",bookmark:"#0b6f63"};
     const listIcon=name=>STARTERS.find(([n])=>n===name)?.[1]||"bookmark";
     function savedLists(){
         tab="saved";markList=null;shortRows=[];
         marks=bookmarkLists.load();
         const rows=marks.lists.map((l,i)=>'<div class="item bm-list"><button type="button" class="item line" data-act="bmopen-'+i+'"><span class="disc l-'+listIcon(l.name)+'">'+icon(listIcon(l.name))+'</span><span>'+escape(l.name)+
             '<small>'+(l.shown===false?"Hidden on the map · ":"Private · ")+bookmarkLists.count(marks,l.id)+" place"+(bookmarkLists.count(marks,l.id)===1?"":"s")+'</small></span></button>'+
-            button("bmshow-"+i,l.shown===false?"visibility_off":"visibility",l.shown===false?"Show "+l.name+" on the map":"Hide "+l.name+" on the map","",false)+'</div>').join("");
+            button("bmshow-"+i,l.shown===false?"visibility_off":"visibility",l.shown===false?"Show "+l.name+" on the map":"Hide "+l.name+" on the map","",false)+'</div>').join("")+
+            // The lists everybody starts with; each is made with its first use.
+            STARTERS.map(([n,symbol],k)=>marks.lists.some(l=>l.name===n)?"":'<button type="button" class="item line" data-act="bmseed-'+k+'"><span class="disc l-'+symbol+'">'+icon(symbol)+'</span><span>'+n+'<small>Private · 0 places</small></span></button>').join("");
         const parked=stored("map.parking",null);
         panel("You","","",'<div class="head-row"><h3>Your lists</h3>'+button("bm-new","add","New list","pill")+'</div>'+rows+
             (parked?'<h3>Parking</h3>'+placeLine({...asPlace(parked),name:"Parked here"},"local_parking",(parked.address||parked.name)+" · "+dayName(parked.at)):"")+
@@ -2663,9 +2678,9 @@
         panel("Save to list","",button("bm-new","add","New list"),
             names.map((n,i)=>{
                 const l=marks.lists[i],on=!!l && old?.list===l.id;
-                return '<button type="button" class="item line check" role="checkbox" aria-checked="'+on+'" aria-label="'+attr(n)+'" data-act="'+(l?"bmsave-"+i:"bmstart-"+(STARTERS.findIndex(([x])=>x===n)))+'"><span class="disc l-'+listIcon(n)+'">'+icon(listIcon(n))+'</span><span>'+escape(n)+'<small>Private · '+(l?bookmarkLists.count(marks,l.id):0)+' places</small></span>'+icon(on?"check_circle":"radio_button_unchecked")+'</button>'+
+                return '<button type="button" class="item line check" role="checkbox" aria-checked="'+on+'" aria-label="'+attr(n)+'" data-act="'+(l?"bmsave-"+i:"bmstart-"+(STARTERS.findIndex(([x])=>x===n)))+'"><span class="disc l-'+listIcon(n)+'">'+icon(listIcon(n))+'</span><span>'+escape(n)+'<small>Private · '+placesOf(l?bookmarkLists.count(marks,l.id):0)+'</small></span>'+icon(on?"check_circle":"radio_button_unchecked")+'</button>'+
                     (on?'<input id="bm-note" type="text" maxlength="200" aria-label="Note" placeholder="Add a note" value="'+attr(old.note||"")+'">':"");
-            }).join("")+'<div class="sheet-end">'+button("bm-done","check","Done","primary")+'</div>',false,{kind:"save"});
+            }).join(""),false,{kind:"save",noClose:true,tools:button("bm-done","check","Done","primary done")});
         const note=$("#bm-note");
         if(note)note.onchange=()=>{const m=bookmarkLists.at(marks,lat,lon);if(m){m.note=note.value.replace(/[<>]/g," ").trim().slice(0,200);storeMarks();}};
     }
@@ -2720,6 +2735,10 @@
             if(old && old.list===l.id){bookmarkLists.drop(marks,old.id);return storeMarks(saveSheet);}
             try{bookmarkLists.add(marks,l.id,{name:picked.label||(picked.name==="Dropped pin"&&picked.near?picked.near:picked.name),kind:placeKind(picked),lat,lon,address:typeof picked.address==="string"?picked.address:placeAddress(picked)||picked.near||""});}catch(e){return toast(e.message);}
             return storeMarks(()=>{toast("Saved in "+l.name);saveSheet();});
+        }
+        if(key.startsWith("bmseed-")){
+            try{bookmarkLists.create(marks,STARTERS[index][0]);}catch(e){return toast(e.message);}
+            return storeMarks(()=>savedList(marks.lists.findIndex(l=>l.name===STARTERS[index][0])));
         }
         if(key==="bm-done"){$("#bm-note")?.onchange?.();return explore();}
         if(!current)return savedLists();

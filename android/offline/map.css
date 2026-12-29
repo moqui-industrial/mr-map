@@ -400,3 +400,4 @@
 #field .compass-aim {font-size:16px;font-weight:500;margin:0;text-align:center}
 #field .compass-hint {text-align:center;max-width:32em}
 @media (max-height:530px){#field .chips{display:none}#field .content{max-height:39dvh}#field.nearby .rail {display:none}}
+#field .tools button.done {width:auto;height:40px;border-radius:20px;padding:0 18px 0 14px;background:var(--accent);color:var(--onaccent)}
