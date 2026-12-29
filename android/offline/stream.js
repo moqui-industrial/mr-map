@@ -465,7 +465,7 @@ window.streetStream=(()=>{
             progress(++counts.done,total,counts.fetched);
           }
         }
-        await Promise.all(Array.from({length:Math.min(10,tiles.length)},worker));
+        await Promise.all(Array.from({length:Math.min(16,tiles.length)},worker));
         return out;
     }
     // The z14 tiles drop the shortest segments (a few metres), so a path can end a few metres from the way it
@@ -655,11 +655,72 @@ window.streetStream=(()=>{
     // beyond is read and the search runs again. So a freeway far from the straight line is in the graph, and a long
     // trip reads few tiles. At the end, the tiles the best route crosses are read with every road, for a reroute.
     const roadLevels={motorway:1,trunk:1,primary:2,secondary:3,tertiary:3};
+    // `guide(z, x, y)`: the drawn map's small tiles. At zoom 12 they hold every main road and ramp in about 40 KB for 16
+    // of the detailed tiles (370 KB each), but no speed limits, bans or names. A trial route on them says which detailed
+    // tiles the trip needs; the real route is found on those. Without it (no network, a spec) the search below chooses.
     // `source(tiles, keep)` replaces the tile reader in a spec (a synthetic network): it answers a Map of tile key to
     // {tile, pieces}.
     // `car`: only the ways a car may use, for a drive: sidewalks and paths are over half of the pieces in a town.
+    const guideRoads=new Set(["motorway","trunk","primary","secondary","tertiary"]);
+    async function guided(a,b,guide,project,degrees){
+        const z=12,n=4096,k=111320*Math.cos((a[0]+b[0])/2*Math.PI/180),leg=Math.hypot((b[1]-a[1])*k,(b[0]-a[0])*111110),pad=Math.max(8000,Math.min(30000,leg*.28));
+        const X=lo=>Math.floor((lo+180)*n/360),Y=la=>Math.floor(tileY(la,n)),list=[];
+        for(let x=X(Math.min(a[1],b[1])-pad/k);x<=X(Math.max(a[1],b[1])+pad/k);x++)for(let y=Y(Math.max(a[0],b[0])+pad/111110);y<=Y(Math.min(a[0],b[0])-pad/111110);y++){
+            // Tiles far from the straight line hold no road of this trip.
+            const la=lat(y+.5,n),lo=lon(x+.5,n),px=(lo-a[1])*k,py=(la-a[0])*111110,dx=(b[1]-a[1])*k,dy=(b[0]-a[0])*111110,u=Math.max(0,Math.min(1,(px*dx+py*dy)/(dx*dx+dy*dy||1)));
+            if(Math.hypot(px-u*dx,py-u*dy)<=pad+4500)list.push([x,y]);
+        }
+        if(list.length>160)return null;
+        const pieces=[],cuts=new Map();let got=0,next=0,number=0;
+        // One key for the two halves of a road at a tile edge: the same edge, at most 6 m apart.
+        const meet=(side,at)=>{const near=cuts.get(side)||cuts.set(side,[]).get(side),same=near.find(c=>Math.abs(c[0]-at)<=3.5);if(same)return same[1];const key="e:"+side+":"+near.length;near.push([at,key]);return key;};
+        await Promise.all(Array.from({length:12},async()=>{
+            while(next<list.length){
+                const [x,y]=list[next++];
+                let layer=null;
+                try{const bytes=await guide(z,x,y);if(bytes?.byteLength){layer=vectorMaps.decode(bytes).transportation;got++;}}catch(_){}
+                const own=[];
+                for(let i=0;i<(layer?.length||0);i++){
+                    const f=layer.feature(i),p=f.properties;
+                    if(f.type!==2 || !guideRoads.has(p.class))continue;
+                    const e=f.extent,ox=x*e,oy=y*e,props={id:"g"+number++,subtype:"road",class:p.class,...(p.ramp?{subclass:"link"}:{}),
+                        // Many trunk roads outside towns are as good as a freeway: let the trial try them.
+                        ...(p.class==="trunk" && !p.ramp?{speed_limits:'[{"max_speed":{"value":105,"unit":"km/h"}}]'}:{}),...(p.brunnel==="bridge"||p.brunnel==="tunnel"?{road_flags:'["is_bridge"]'}:{}),
+                        ...(p.oneway===1||p.oneway===-1?{access_restrictions:'[{"access_type":"denied","when":{"heading":"'+(p.oneway===1?"backward":"forward")+'"}}]'}:{})};
+                    for(const line of f.loadGeometry()){
+                        let run=null;const end=()=>{if(run && run.keys.length>1)own.push(run);run=null;};
+                        const add=(px,py,key)=>{run??={props,keys:[],coords:[]};if(run.keys.at(-1)===key)return;run.keys.push(key);run.coords.push([lon((ox+px)/e,n),lat((oy+py)/e,n)]);};
+                        const inside=q=>q.x>=0 && q.x<=e && q.y>=0 && q.y<=e;
+                        // The cut at the tile edge: the same place, within 15 m, in both tiles.
+                        const cut=(p,q)=>{let t=1;const dx=q.x-p.x,dy=q.y-p.y;if(q.x<0)t=Math.min(t,-p.x/dx);if(q.x>e)t=Math.min(t,(e-p.x)/dx);if(q.y<0)t=Math.min(t,-p.y/dy);if(q.y>e)t=Math.min(t,(e-p.y)/dy);
+                            const cx=p.x+dx*t,cy=p.y+dy*t,across=q.x<0||q.x>e;return [cx,cy,meet(props.class+(across?"x"+(ox+Math.round(cx)):"y"+(oy+Math.round(cy))),across?oy+cy:ox+cx)];};
+                        for(let j=0;j<line.length;j++){
+                            const p0=line[j-1],p1=line[j];
+                            if(inside(p1)){if(p0 && !inside(p0))add(...cut(p1,p0));add(p1.x,p1.y,(ox+p1.x)+":"+(oy+p1.y));}
+                            else{if(p0 && inside(p0))add(...cut(p0,p1));end();}
+                        }
+                        end();
+                    }
+                }
+                try{pieces.push(...joinEnds(own));}catch(_){pieces.push(...own);}
+            }
+        }));
+        if(got<list.length*.8)return null;
+        joinPieces(pieces);
+        const graph=modeRouter.build(pieces,project,["drive"]);
+        // The fastest way, then ways that leave it: also one that shares most of it, because its other part may be better.
+        const found=[],penalty=new Map();
+        for(let i=0;i<5;i++){
+            const r=modeRouter.route(graph,"drive",project(...a),project(...b),{limit:4000,penalty});
+            if(!r)break;
+            const real=r.parts.reduce((t,p)=>t+(p.edge?p.length/(p.edge.speeds.drive/3.6):0),0);
+            if(!i || real<=found[0].real*1.25)found.push({...r,real});
+            for(const p of r.parts)if(p.edge)penalty.set(p.edge,(penalty.get(p.edge)||1)*1.35);
+        }
+        return found.map(r=>({seconds:r.seconds,line:r.line.map(p=>degrees(p))}));
+    }
     const footOnly=new Set(["footway","path","steps","pedestrian","cycleway","bridleway"]);
-    async function trip(points,{project,degrees,read,online=true,signal,limit=8000,progress=()=>{},maxTiles=700,batch=96,source=null,log=null,car=false}={}){
+    async function trip(points,{project,degrees,read,online=true,signal,limit=8000,progress=()=>{},maxTiles=700,batch=96,source=null,log=null,car=false,guide=null}={}){
         const n=16384,tiles=new Map(),level=new Map(),counts={done:0,missing:0,fetched:0};
         const tileAt=(x,y)=>({x,y,n,key:[areaDownload.release,"transportation",14,x,y].join("/")});
         const around=(p,r)=>{
@@ -695,19 +756,44 @@ window.streetStream=(()=>{
         // A drive in town needs the streets near its ends, not 3 km around each: half the leg, 1.5 km at least.
         const near=Math.min(3000,Math.max(1500,Math.max(...legs.map(([a,b])=>metres(a,b)))*.5));
         await load(points.flatMap(p=>around(p,car?near:3000)),4);
+        // The z14 tiles a line in degrees crosses.
+        const crossing=line=>{
+            const out=new Map();
+            for(let i=0;i<line.length;i++){
+                const p=line[i],q=line[i+1]||p,steps=Math.max(1,Math.ceil(metres(p,q)/150));
+                for(let s=0;s<steps;s++){
+                    const x=(p[1]+(q[1]-p[1])*s/steps+180)*n/360,y=tileY(p[0]+(q[0]-p[0])*s/steps,n);
+                    // The line is a little rough: near the edge of a tile, the tile beside it too.
+                    for(const dx of [-.05,.05])for(const dy of [-.05,.05]){const t=tileAt(Math.floor(x+dx),Math.floor(y+dy));out.set(t.key,t);}
+                }
+            }
+            return [...out.values()];
+        };
+        let led=0;
         for(const [a,b] of legs){
             const leg=metres(a,b);
+            if(car && guide && online && leg>12000 && leg<=400000){
+                const ways=await guided(a,b,guide,project,degrees).catch(error=>{log?.({guide:String(error?.message||error)});return null;});
+                log?.({guide:ways?.map(w=>[Math.round(w.seconds),w.line.length])});
+                if(ways?.length){
+                    await load(ways.flatMap(w=>crossing(w.line)),4);
+                    // Enough when the detailed roads give a way about as fast as the trial said (its speeds are only the usual ones).
+                    const r=modeRouter.route(graph??=modeRouter.build(pieces(),project,["drive"]),"drive",project(...a),project(...b));
+                    log?.({led:r&&Math.round(r.seconds),tiles:tiles.size});
+                    if(r && r.seconds<ways[0].seconds*1.35){led++;continue;}
+                }
+            }
             if(leg<=15000)await load(corridorTiles(a,b,Math.ceil(leg/1000)+4,Math.max(1200,leg*.25)),4);
             // Over 150 km, the main roads come only near the points and along the fast roads the search reads.
             else if(leg<=150000)await load(corridorTiles(a,b,Math.ceil(leg/1000)+8,Math.max(1500,Math.min(4000,leg*.06))),3);
         }
-        const pieces=()=>{const out=[...tiles.values()].flatMap(t=>t.pieces);joinPieces(out);return out;};
+        function pieces(){const out=[...tiles.values()].flatMap(t=>t.pieces);joinPieces(out);return out;}
         const built=()=>graph??=modeRouter.build(pieces(),project,car?["drive"]:undefined);
         // A leg under 8 km lies in the tiles read above: no freeway farther away can be faster.
         // The first round has the time of a real route as its limit. The later rounds take the search's own time, longer by
         // the same share for turns and waits: a real route needs seconds on a graph of 70 km.
         const share=new Map(),joined=new Set();
-        while(tiles.size<maxTiles && !(car && legs.every(([a,b])=>metres(a,b)<8000))){
+        while(led<legs.length && tiles.size<maxTiles && !(car && legs.every(([a,b])=>metres(a,b)<8000))){
             rounds++;
             built();
             const open=new Map();

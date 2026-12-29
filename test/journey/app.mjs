@@ -34,11 +34,11 @@ async function read(url, start, end) {
 
 export function load() {
     const context = {console, setTimeout, clearTimeout, setInterval, clearInterval, fetch, atob, btoa, Response, Blob,
-        TextDecoder, TextEncoder, URL, AbortController, performance, structuredClone, DecompressionStream, queueMicrotask};
+        TextDecoder, TextEncoder, URL, AbortController, performance, structuredClone, DecompressionStream, CompressionStream, DOMException, queueMicrotask};
     context.window = context;
     context.localStorage = {getItem: () => null, setItem() {}, removeItem() {}};
     vm.createContext(context);
-    for (const name of ["engine.js", "regions.js", "reader.js", "download.js", "navigation.js", "tiles.js", "stream.js", "modes.js", "drive.js"])
+    for (const name of ["engine.js", "regions.js", "reader.js", "download.js", "navigation.js", "tiles.js", "stream.js", "modes.js", "drive.js", ...(fs.existsSync(path.join(offline, "tileset.js")) ? ["tileset.js"] : [])])
         vm.runInContext(fs.readFileSync(path.join(offline, name), "utf8"), context, {filename: name});
     context.moquiDesktop = {packages: {overture: read}};
     return context;

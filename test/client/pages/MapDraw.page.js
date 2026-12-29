@@ -118,3 +118,25 @@ test("Map reads wait their turn: 20 at a time, the same bytes once, a dropped re
         assert.equal(await dropped,"AbortError");
     }finally{window.moquiDesktop=before;}
 });
+test("A long drive reads the small tiles first and then only the detailed tiles along the way they show",async()=>{
+    const n4=16384,n2=4096,lonOf=(x,n)=>x/n*360-180,latOf=(y,n)=>Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
+    // One freeway due east along the middle of tile row 8230 (zoom 14), 25 km.
+    const row=8230,from=[latOf(row+.5,n4),lonOf(9100.5,n4)],to=[latOf(row+.5,n4),lonOf(9111.5,n4)],asked=[];
+    const {project,degrees}=localMap.projection({bounds:[19.5,-1.5,21,.5],scale:111320});
+    const guide=async(z,x,y)=>{
+        assert.equal(z,12);
+        const at=(row+.5)/4-y;
+        if(at<0 || at>=1)return mapTiles.encode({water:[{type:1,rings:[[[0,0]]],properties:{class:"lake"}}]});
+        return mapTiles.encode({transportation:[{type:2,rings:[[[-60,Math.round(at*4096)],[4156,Math.round(at*4096)]]],properties:{class:"motorway"}}]});
+    };
+    const source=async tiles=>new Map(tiles.map(t=>{
+        asked.push(t.y);
+        const line=t.y===row?[{props:{id:"f",class:"motorway",subtype:"road"},keys:["e:f:x"+t.x+":0","e:f:x"+(t.x+1)+":0"],coords:[[lonOf(t.x,n4),from[0]],[lonOf(t.x+1,n4),from[0]]]}]:[];
+        return [t.key,{tile:t,pieces:line}];
+    }));
+    const built=await streetStream.trip([from,to],{project,degrees,read:async()=>({}),online:true,source,guide,car:true});
+    const r=modeRouter.route(built.graph,"drive",project(...from),project(...to));
+    assert.ok(r && Math.abs(r.metres-26900)<900,"metres "+r?.metres);
+    assert.equal(built.rounds,0,"no search round by round");
+    assert.ok(built.tiles<70,"tiles "+built.tiles);
+});

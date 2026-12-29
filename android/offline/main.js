@@ -32,6 +32,9 @@
         return d < 1000 ? Math.round(d)+" m" : (d/1000).toFixed(d<10000?2:1)+" km";
     };
     window.mapMetres=metres;
+    // A height or a climb: feet where the map uses miles.
+    const climbText=m=>miles()?Math.round(m*3.28084).toLocaleString()+" ft":Math.round(m)+" m";
+    window.mapHeight=climbText;
     let personalKey;
     let pins=[],marks=null,markList=null;
 
@@ -1240,6 +1243,9 @@
         if(window.modeRouter && window.driveGuide && (autostart || driveDefault(p.point,goal.point)))return driveTrip(p,goal,autostart);
         const valid=()=>request===locationRequest && destination===goal;
         $(".notice").textContent="";
+        // The street tiles, from the network or a downloaded area, give the walk; an old saved trip file only without them.
+        if(gl && window.modeRouter && window.streetStream && !["Path","Track","Plan"].includes(goal.kind) && await walkTrip(p,goal))return;
+        if(!valid())return;
         // The open map holds both ends: walk on it. With no walking path on it (a map saved for a drive), read the street
         // tiles along the walk instead; the saved maps are not opened again (opening one ends this request).
         const here=regionFiles.covers(data,p.point) && regionFiles.covers(data,goal.point);
@@ -1418,13 +1424,13 @@
         const ends=[t.from.point,...t.stops.filter(s=>!s.passed).map(s=>s.point),t.to.point].map(p=>degrees(p));
         // A route with stops reads the tiles around each stop too (streetStream.trip).
         try{
-            if(!t.graph){
+            if(!t.graph && (list||(mode?[mode]:["drive","bike"])).includes("drive")){
                 const read=window.mapReader?.();
                 // Every road near the start, the stops and the end, main roads between them, and the motorways and
                 // trunk roads the search needs however far from the straight line (streetStream.trip).
                 let wait;
                 const limit=new Promise((_,reject)=>{wait=setTimeout(()=>reject(Error("Directions took too long. Check the connection and retry.")),window.mapRouteLimit||60000);});
-                const built=await Promise.race([limit,streetStream.trip(ends,{project,degrees,read,online:streaming && !!read,limit:8000,car:true})]).finally(()=>clearTimeout(wait));
+                const built=await Promise.race([limit,streetStream.trip(ends,{project,degrees,read,online:streaming && !!read,limit:8000,car:true,guide:gl?(z,x,y)=>gl.tiles.load(z,x,y):null})]).finally(()=>clearTimeout(wait));
                 if(trip!==t)return;
                 console.info("MRMAP "+JSON.stringify({type:"trip-tiles",tiles:built.tiles,full:built.full,main:built.main,fast:built.fast,rounds:built.rounds,fetched:built.fetched,missing:built.missing}));
                 t.graph=built.graph||modeRouter.build(built.pieces,project);
@@ -1480,6 +1486,8 @@
                     legs.push(leg);
                 }
                 t.routes[m]=legs.length?joinLegs(m,legs):null;
+                // The last metres from the mapped way to the pin, drawn and said.
+                if(m==="walk" && t.routes.walk && gl)t.routes.walk={...reachPin({...t.routes.walk,startGap:0},project(...ends[0]),project(...ends.at(-1))),mode:"walk"};
                 if(m==="drive")t.alternatives=t.routes.drive?[t.routes.drive]:[];
                 t.state[m]=legs.length?"":t.missing?"Streets not on this device":"No route";
             }
@@ -1537,7 +1545,7 @@
                 button("steps","format_list_numbered","Steps")+(here?button("step-view","double_arrow","Preview"):button("guide","navigation","Start")),
             '<div class="trip"><div class="modes" role="tablist">'+tabs+'</div>'+chips+
             '<div class="sum"><b class="'+(slow?"slow":drive?"good":"")+'">'+escape(duration(seconds(r)))+'</b><div><span>'+escape(arrive)+(about?' · '+escape(about):"")+'</span><small>'+
-            escape(metres(r.metres)+(r.via?" · via "+r.via:"")+(r.tolls?" · Tolls":"")+(r.climb && !drive && r.climb.ascent!==null?" · ↑ "+Math.round(r.climb.ascent)+" m ↓ "+Math.round(r.climb.descent)+" m":""))+'</small></div></div>'+more+'</div>',
+            escape(metres(r.metres)+(r.via?" · via "+r.via:"")+(r.tolls?" · Tolls":"")+(r.climb && !drive && r.climb.ascent!==null?" · ↑ "+climbText(r.climb.ascent)+" ↓ "+climbText(r.climb.descent):""))+'</small></div></div>'+more+'</div>',
             false,{kind:"trip",tools:button("trip-share","share","Share the route","tool",false)});
         if(r.climb?.profile && $("#profile"))terrain.drawProfile($("#profile"),r.climb.profile);
         const view=[mode,r.metres,t.stops.length].join();
@@ -1829,6 +1837,26 @@
         await openRegion("trip:"+bounds.join(","),undefined,{virtual:true,region:{name:"Trip area",bounds,scale:want},land:[],roads:[],waterways:[],places:[],edges:[]});
         center=project(...view);zoom=z;moved=true;driveArea=null;
         return [{...p,point:project(...a)},{...goal,point:project(...b)}];
+    }
+    // A short trip opens on Walk: the walk first, then the times of the other modes. False when the tiles give no walk.
+    async function walkTrip(p,goal){
+        const request=locationRequest,asked=destination;
+        panel("Getting walking directions",p.name+" → "+goal.name,button("cancel-start","close","Cancel"));
+        const [a,b]=await tripFrame(p,goal);
+        if(request!==locationRequest)return true;
+        if(a.kind==="GPS"){gps=a.point;fixTime=Date.now();}
+        const t={from:a,to:b,stops:[],mode:"walk",routes:{},graph:null,state:{drive:"…",walk:"…",bike:"…"},options:driveOptions(),choice:0};
+        trip=t;
+        await planModes(t,null,["walk"]);
+        if(trip!==t || request!==locationRequest)return true;
+        if(!t.routes.walk){trip=null;destination=b;asked.point=b.point;return false;}
+        from=a;picked=b;destination=null;
+        if(picked.kind!=="Last shared position")remember(picked);
+        tel()?.waitEnd(TASK_PLAN_ROUTE);tel()?.step(TASK_PLAN_ROUTE);tel()?.end(TASK_PLAN_ROUTE,"ok");
+        itinerary=t.routes.walk;$("input").blur();$("input").value="";
+        fit([...itinerary.line,b.point]);explore();
+        planModes(t,null,["drive","bike"]);
+        return true;
     }
     async function driveTrip(p,goal,autostart=false){
         [p,goal]=await tripFrame(p,goal);
@@ -2518,7 +2546,7 @@
     }
     function hikeSummary(stats){
         return metres(stats.metres)+" · "+hikePlan.duration(stats.seconds)+
-            (stats.ascent===null?" · Climb unknown":" · ↑ "+Math.round(stats.ascent)+" m ↓ "+Math.round(stats.descent)+" m");
+            (stats.ascent===null?" · Climb unknown":" · ↑ "+climbText(stats.ascent)+" ↓ "+climbText(stats.descent));
     }
     function showHike(){
         tab="explore";
@@ -4791,7 +4819,9 @@
         if(result?.ok){route.checked=true;return true;}
         // A drive with the network and streaming on starts at once, as in Google Maps: the route and its voice are
         // already on the phone, and the map streams on the way. A walk or a hike keeps the check (no signal there).
-        if(result && route.mode==="drive" && streaming && navigator.onLine!==false){
+        // A walk or a ride on streets starts at once too; with 400 m or more on trails it asks first.
+        const trail=(route.parts||[]).reduce((n,p)=>n+(["path","track","bridleway"].includes(p.edge?.cls)?p.length:0),0);
+        if(result && (route.mode==="drive" || gl && route.parts && trail<400) && streaming && navigator.onLine!==false){
             route.checked=true;
             setTimeout(()=>toast("Not downloaded: the map streams on the way."),1500);
             return true;

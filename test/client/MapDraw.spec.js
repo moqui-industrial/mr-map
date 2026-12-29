@@ -4,6 +4,6 @@
 spec({server:false})
 const base = "/files/component/mr-map/"
 browser.runInPage({
-    scripts: [...["regions","places","engine","reader","download","tiles","stream","tileset","glmap"].map(f=>base+"android/offline/"+f+".js")],
+    scripts: [...["regions","places","engine","navigation","reader","download","tiles","stream","modes","tileset","glmap"].map(f=>base+"android/offline/"+f+".js")],
     test: base+"test/client/pages/MapDraw.page.js"
 })
