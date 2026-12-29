@@ -35,7 +35,15 @@ async function drive(t, mode) {
         const length = Math.hypot((b[1] - a[1]) * 111320 * Math.cos(a[0] * Math.PI / 180), (b[0] - a[0]) * 111110);
         const km = Math.min(80, Math.ceil(length / 1000) + 4), band = Math.max(1200, Math.min(6000, length * .25));
         built = await app.streetStream.corridor(a, b, {km, band, read, online: true, limit: 8000});
-    } else built = await app.streetStream.trip([a, b], {project, degrees, read, online: true, limit: 8000});
+    } else if (mode === "drive") built = await app.streetStream.trip([a, b], {project, degrees, read, online: true, limit: 8000, car: true});
+    else {
+        // As footGraph of main.js: every way along the straight line, with the short links the tiles leave out.
+        const S = app.streetStream, leg = Math.hypot((b[1] - a[1]) * 111320 * Math.cos(a[0] * Math.PI / 180), (b[0] - a[0]) * 111110);
+        const tiles = S.corridorTiles(a, b, Math.ceil(leg / 1000) + 4, Math.max(1500, Math.min(3000, leg * .3)));
+        const got = await S.tilePieces(tiles, {read, online: true, keep: p => p.class !== "motorway"}), pieces = [...got.values()].flatMap(t => t.pieces);
+        S.joinPieces(pieces); S.stitch(pieces);
+        built = {pieces, tiles: tiles.length};
+    }
     const tilesMs = performance.now() - began;
     const graph = app.modeRouter.build(built.pieces, project);
     const r = app.modeRouter.routes(graph, mode, project(...a), project(...b), {}, 3)[0];
