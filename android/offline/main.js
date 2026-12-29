@@ -1488,7 +1488,7 @@
                 }
                 t.routes[m]=legs.length?joinLegs(m,legs):null;
                 // The last metres from the mapped way to the pin, drawn and said.
-                if(m==="walk" && t.routes.walk && gl)t.routes.walk={...reachPin({...t.routes.walk,startGap:0},project(...ends[0]),project(...ends.at(-1))),mode:"walk"};
+                if(m!=="drive" && t.routes[m] && gl)t.routes[m]={...reachPin(t.routes[m],project(...ends[0]),project(...ends.at(-1))),mode:m};
                 if(m==="drive")t.alternatives=t.routes.drive?[t.routes.drive]:[];
                 t.state[m]=legs.length?"":t.missing?"Streets not on this device":"No route";
             }
@@ -2456,14 +2456,16 @@
     function reachPin(route,start,end){
         if(!route || route.trail || route.plan)return route;
         const gapEnd=route.approach??route.endGap??0,gapStart=route.startGap??0;
-        if(gapEnd>175 || gapStart>65)return route;
+        if(gapEnd>175 || gapStart>(gl?175:65))return route;
         const line=route.line.slice(),steps=route.steps.slice();
         if(gapStart>1){line.unshift(start);for(const s of steps)if(Number.isFinite(s.offset) && s!==steps[0])s.offset+=gapStart;}
         if(gapEnd>1){
             line.push(end);
             steps.push({point:end,name:"",metres:gapEnd,offset:(route.metres||0)+gapStart,cue:"straight",label:"Walk "+Math.round(gapEnd)+" m to the destination"});
         }
-        return {...route,line,steps,metres:(route.metres||0)+(gapStart>1?gapStart:0)+(gapEnd>1?gapEnd:0),incomplete:false,accepted:true,
+        // The parts keep their place on the longer line.
+        const parts=gapStart>1?route.parts?.map(p=>({...p,offset:p.offset+gapStart})):route.parts;
+        return {...route,...(parts?{parts}:{}),line,steps,metres:(route.metres||0)+(gapStart>1?gapStart:0)+(gapEnd>1?gapEnd:0),incomplete:false,accepted:true,
             approach:undefined,unmapped:{start:gapStart>1?gapStart:0,end:gapEnd>1?gapEnd:0}};
     }
     // A walk on the open map. `quiet`: answer false with no message when there is none, so the caller can try the
@@ -4054,7 +4056,7 @@
         let webFixAt=0;
         // The guidance service has its own GPS, also with the screen locked: its position moves the map when the page's own
         // watch gives none (a phone just unlocked, airplane mode).
-        walkFix=m=>{if(id===guideId && Date.now()-webFixAt>2500)onFix({coords:{latitude:m.lat,longitude:m.lon,accuracy:m.accuracy??10}});};
+        walkFix=m=>{if(id===guideId && m.accuracy<=30 && Date.now()-webFixAt>2500)onFix({coords:{latitude:m.lat,longitude:m.lon,accuracy:m.accuracy??10}});};
         const onFix=pos=>{
             if(id!==guideId)return;
             const {latitude,longitude,accuracy}=pos.coords;
@@ -4076,11 +4078,11 @@
             }else if(result.status==="lost"){
                 const byMode=trip?.footReady && itinerary.mode && (gl || itinerary.mode!=="walk");
                 const raw=byMode?modeRouter.route(trip.footReady,itinerary.mode,p,picked.point):!itinerary.trail && api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
-                const updated=byMode && itinerary.mode==="walk" && raw?reachPin({...raw,startGap:0},p,picked.point):!byMode && itinerary.unmapped && raw?reachPin(raw.incomplete?api.pathApproach(p,picked.point)||raw:raw,p,picked.point):raw;
+                const updated=byMode && gl && raw?reachPin(raw,p,picked.point):!byMode && itinerary.unmapped && raw?reachPin(raw.incomplete?api.pathApproach(p,picked.point)||raw:raw,p,picked.point):raw;
                 if(updated && !updated.incomplete){
                     if(itinerary.approach)Object.assign(updated,{approach:itinerary.approach,accepted:true});
                     if(itinerary.mode)updated.mode=itinerary.mode;
-                    itinerary=updated;track=walkGuide.tracker(updated);guideService(updated);walkGuide.prepare(updated.steps,updated.mode);say("reroute",updated.steps[0]);cueText="Route updated";
+                    itinerary=updated;if(trip && updated.mode)trip.routes[updated.mode]=updated;track=walkGuide.tracker(updated);guideService(updated);walkGuide.prepare(updated.steps,updated.mode);say("reroute",updated.steps[0]);cueText="Route updated";
                 }else{
                     if(lastStatus!=="lost")say("lost");
                     cueText=itinerary.trail?"Off trail · Check your position":"Off route · no connected path nearby";
