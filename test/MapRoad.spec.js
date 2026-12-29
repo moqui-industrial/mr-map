@@ -200,6 +200,22 @@ feature("Lanes and exit numbers from OpenStreetMap: a missing tile is queued onc
         shared.laneReady.json.ways.length == 1 && shared.laneReady.json.exits.length == 1 && shared.laneReady.json.pending.length == 0
     }
 })
+feature("Transit: off until the server names its operator; an answer keeps the times, the lines and the walks", {
+    when() {
+        const transit = ec.resource.script("component://mr-map/service/mr/map/MapTransit.js")
+        shared.transitOut = hit(null, "transitPlan", {from: "-0.5,20.5", to: "-0.4,20.5"}, "post")
+        shared.transitOff = hit("map.road.one", "transitPlan", {from: "-0.5,20.5", to: "-0.4,20.5"}, "post")
+        shared.slim = transit.slim({itineraries: [{startTime: "2026-03-04T08:00:00Z", endTime: "2026-03-04T08:30:00Z", duration: 1800, transfers: 0, legs: [
+            {mode: "WALK", duration: 240, distance: 300, startTime: "2026-03-04T08:00:00Z", endTime: "2026-03-04T08:04:00Z", legGeometry: {points: "??", precision: 6}},
+            {mode: "BUS", routeShortName: "200", headsign: "Harbor <b>", routeColor: "2eb566", duration: 1080, from: {name: "Hill"}, to: {name: "Quay"}, intermediateStops: [{}, {}], legGeometry: {points: "??", precision: 6}}]}, {legs: []}]})
+    },
+    then() {
+        shared.transitOut.status == 401 || shared.transitOut.errors.includes("Authentication required")
+        shared.transitOff.status == 409 && shared.transitOff.json.error.code == "notSetUp"
+        shared.slim.length == 1 && shared.slim[0].legs.length == 2
+        shared.slim[0].legs[1].name == "200" && shared.slim[0].legs[1].color == "#2eb566" && shared.slim[0].legs[1].stops == 3 && !shared.slim[0].legs[1].headsign.includes("<")
+    }
+})
 feature("Speed cameras from OpenStreetMap: a missing tile is queued once; a Ready tile answers its cameras as feed reports", {
     when() {
         const road = ec.resource.script("component://mr-map/service/mr/map/MapRoad.js")

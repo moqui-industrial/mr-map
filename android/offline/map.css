@@ -152,6 +152,7 @@
 #field .sorts button[aria-pressed="true"],#field .filters button[aria-pressed="true"],#field .choices button[aria-checked="true"] {background:var(--tint);color:var(--ontint)}
 
 /* A place */
+#field.gl[data-view=place] .top .clear {display:inline-flex}#field.gl[data-view=place] .top .app-menu,#field.gl[data-view=place] .top [data-act=mic] {display:none}
 #field[data-view=place] nav,#field[data-view=place] .rail .go,#field[data-view=more] nav,#field[data-view=save] nav,#field[data-view=save] .rail,#field[data-view=layers] .rail,#field[data-view=layers] nav {display:none}
 #field .place-facts {margin-top:8px}
 #field .fact {display:flex;gap:18px;align-items:center;min-height:50px;padding:10px 2px;border-top:1px solid var(--line);font-size:15px}
@@ -286,6 +287,11 @@
 #field .app-menu .menu-items .icon {color:var(--muted)}
 #field .top:has(details[open]) {z-index:9}
 
+/* Transit */
+#field[data-view=transit] .content {max-height:52dvh}
+#field .chain {display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:2px 0 4px}#field .chain i {color:var(--muted);font-style:normal}
+#field .leg {display:inline-flex;align-items:center;gap:2px}#field .leg .icon {font-size:20px;color:var(--muted)}#field .leg sub {font-size:11px;color:var(--muted)}#field .leg b {font-size:13px;font-weight:600;border-radius:5px;padding:2px 7px}
+#field .transit strong {font-weight:500;font-size:17px}#field .transit {align-items:flex-start}
 /* Timeline */
 #field .day-row {display:flex;align-items:center;justify-content:space-between;margin:0 -8px}
 #field .day-row label {position:relative;display:flex;align-items:center;font-size:17px;font-weight:500;min-height:44px;padding:0 10px}

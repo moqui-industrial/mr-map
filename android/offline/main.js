@@ -358,6 +358,8 @@
         const daily=field.dataset.view==="timeline"?timelineDay:null;
         if(key+(daily?daily.date+"|"+daily.items.length:"")===routeShown)return;
         routeShown=key+(daily?daily.date+"|"+daily.items.length:"");
+        const ride=trip?.mode==="transit" && trip.transitPick!=null?trip.transit?.[trip.transitPick]:null;
+        if(!itinerary && ride)return gl.route(ride.legs.map(l=>({kind:l.mode==="WALK"?"walk":"route",color:l.color,line:decodeLine(l.line,l.precision)})).filter(f=>f.line.length>1));
         if(!itinerary)return gl.route((daily?.items||[]).filter(x=>x.type==="move").map(x=>({kind:x.mode==="walk"?"walk":"route",line:x.line})));
         const deg=line=>line.map(p=>degrees(p)),out=[];
         for(const r of alts)if(r!==itinerary)out.push({kind:"other",line:deg(r.line)});
@@ -610,7 +612,7 @@
         const rad=Math.PI/180;
         const [a,b]=degrees(gps),[c,d]=degrees(point);
         const h=Math.sin((c-a)*rad/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin((d-b)*rad/2)**2;
-        return metres(12742000*Math.asin(Math.sqrt(Math.min(1,h))))+" straight line";
+        return metres(12742000*Math.asin(Math.sqrt(Math.min(1,h))))+(gl?"":" straight line");
     }
     // The battery on the guidance sheet of a walk or hike, with a warning at 20 % (Battery Status API in the WebView).
     let battery=null;
@@ -718,6 +720,7 @@
     let idleTown="";
     function idle(){
         shortRows=[];
+        if(gl && document.activeElement!==$("input"))$("input").value="";
         const rows=recentRows(6);
         panel(IDLE_TITLE,gl?idleTown||"Long-press the map to drop a pin":regionName+" offline · Long-press the map to drop a pin","",
             (rows?'<div class="recent">'+rows+'</div>':'<p class="hint">Search for a place, or tap one on the map.</p>'),false,{kind:"idle",size:"peek"});
@@ -874,6 +877,8 @@
                 "<p>Choose a mapped pedestrian entrance. The missing stretch may cross a barrier or private property.</p>");
         }else if(driving()){
             driveView();
+        }else if(trip?.mode==="transit" && !itinerary && !tracking){
+            if(trip.transit===undefined)transitPlan();else transitSheet();
         }else if(itinerary && tracking && trip && Object.values(trip.routes).includes(itinerary)){
             navigationView();
         }else if(itinerary && trip && Object.values(trip.routes).includes(itinerary)){
@@ -910,6 +915,8 @@
                 (picked.city?"":place?placeFacts(picked):mine?"":pointFacts(picked)),false,
                 {kind:"place",tools:(mine?"":'<button type="button" class="tool'+(saved?" on":"")+'" aria-label="'+(saved?"Remove":"Save")+'" data-act="save">'+icon(saved?"bookmark_added":"bookmark")+'</button>')+
                     button("share","share","Share","tool",false)});
+            // The search bar shows the chosen place, with the X to close it (Google Maps).
+            if(gl && document.activeElement!==$("input"))$("input").value=mine?"":picked.label||(picked.name==="Dropped pin"?picked.near||"Dropped pin":picked.name);
             if(place && !picked.city && picked.drive==null && gps && Date.now()-fixTime<=60000)cardDrive(picked);
         } else if(from){
             if(onMap)panel("Choose a destination","From "+from.name+" · Tap the map",button("clear","close","Cancel"),"",false,{kind:"on-map"});
@@ -1229,7 +1236,55 @@
     // Directions like a phone map app: from and to with Swap, Drive, Walk and Bike with their times, time, distance
     // and arrival, Start, Steps and Add stop. Drive and bike routes come from the street tiles along the trip.
     let trip=null,tripBack=null;
-    const modeNames={drive:"Drive",walk:"Walk",bike:"Bike"},modeIcons={drive:"directions_car",walk:"directions_walk",bike:"directions_bike"};
+    const modeNames={drive:"Drive",walk:"Walk",bike:"Bike",transit:"Transit"},modeIcons={drive:"directions_car",walk:"directions_walk",bike:"directions_bike",transit:"directions_transit"};
+    // Transit, when the signed-in server has it (MapTransit.js). The first time, the person agrees that the start and
+    // the destination go to the timetable service.
+    const transitIcons={BUS:"directions_bus",TRAM:"tram",SUBWAY:"subway",METRO:"subway",RAIL:"train",FERRY:"directions_boat",WALK:"directions_walk",AIRPLANE:"flight",FUNICULAR:"funicular",AERIAL_LIFT:"gondola_lift"};
+    const transitIcon=m=>transitIcons[m]||(/RAIL/.test(m)?"train":"directions_transit");
+    const at2=iso=>new Date(iso).toLocaleTimeString([],{hour:"numeric",minute:"2-digit",hour12:window.mapClockHour12?.()});
+    // An encoded polyline as [lat, lon] points.
+    function decodeLine(s,precision){
+        const out=[],k=10**precision;let i=0,la=0,lo=0;
+        const next=()=>{let r=0,m=1,b;do{b=s.charCodeAt(i++)-63;r+=(b&31)*m;m*=32;}while(b>=32 && i<s.length);return r%2?-(r+1)/2:r/2;};
+        while(i<s.length){la+=next();lo+=next();out.push([la/k,lo/k]);}
+        return out;
+    }
+    async function transitPlan(){
+        const t=trip;
+        if(!localStorage.getItem("map.transit.ok"))return panel("Transit","","",'<p>Transit times come from Transitous, a free service with open timetables. Your server sends it the start, the destination and the time of this trip, without your name.</p><div class="sheet-end">'+button("explore","close","Not now")+button("transit-ok","check","Continue","primary")+'</div>',false,{kind:"depart"});
+        t.mode="transit";t.transit=null;t.transitPick=null;itinerary=null;t.state.transit="…";transitSheet();
+        const deg=p=>degrees(p.point).map(v=>v.toFixed(5)).join(",");
+        let answer=null,note="";
+        try{
+            const res=await roadRequest("transitPlan",{from:deg(t.from),to:deg(t.to),time:new Date(t.when?.at||Date.now()).toISOString(),arriveBy:String(t.when?.type==="arrive")});
+            answer=await res.json().catch(()=>null);
+            if(!res.ok)note=res.status===401||res.status===403?"Sign in to your server for transit.":res.headers?.get?.("X-Moqui-Offline")?"Transit needs a connection.":answer?.error?.message||"Your server has no transit directions.";
+        }catch(_){note="Transit needs a connection.";}
+        if(trip!==t || t.mode!=="transit")return;
+        t.transit=(note?[]:answer?.itineraries)||[];t.transitNote=note||(t.transit.length?"":"No transit route at this time.");
+        t.state.transit=t.transit[0]?"":"—";transitSheet();
+    }
+    const chain=legs=>'<span class="chain">'+legs.map(l=>l.mode==="WALK"?'<span class="leg">'+icon("directions_walk")+'<sub>'+Math.max(1,Math.round(l.seconds/60))+'</sub></span>':'<span class="leg">'+icon(transitIcon(l.mode))+'<b style="background:'+(l.color||"#33525c")+';color:'+(l.textColor||"#fff")+'">'+escape(l.name||"")+'</b></span>').join('<i>›</i>')+'</span>';
+    function modeTabs(t,mode){
+        const short=x=>/not on this device|No route|Unavailable|too long|Too far/i.test(x||"")?"—":x||"…";
+        return ["drive",...(gl && window.moquiDesktop?["transit"]:[]),"walk","bike"].map(m=>{
+            const route=m==="transit"?null:t.routes[m],time=m==="transit"?t.transit?.[0]?duration(t.transit[0].seconds):t.state.transit||"":route?duration(seconds(route)):short(t.state[m]);
+            return '<button type="button" role="tab" class="mode" aria-label="'+modeNames[m]+" "+escape(route?time:m==="transit"?time:t.state[m]||"…")+'" aria-selected="'+(m===mode)+'" data-act="mode-'+m+'">'+icon(modeIcons[m])+'<span><i>'+modeNames[m]+' </i><small>'+escape(time)+'</small></span></button>';
+        }).join("");
+    }
+    function transitSheet(){
+        const t=trip,pick=t.transitPick==null?null:t.transit?.[t.transitPick];
+        endsCard(t);
+        const head='<div class="trip"><div class="modes" role="tablist">'+modeTabs(t,"transit")+'</div>';
+        if(pick)panel(duration(pick.seconds),"Arrive "+at2(pick.end),"",head+chain(pick.legs)+'<div class="legs">'+pick.legs.map(l=>l.mode==="WALK"?
+            '<div class="item line"><span class="disc">'+icon("directions_walk")+'</span><span>Walk '+duration(l.seconds)+'<small>'+(l.metres?metres(l.metres)+" · ":"")+escape(l.to==="END"?"To "+goalName(t.to):"To "+l.to)+'</small></span></div>':
+            '<div class="item line"><span class="disc" style="background:'+(l.color||"#33525c")+';color:'+(l.textColor||"#fff")+'">'+icon(transitIcon(l.mode))+'</span><span>'+escape(l.from)+'<small>'+at2(l.start)+(l.live?" · live":"")+'</small><small><b>'+escape(l.name)+'</b> '+escape(l.headsign)+(l.stops?" · "+l.stops+(l.stops===1?" stop":" stops"):"")+" · "+duration(l.seconds)+'</small>'+escape(l.to)+'<small>'+at2(l.end)+'</small></span></div>').join("")+'</div></div>',false,
+            {kind:"transit",tools:button("transit-list","list","All transit routes","tool",false)});
+        else panel("Transit","","",head+'<div class="filters">'+button("depart",t.when?"event":"schedule",whenText(t))+'</div>'+
+            (t.transit===null?'<p class="hint">Finding transit routes…</p>':t.transit.length?t.transit.map((r,i)=>'<button type="button" class="item transit" data-act="transit-'+i+'"><span>'+chain(r.legs)+at2(r.start)+" – "+at2(r.end)+'<small>'+escape((l=>l?"From "+l.from+" at "+at2(l.start):"")(r.legs.find(l=>l.mode!=="WALK")))+'</small></span><strong>'+duration(r.seconds)+'</strong></button>').join("")+'<p class="hint">Timetables: <a href="https://transitous.org/sources/" rel="noopener noreferrer">Transitous</a></p>':'<p>'+escape(t.transitNote)+'</p>')+'</div>',false,{kind:"transit"});
+        routeShown="";
+        if(pick)fitLine(pick.legs.flatMap(l=>decodeLine(l.line,l.precision)).map(q=>project(...q)));else render();
+    }
     const turnIcons={left:"turn_left",right:"turn_right",straight:"straight",slightLeft:"turn_slight_left",slightRight:"turn_slight_right",
         back:"u_turn_left",start:"navigation",end:"flag"};
     const seconds=r=>r.seconds??r.metres/1.25;
@@ -1379,12 +1434,9 @@
     // options as chips, the time and the arrival, and pulled up the other routes and the steps. The buttons stay below.
     let tripView="";
     function tripSheet(){
+        if(trip.mode==="transit")return transitSheet();
         const t=trip,r=itinerary,mode=r.mode||t.mode,here=t.from.kind==="GPS" || t.from.name==="My location";
-        const short=x=>/not on this device|No route|Unavailable|too long/i.test(x||"")?"—":x||"…";
-        const tabs=["drive","walk","bike"].map(m=>{
-            const route=t.routes[m],time=route?duration(seconds(route)):short(t.state[m]);
-            return '<button type="button" role="tab" class="mode" aria-label="'+modeNames[m]+" "+escape(route?time:t.state[m]||"…")+'" aria-selected="'+(m===mode)+'" data-act="mode-'+m+'">'+icon(modeIcons[m])+'<span><i>'+modeNames[m]+' </i><small>'+escape(time)+'</small></span></button>';
-        }).join("");
+        const tabs=modeTabs(t,mode);
         endsCard(t);
         const note=r.unmapped?.end||r.unmapped?.start?"<p>"+escape((r.unmapped.end?"The last "+metres(r.unmapped.end)+" to "+t.to.name:"The first "+metres(r.unmapped.start))+
             " has no mapped path. It is a straight line on the map. Check access.")+"</p>":"";
@@ -3136,7 +3188,7 @@
     function rankTyped(hits,text){
         const q=localMap.fold(text),of=h=>{const n=localMap.fold(h.name);return n===q?0:n.startsWith(q)?1:(" "+n).includes(" "+q)?2:3;};
         const step=h=>of(h)+(h.gap>2500 && of(h)?.5:0);
-        return hits.slice().sort((a,b)=>step(a)-step(b)||a.name.length*8+a.gap*.3-b.name.length*8-b.gap*.3);
+        return hits.slice().sort((a,b)=>step(a)-step(b)||a.name.length*60+a.gap*.05-b.name.length*60-b.gap*.05);
     }
     async function nearTyped(text,target){
         const live=()=>target?.isConnected && $("input").value.trim()===text.trim();
@@ -3676,8 +3728,8 @@
                     stopGuide();gps=picked=from=itinerary=null;
                     if(gl){
                         // The drawn map covers the world: a grid of its own around the position, and the map centres on you.
-                        const scale=111320*Math.cos(latitude*Math.PI/180),pad=.6,bounds=[longitude-pad,Math.max(-85,latitude-pad),longitude+pad,Math.min(85,latitude+pad)].map(v=>Math.round(v*1e4)/1e4);
-                        if(!await openRegion("trip:"+bounds.join(","),request,{virtual:true,region:{name:"Map",bounds,scale},land:[],roads:[],waterways:[],places:[],edges:[]}))return;
+                        const pack=gridAt(latitude,longitude);
+                        if(!await openRegion("trip:"+pack.region.bounds.join(","),request,pack))return;
                         moved=true;
                     }else{
                     outside={latitude,longitude,accuracy,label};center=project(latitude,longitude);zoom=.10;moved=false;
@@ -3856,7 +3908,7 @@
         if(key==="close" && ["you","settings"].includes(field.dataset.view)){tab="explore";return explore();}
         if(key==="close" && field.dataset.view?.startsWith("settings-"))return settingsPanel("");
         if(key==="close" && field.dataset.view==="list")return savedLists();
-        if(key==="close" && field.dataset.view==="trip")return action("trip-back");
+        if(key==="close" && ["trip","transit"].includes(field.dataset.view))return action("trip-back");
         // During a drive the X of a sheet (search along the route, a report, a card) goes back to the drive.
         if(key==="close" && driving())return driveAction("back-drive");
         if(outside && key==="saved")leaveOverview();
@@ -3917,13 +3969,16 @@
             if(k!=="set")return departSheet(k);
             const at=new Date(input?.value||"").getTime();
             if(!Number.isFinite(at))return toast("Choose a date and a time.");
-            trip.when={type:input.dataset.type==="arrive"?"arrive":"leave",at};return explore();
+            trip.when={type:input.dataset.type==="arrive"?"arrive":"leave",at};
+            if(trip.mode==="transit")trip.transit=undefined;
+            return explore();
         }
         if(key.startsWith("stopup-")||key.startsWith("stopdrop-")){
             const i=+key.replace(/^\D+/,"");
             if(key.startsWith("stopup-"))trip.stops.splice(i-1,0,...trip.stops.splice(i,1));else trip.stops.splice(i,1);
             return replanStops();
         }
+        if(/^transit-\d+$/.test(key) && trip){trip.transitPick=+key.slice(8);return transitSheet();}
         if(key.startsWith("tlstop-")){const x=timelineDay?.items[+key.slice(7)];return x && select({name:stopNames.get(x.lat.toFixed(4)+x.lon.toFixed(4))||"Stop",kind:"Visit",point:project(x.lat,x.lon)});}
         if(key.startsWith("short-")){const p=shortRows[+key.slice(6)];$("input").value="";return p && select(p);}
         if(key.startsWith("type-"))return setLook({type:key.slice(5)}),layersSheet();
@@ -3937,6 +3992,9 @@
         case "timeline-after":{const d=new Date(timelineAt);d.setDate(d.getDate()+1);return timelinePanel(d.getTime());}
         case "timeline-erase":if(confirm("Delete this day from this phone?")){mapTimeline.erase(timelineAt);timelinePanel();}return;
         case "timeline-clear":if(confirm("Delete all of your timeline from this phone?")){mapTimeline.clear();timelinePanel();}return;
+        case "mode-transit":return trip && !tracking?transitPlan():undefined;
+        case "transit-ok":localStorage.setItem("map.transit.ok","yes");return transitPlan();
+        case "transit-list":trip.transitPick=null;return transitSheet();
         case "layers":return layersSheet();
         case "depart":return departSheet();
         case "step-view":return stepView(0);
@@ -3961,7 +4019,7 @@
             if(trip?.adding){trip.adding=false;return explore();}
             if(destination && tripBack){const t=tripBack;tripBack=null;destination=null;trip=t;from=t.from;picked=t.to;itinerary=t.routes[t.mode];return explore();}
             if(from && !itinerary && tripBack){const t=tripBack;tripBack=null;trip=t;picked=t.to;itinerary=t.routes[t.mode];return explore();}
-            if(near)return action("close");
+            if(near || field.dataset.view==="place")return action("close");
             destination=from=null;return typed && picked?explore():explore();
         }
         case "pick-on-map":onMap=true;$("input").value="";$("input").blur();
@@ -3985,6 +4043,7 @@
         case "mode-drive":case "mode-walk":case "mode-bike":{
             const m=key.slice(5);
             if(!trip || tracking)return;
+            trip.transitPick=null;routeShown="";
             if(!trip.routes[m] && trip.state[m]==="…"){trip.want=m;return toast("Finding the way…");}
             if(!trip.routes[m])return toast(modeNames[m]+": "+(trip.state[m]||"Still planning…"));
             trip.mode=m;itinerary=trip.routes[m];fit([...itinerary.line]);return explore();
@@ -4996,6 +5055,11 @@
         $("input").oninput=e=>{locationRequest++;stopVoice();if(e.target.value.trim().length>=2)search(e.target.value,false); else if(field.classList.contains("searching"))searchHome();else explore();};
         resultsSheet();gestures($("canvas"));explore();return true;
     }
+    // A map with no data of its own: a grid in metres around a point, drawn from the tiles.
+    function gridAt(latitude,longitude){
+        const scale=111320*Math.cos(latitude*Math.PI/180),pad=.6,bounds=[longitude-pad,Math.max(-85,latitude-pad),longitude+pad,Math.min(85,latitude+pad)].map(v=>Math.round(v*1e4)/1e4);
+        return {virtual:true,region:{name:"Map",bounds,scale},land:[],roads:[],waterways:[],places:[],edges:[]};
+    }
     function startup(message){
         field.innerHTML='<div class="top">'+issueMenu()+'</div><div class="loading">'+message+'</div>';
         field.onclick=e=>{
@@ -5007,7 +5071,12 @@
         startup("Opening offline map…");
         let id;
         try {id=localStorage.getItem("map.active");}catch(_){}
-        if(id) {
+        // The drawn map needs no map file to start: a grid around the place shown last. A downloaded walking map still opens.
+        const last=gl && !String(id||"").startsWith("[")?stored("map.camera",null)||{lat:39.5,lon:-98.35,zoom:.00025}:null;
+        if(last && Number.isFinite(last.lat) && Number.isFinite(last.lon)){
+            await openRegion("trip:start",undefined,gridAt(last.lat,last.lon));
+            center=project(last.lat,last.lon);zoom=last.zoom||1;moved=true;
+        }else if(id) {
             try {await openRegion(id);}
             catch(_){await openRegion("");toast("Could not restore the selected map.");}
         } else await openRegion("");

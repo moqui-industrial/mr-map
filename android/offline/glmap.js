@@ -24,7 +24,7 @@ window.mapGl = (() => {
     function style({dark = false, type = "default", details = {}} = {}) {
         const c = dark ? DARK : LIGHT, photo = type === "satellite", L = [];
         const add = (id, layer, from = "map", source) => L.push({id, ...(source === null ? {} : {source: from}), ...(from === "map" ? {"source-layer": source} : {}), ...layer});
-        add("sea", {type: "background", paint: {"background-color": c.sea}}, "none", null);
+        add("sea", {type: "background", paint: {"background-color": ["step", ["zoom"], c.sea, 6, c.land]}}, "none", null);
         add("world", {type: "fill", paint: {"fill-color": c.land}}, "world", null); L.at(-1).source = "world";
         add("earth", {type: "fill", paint: {"fill-color": c.land}}, "map", "earth");
         const fill = (id, layer, filter, color, more = {}) => add(id, {type: "fill", filter, paint: {"fill-color": color, "fill-antialias": false}, ...more}, "map", layer);

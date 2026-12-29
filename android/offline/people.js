@@ -837,7 +837,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         const status=$("#people-status");
         if(!status)return;
         const shares=mine.filter(live);
-        const caption=shares.length?"Sharing · "+shares.length:unknown && state.signedIn?"Check sharing":"People";
+        const caption=shares.length?"Sharing · "+shares.length:"People";
         status.textContent=caption;
         status.classList.toggle("sending",!!shares.length);
         const pins=$("#people-pins");
