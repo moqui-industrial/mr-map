@@ -143,3 +143,11 @@ function fillTiles(p) {
     }
     return {filled, failed, note}
 }
+const operations = {roadLanes, fillTile, fillTiles}
+({
+    rowsOf, tileKeys, tileBounds, query,
+    execute: (op, parameters) => {
+        if (!Object.hasOwn(operations, op)) throw new Error("Unknown lane operation " + op)
+        return operations[op](parameters)
+    }
+})

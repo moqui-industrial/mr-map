@@ -553,6 +553,54 @@ window.streetStream=(()=>{
         });
         return uses;
     }
+    // Walks and rides: the tiles leave out the shortest links (a crossing, the few metres from a street to a trail), so a
+    // path ends beside the way it meets and a walk took a 1 km detour (Ensign Peak: 2.1 km for 1.1 km). A path end
+    // that meets nothing gets a link to the closest way within 16 m, never to a motorway, a bridge or a tunnel.
+    const walked=new Set(["footway","path","steps","pedestrian","cycleway","bridleway","track"]);
+    function stitch(pieces,reach=16){
+        const uses=new Map(),level=p=>/is_bridge|is_tunnel/.test(String(p.props.road_flags||""));
+        for(const p of pieces)p.keys.forEach((k,i)=>uses.set(k,(uses.get(k)||0)+(i===0 || i===p.keys.length-1?2:1)));
+        const la0=pieces[0]?.coords[0]?.[1]||0,kx=111320*Math.cos(la0*Math.PI/180),xy=c=>[c[0]*kx,c[1]*111110],size=60;
+        const cells=new Map(),put=(p,j)=>{
+            const a=xy(p.coords[j]),b=xy(p.coords[j+1]);
+            for(let cx=Math.floor(Math.min(a[0],b[0])/size);cx<=Math.floor(Math.max(a[0],b[0])/size);cx++)for(let cy=Math.floor(Math.min(a[1],b[1])/size);cy<=Math.floor(Math.max(a[1],b[1])/size);cy++){
+                const c=cx+":"+cy;if(!cells.has(c))cells.set(c,[]);cells.get(c).push([p,p.keys[j],p.keys[j+1]]);
+            }
+        };
+        const targets=pieces.filter(p=>!level(p) && !/^(motorway|trunk)$/.test(p.props.class));
+        for(const p of targets)for(let j=0;j+1<p.keys.length;j++)put(p,j);
+        const links=[];
+        for(const p of pieces){
+            if(!walked.has(p.props.class) || level(p))continue;
+            for(const i of [0,p.keys.length-1]){
+                const k=p.keys[i];
+                if(k.startsWith("e:") || uses.get(k)!==2)continue;
+                const q=xy(p.coords[i]);
+                let best=null;
+                for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const [o,ka,kb] of cells.get((Math.floor(q[0]/size)+dx)+":"+(Math.floor(q[1]/size)+dy))||[]){
+                    if(o===p)continue;
+                    const j=o.keys.indexOf(ka);
+                    if(j<0 || o.keys[j+1]!==kb)continue;
+                    const a=xy(o.coords[j]),b=xy(o.coords[j+1]),ex=b[0]-a[0],ey=b[1]-a[1],l=ex*ex+ey*ey,t=l?Math.max(0,Math.min(1,((q[0]-a[0])*ex+(q[1]-a[1])*ey)/l)):0;
+                    const d=Math.hypot(a[0]+t*ex-q[0],a[1]+t*ey-q[1]);
+                    if(d<=reach && (!best || d<best.d))best={d,o,j,t};
+                }
+                if(!best)continue;
+                const {o,j,t}=best;
+                let key=t<.02?o.keys[j]:t>.98?o.keys[j+1]:null,at=t<.02?o.coords[j]:t>.98?o.coords[j+1]:null;
+                if(!key){
+                    key="s:"+links.length+":"+k;at=[o.coords[j][0]+(o.coords[j+1][0]-o.coords[j][0])*t,o.coords[j][1]+(o.coords[j+1][1]-o.coords[j][1])*t];
+                    o.keys.splice(j+1,0,key);o.coords.splice(j+1,0,at);uses.set(key,1);
+                    put(o,j);put(o,j+1);
+                }
+                if(key===k)continue;
+                uses.set(k,4);uses.set(key,(uses.get(key)||0)+2);
+                links.push({props:{class:"footway",subtype:"road",id:"link"+links.length},keys:[k,key],coords:[p.coords[i],at]});
+            }
+        }
+        pieces.push(...links);
+        return links.length;
+    }
     async function corridor(start,end,{km,band=null,read,online=true,progress=()=>{},signal,limit=10000,maxTiles=600}={}){
         const tiles=corridorTiles(start,end,km,band);
         if(tiles.length>maxTiles)throw Error("This trip is too long for directions from street tiles. Choose a closer destination.");
@@ -562,6 +610,7 @@ window.streetStream=(()=>{
         const read_=await tilePieces(tiles,{read,online,progress,signal,limit,counts});
         const pieces=[...read_.values()].flatMap(t=>t.pieces);
         const missing=counts.missing,fetched=counts.fetched;
+        if(area)stitch(pieces);
         // A vertex used by two pieces, or a piece end, is a junction.
         const uses=joinPieces(pieces);
         const parse=v=>{if(typeof v!=="string")return v;try{return JSON.parse(v);}catch(_){return undefined;}};
@@ -978,5 +1027,5 @@ window.streetStream=(()=>{
         return [...out];
     }
     return {create,visible,archive,parse,searchTiles,nearTiles,searchPoints,sections,install,removeSection,ranges,
-        elevationPlan,complete,outdated,describe,item:permanent,corridor,corridorTiles,segmentPieces,trip,tilePieces,joinPieces,joinEnds,stored,save,keep,put,placeAreas};
+        elevationPlan,complete,outdated,describe,item:permanent,corridor,corridorTiles,segmentPieces,trip,tilePieces,joinPieces,joinEnds,stitch,stored,save,keep,put,placeAreas};
 })();

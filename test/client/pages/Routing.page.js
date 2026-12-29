@@ -183,3 +183,16 @@ test("Bike: a footway signed for bikes is ridden like a cycleway, busy roads cos
     // A bike gets one warning (100 m) and the turn.
     assert.equal(walkGuide.tracker({mode:"bike",metres:300,line:[[0,0],[300,0]],steps:[{offset:0},{offset:200,cue:"left"}]})([0,0],5).status,"on");
 });
+
+test("A walk: a trail that ends 12 m from the street it meets gets a link; one 40 m away, and a tunnel, do not",()=>{
+    const m=1/111320,piece=(id,cls,points,flags)=>({props:{id,class:cls,subtype:"road",...(flags?{road_flags:flags}:{})},keys:points.map((p,i)=>id+":"+i),coords:points.map(([x,y])=>[20.5+x*m,y*m])});
+    const pieces=[piece("street","residential",[[0,0],[200,0]]),piece("trail","path",[[100,12],[100,400]]),piece("far","path",[[30,40],[30,300]]),
+        piece("under","path",[[150,8],[150,300]],'[{"values":["is_tunnel"]}]')];
+    assert.equal(streetStream.stitch(pieces),1);
+    const link=pieces.at(-1);
+    assert.ok(Math.abs(link.coords[1][1])<1e-9 && Math.abs(link.coords[1][0]-(20.5+100*m))<1e-7,JSON.stringify(link.coords));
+    assert.ok(pieces[0].keys.includes(link.keys[1]),"the street has a point at the link");
+    const {project}=localMap.projection({bounds:[20.49,-.01,20.52,.01],scale:111320}),graph=modeRouter.build(pieces,project);
+    const walk=modeRouter.route(graph,"walk",project(0,20.5),project(400*m,20.5+100*m));
+    assert.ok(walk && Math.abs(walk.metres-512)<8,JSON.stringify(walk?.metres));
+});

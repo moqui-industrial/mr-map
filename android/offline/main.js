@@ -1281,7 +1281,7 @@
             const pieces=[...got.values()].flatMap(q=>q.pieces);
             if(!pieces.length){t.footNote="Streets not on this device";return null;}
             if(counts.missing)t.missing=(t.missing||0)+counts.missing;
-            streetStream.joinPieces(pieces);
+            streetStream.joinPieces(pieces);streetStream.stitch(pieces);
             return modeRouter.build(pieces,project);
         })().catch(()=>{t.foot=null;return null;});
     }
