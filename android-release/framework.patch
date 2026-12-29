@@ -3509,7 +3509,7 @@ index 715de9c4ff..1fa80c0211 100644
              openInShell: (path) => ask("open_in_shell", { path: String(path || "") }),
              openExternal: (url) => ask("open_external", { url: String(url || "") }),
 diff --git a/crates/moqui-mobile/src/commands.rs b/crates/moqui-mobile/src/commands.rs
-index 4b1b627af0..ccf0df9eca 100644
+index 4b1b627af0..7dabef3be9 100644
 --- a/crates/moqui-mobile/src/commands.rs
 +++ b/crates/moqui-mobile/src/commands.rs
 @@ -1600,6 +1600,40 @@ pub(crate) async fn sim_call_log(
@@ -3580,7 +3580,7 @@ index 4b1b627af0..ccf0df9eca 100644
                          && parsed.path().starts_with("/tiles/")
                          && matches!(parsed.path_segments().and_then(|mut p| p.next_back()),
 -                            Some("transportation.pmtiles" | "base.pmtiles" | "places.pmtiles" | "addresses.pmtiles")))) =>
-+                            Some("transportation.pmtiles" | "base.pmtiles" | "places.pmtiles" | "addresses.pmtiles")))
++                            Some("transportation.pmtiles" | "base.pmtiles" | "places.pmtiles" | "addresses.pmtiles" | "divisions.pmtiles")))
 +                    || (domain == hosts[3] && is_dem_path(parsed.path()))) =>
          {
              vec![("range".to_string(), format!("bytes={a}-{}", b - 1))]
