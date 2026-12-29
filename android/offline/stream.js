@@ -691,13 +691,17 @@ window.streetStream=(()=>{
                         let run=null;const end=()=>{if(run && run.keys.length>1)own.push(run);run=null;};
                         const add=(px,py,key)=>{run??={props,keys:[],coords:[]};if(run.keys.at(-1)===key)return;run.keys.push(key);run.coords.push([lon((ox+px)/e,n),lat((oy+py)/e,n)]);};
                         const inside=q=>q.x>=0 && q.x<=e && q.y>=0 && q.y<=e;
-                        // The cut at the tile edge: the same place, within 15 m, in both tiles.
-                        const cut=(p,q)=>{let t=1;const dx=q.x-p.x,dy=q.y-p.y;if(q.x<0)t=Math.min(t,-p.x/dx);if(q.x>e)t=Math.min(t,(e-p.x)/dx);if(q.y<0)t=Math.min(t,-p.y/dy);if(q.y>e)t=Math.min(t,(e-p.y)/dy);
-                            const cx=p.x+dx*t,cy=p.y+dy*t,across=q.x<0||q.x>e;return [cx,cy,meet(props.class+(across?"x"+(ox+Math.round(cx)):"y"+(oy+Math.round(cy))),across?oy+cy:ox+cx)];};
+                        // The key of a cut at the tile edge: the same place, within 6 m, in both tiles.
+                        const cut=(x1,y1)=>{const cx=Math.round(x1),cy=Math.round(y1),across=cx===0||cx===e;return [x1,y1,meet(props.class+(across?"x"+(ox+cx):"y"+(oy+cy)),across?oy+y1:ox+x1)];};
                         for(let j=0;j<line.length;j++){
                             const p0=line[j-1],p1=line[j];
-                            if(inside(p1)){if(p0 && !inside(p0))add(...cut(p1,p0));add(p1.x,p1.y,(ox+p1.x)+":"+(oy+p1.y));}
-                            else{if(p0 && inside(p0))add(...cut(p0,p1));end();}
+                            if(!p0){if(inside(p1))add(p1.x,p1.y,(ox+p1.x)+":"+(oy+p1.y));continue;}
+                            // Liang–Barsky: the part of p0→p1 inside the tile, also when neither point is.
+                            let t0=0,t1=1;const dx=p1.x-p0.x,dy=p1.y-p0.y;
+                            const clip=(pp,qq)=>{if(pp===0)return qq>=0;const r=qq/pp;if(pp<0){if(r>t1)return false;if(r>t0)t0=r;}else{if(r<t0)return false;if(r<t1)t1=r;}return true;};
+                            if(!(clip(-dx,p0.x) && clip(dx,e-p0.x) && clip(-dy,p0.y) && clip(dy,e-p0.y))){end();continue;}
+                            if(t0>0){end();add(...cut(p0.x+t0*dx,p0.y+t0*dy));}
+                            if(t1<1){add(...cut(p0.x+t1*dx,p0.y+t1*dy));end();}else add(p1.x,p1.y,(ox+p1.x)+":"+(oy+p1.y));
                         }
                         end();
                     }
