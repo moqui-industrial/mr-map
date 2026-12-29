@@ -378,6 +378,8 @@
         }
         drawTracks();
         const alts=!tracking && itinerary?.mode==="drive" && trip?.alternatives?.length>1?trip.alternatives:[];
+        const ride=!itinerary && trip?.mode==="transit"?trip.transit?.[trip.transitPick??0]:null;
+        if(ride)for(const l of ride.legs)if(l.mode!=="WALK"){const line=decodeLine(l.line,l.precision);if(line.length)ring(project(...line[0]));}
         if(itinerary && !tracking && trip)routeTimes(alts.length?alts:[itinerary]);
         if(itinerary){
             if(!gps || distance(gps,itinerary.line[0])*zoom>26)ring(itinerary.line[0]);
@@ -421,11 +423,12 @@
     let routeShown="";
     function glRoute(){
         const alts=!tracking && itinerary?.mode==="drive" && trip?.alternatives?.length>1?trip.alternatives:[];
-        const key=itinerary?[itinerary.line.length,itinerary.metres,itinerary.line[0],itinerary.line.at(-1),itinerary.mode,alts.length,trip?.choice,road.at,road.speeds.size,itinerary.incomplete,regionName].join("|"):"";
+        const key=itinerary?[itinerary.line.length,itinerary.metres,itinerary.line[0],itinerary.line.at(-1),itinerary.mode,alts.length,trip?.choice,road.at,road.speeds.size,itinerary.incomplete,regionName].join("|"):trip?.mode==="transit"?"transit|"+(trip.transitPick??0)+"|"+(trip.transit?.[0]?.start||""):"none";
         const daily=field.dataset.view==="timeline"?timelineDay:null;
         if(key+(daily?daily.date+"|"+daily.items.length:"")===routeShown)return;
         routeShown=key+(daily?daily.date+"|"+daily.items.length:"");
-        const ride=trip?.mode==="transit" && trip.transitPick!=null?trip.transit?.[trip.transitPick]:null;
+        // Transit: the chosen trip in the colors of its lines; the first one while the list shows.
+        const ride=trip?.mode==="transit"?trip.transit?.[trip.transitPick??0]:null;
         if(!itinerary && ride)return gl.route(ride.legs.map(l=>({kind:l.mode==="WALK"?"walk":"route",color:l.color,line:decodeLine(l.line,l.precision)})).filter(f=>f.line.length>1));
         if(!itinerary)return gl.route((daily?.items||[]).filter(x=>x.type==="move").map(x=>({kind:x.mode==="walk"?"walk":"route",line:x.line})));
         const deg=line=>line.map(p=>degrees(p)),out=[];
@@ -1365,7 +1368,8 @@
         else panel("Transit","","",head+'<div class="filters">'+button("depart",t.when?"event":"schedule",whenText(t))+'</div>'+
             (t.transit===null?'<p class="hint">Finding transit routes…</p>':t.transit.length?t.transit.map((r,i)=>'<button type="button" class="item transit" data-act="transit-'+i+'"><span>'+chain(r.legs)+at2(r.start)+" – "+at2(r.end)+'<small>'+escape((l=>l?"From "+l.from+" at "+at2(l.start):"")(r.legs.find(l=>l.mode!=="WALK")))+'</small></span><strong>'+duration(r.seconds)+'</strong></button>').join("")+'<p class="hint">Timetables: <a href="https://transitous.org/sources/" rel="noopener noreferrer">Transitous</a></p>':'<p>'+escape(t.transitNote)+'</p>')+'</div>',false,{kind:"transit"});
         routeShown="";
-        if(pick)fitLine(pick.legs.flatMap(l=>decodeLine(l.line,l.precision)).map(q=>project(...q)));else render();
+        const shown=pick||t.transit?.[0];
+        if(shown)fitLine(shown.legs.flatMap(l=>decodeLine(l.line,l.precision)).map(q=>project(...q)));else render();
     }
     const turnIcons={left:"turn_left",right:"turn_right",straight:"straight",slightLeft:"turn_slight_left",slightRight:"turn_slight_right",
         back:"u_turn_left",start:"navigation",end:"flag"};
@@ -3108,7 +3112,9 @@
                 }catch(_){loaded.set(area.id,null);}
             }
             // The names of the map itself: parks, peaks, stations.
-            const named=gl && r<=4000?gl.tiles.names(bounds,rows=>{for(const [name,kind,lat,lon] of rows)add({name,kind,point:project(lat,lon)});soon();},live).catch(()=>{}):null;
+            const named=gl && r<=4000?gl.tiles.names(bounds,rows=>{for(const [name,kind,lat,lon] of rows)add({name,kind,point:project(lat,lon)});soon();},live,
+                // Most car parks have no name: they count when parking is what is asked for.
+                /^parking/.test(asked)?{parking:"Parking lot"}:undefined).catch(()=>{}):null;
             if(stream){
                 try{
                     // Up to 10 km: every tile once, the nearest first. Farther out: a sample of the area.

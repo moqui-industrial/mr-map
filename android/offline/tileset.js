@@ -320,7 +320,7 @@ window.mapTiles = (() => {
         }
         // The named places of the map itself (parks, peaks, stations, lakes) in z14 tiles around a point, for the
         // search: the place tiles hold businesses and miss many of these. `each(rows)` gets [name, kind, lat, lon].
-        async function names([west, south, east, north], each, live = () => true) {
+        async function names([west, south, east, north], each, live = () => true, plain = {}) {
             const n = 16384, list = [];
             for (let x = Math.floor(tileX(west, n)); x <= Math.floor(tileX(east, n)); x++) for (let y = Math.floor(tileY(north, n)); y <= Math.floor(tileY(south, n)); y++) list.push([x, y]);
             if (list.length > 36) return false;
@@ -334,7 +334,7 @@ window.mapTiles = (() => {
                     for (const id of ["poi", "park", "mountain_peak", "water_name", "aerodrome_label"]) {
                         const layer = layers[id];
                         for (let i = 0; i < (layer?.length || 0); i++) {
-                            const f = layer.feature(i), p = f.properties, name = p["name:latin"] || p.name;
+                            const f = layer.feature(i), p = f.properties, name = p["name:latin"] || p.name || plain[p.class];
                             if (!name || f.type !== 1) continue;
                             const q = f.loadGeometry()[0][0];
                             rows.push([name, id === "park" ? "park" : id === "mountain_peak" ? "peak" : id === "aerodrome_label" ? "airport" : String(p.subclass || p.class || "place").replaceAll("_", " "),

@@ -7,6 +7,8 @@ window.mapReader=(()=>{
         let busy=0;const wait=[],open=new Map();
         const next=()=>{
             while(busy<most && wait.length){
+                // Six of the places stay free for the tiles of the map on the screen.
+                if(busy>=most-6 && !wait[0].signals.some(Boolean))return;
                 const job=wait.shift();
                 if(job.signals.every(s=>s?.aborted)){open.delete(job.key);job.reject(new DOMException("Not needed any more","AbortError"));continue;}
                 busy++;

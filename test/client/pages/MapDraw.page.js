@@ -102,19 +102,24 @@ test("The quick road reader gives what the general tile reader gives, also with 
     for(const i of [0,1])assert.equal(show(quick.feature(i)),show(plain.feature(i)));
     assert.equal(streetStream.roadLayer(bytes,p=>p.class==="motorway").length,1);
 });
-test("Map reads wait their turn: 20 at a time, the same bytes once, a dropped read never",async()=>{
-    const before=window.moquiDesktop,open=[];let most=0,running=0;
+test("Map reads wait their turn: 14 for routes and searches, 6 more for the map on the screen, the same bytes once, a dropped read never",async()=>{
+    const before=window.moquiDesktop,open=[],seen=[];let most=0,running=0;
     try{
-        window.moquiDesktop={packages:{overture:(url)=>new Promise(done=>{running++;most=Math.max(most,running);open.push([url,()=>{running--;done({status:200,bytes:new Uint8Array(1)});}]);})}};
+        window.moquiDesktop={packages:{overture:(url)=>new Promise(done=>{running++;most=Math.max(most,running);seen.push(url);open.push([url,()=>{running--;done({status:200,bytes:new Uint8Array(1)});}]);})}};
         const read=mapReader(),stop=new AbortController();
         assert.ok(read===mapReader(),"one queue for the app");
-        const jobs=[...Array(30).keys()].map(i=>read("u"+i)),twice=read("u3"),dropped=read("late",undefined,undefined,stop.signal).catch(e=>e.name);
+        const jobs=[...Array(30).keys()].map(i=>read("u"+i)),twice=read("u3");
         await Promise.resolve();
-        assert.equal(open.length,20);
+        assert.equal(open.length,14);
+        const tiles=[...Array(6).keys()].map(i=>read("tile"+i,undefined,undefined,new AbortController().signal));
+        await Promise.resolve();
+        assert.equal(open.length,20,"the map does not wait for a route");
+        const dropped=read("late",undefined,undefined,stop.signal).catch(e=>e.name);
         stop.abort();
         while(open.length){open.shift()[1]();await new Promise(r=>setTimeout(r));}
-        await Promise.all([...jobs,twice]);
+        await Promise.all([...jobs,twice,...tiles]);
         assert.equal(most,20);
+        assert.ok(!seen.includes("late"));
         assert.equal(await dropped,"AbortError");
     }finally{window.moquiDesktop=before;}
 });
