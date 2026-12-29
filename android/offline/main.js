@@ -2942,6 +2942,19 @@
             (p.hours?'<small class="'+(p.hours.open?"open":"closed")+'">'+escape(p.hours.label)+'</small>':"")+
             (address?'<small>'+escape(address)+'</small>':"")+'</span><strong>'+right+'</strong></button>';
     }
+    // The places of a saved file or a sample map, ready to search. Online the map tiles hold the same places, and opening
+    // each file takes seconds: only a phone with no network (or Stream map off) searches the files.
+    const filesToSearch=list=>gl && streaming && navigator.onLine!==false?[]:list;
+    const packIndexes=new Map();
+    async function packIndex(id){
+        if(packIndexes.has(id))return packIndexes.get(id);
+        let pack;
+        if(id && id.startsWith("[")){pack=JSON.parse((await regionFiles.read(id)).raw);regionFiles.validate(pack);}else pack=await loadRegion(id);
+        const made={grid:projection(pack.region),index:localMap.index({...pack,edges:[]})};
+        packIndexes.set(id,made);
+        if(packIndexes.size>6)packIndexes.delete(packIndexes.keys().next().value);
+        return made;
+    }
     const within=(promise,ms)=>Promise.race([promise,new Promise(resolve=>setTimeout(()=>resolve(undefined),ms))]);
     // A business, brand or place name: start at the person (or the map center) and widen the square until there are
     // enough strong matches. Reads the open map, other saved maps, the bundled directories and the place tiles on the
@@ -3037,14 +3050,14 @@
                 if(lon<w || lon>e || lat<s || lat>n)continue;
                 add({name,kind,point:project(lat,lon),address:[address,town,state].filter(Boolean).join(", ")});
             }
-            for(const area of [...bundled,...saved.map(id=>({id,bounds:JSON.parse(id)}))]){
+            for(const area of filesToSearch([...bundled,...saved.map(id=>({id,bounds:JSON.parse(id)}))])){
                 const [l,b,rr,t]=area.bounds;
                 if(area.id===activeId || l>e || rr<w || b>n || t<s)continue;
                 try{
                     if(!loaded.has(area.id)){
-                        const pack=await within(loadRegion(area.id),limit);
+                        const pack=gl?await within(packIndex(area.id),limit):await within(loadRegion(area.id),limit);
                         if(!live())return;
-                        loaded.set(area.id,pack?{grid:projection(pack.region),index:localMap.index({...pack,edges:[]})}:null);
+                        loaded.set(area.id,!pack?null:gl?pack:{grid:projection(pack.region),index:localMap.index({...pack,edges:[]})});
                     }
                     const other=loaded.get(area.id);
                     if(!other)continue;
@@ -3147,7 +3160,7 @@
         if(!outside)for(const hit of api.search(text,origin))if(hit.kind==="Address")add(hit);
         let saved=[];
         try{saved=(await within(regionFiles.list(),limit))||[];}catch(_){}
-        for(const area of [...bundled.filter(a=>a.id!==activeId),...saved.filter(id=>id!==activeId).map(id=>({id}))]){
+        for(const area of filesToSearch([...bundled.filter(a=>a.id!==activeId),...saved.filter(id=>id!==activeId).map(id=>({id}))])){
             if(!live() || exact().length)break;
             try{
                 const pack=await within(loadRegion(area.id),limit);
@@ -3767,7 +3780,7 @@
             try{ids=await regionFiles.list();}catch(_){incomplete=true;}
             // The sample maps of other parts of the world do not answer a search made somewhere else.
             const here=gl && gps?degrees(gps):null,faraway=a=>here && a.bounds && Math.hypot(a.bounds[1]-here[0],(a.bounds[0]-here[1])*Math.cos(here[0]*Math.PI/180))>1.5;
-            for(const area of [...bundled.filter(a=>!faraway(a)),...ids.map(id=>({id,aliases:[]}))]){
+            for(const area of [...bundled.filter(a=>!faraway(a)),...filesToSearch(ids.map(id=>({id,aliases:[]})))]){
                 if(!target.isConnected)return;
                 try{
                     let entry;
