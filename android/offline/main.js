@@ -1558,7 +1558,7 @@
         return t.when.type==="arrive"?"Leave by "+shortTime(t.when.at-s*1000):"Arrive "+shortTime(t.when.at+s*1000);
     }
     function departSheet(type=trip?.when?.type||"leave"){
-        const at=new Date((trip.when?.at||Date.now()+300000)-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+        const at=new Date((trip.when?.type===type && trip.when.at||Math.ceil((Date.now()+(type==="arrive" && itinerary?seconds(itinerary)*1000+600000:120000))/300000)*300000)-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
         panel("When","","",'<div class="modes when" role="tablist">'+[["now","Leave now"],["leave","Leave at"],["arrive","Arrive by"]].map(([k,l])=>'<button type="button" role="tab" data-act="when-'+k+'" aria-selected="'+(k===type)+'">'+l+'</button>').join("")+'</div>'+
             '<input type="datetime-local" id="when-at" aria-label="Date and time" value="'+at+'">'+
             '<p class="hint">The travel time uses the road speeds. There is no traffic forecast.</p><div class="sheet-end">'+button("explore","close","Cancel")+button("when-set","check","Done","primary")+'</div>',false,{kind:"depart"});
@@ -3073,7 +3073,7 @@
         const live=()=>addressRun===request && $("input").value.trim()===text.trim();
         const started=Date.now(),limit=window.mapSearchLimit||12000,fold=localMap.fold;
         panel("Search results","Searching addresses near "+(fresh?"my location":"the map center")+"…","",'<div id="other"></div>');
-        const rows=[],seen=new Set(),done=new Set(),found=[];
+        const rows=[],seen=new Set(),done=new Set(),found=[],elsewhere=[];
         const keep=list=>{
             for(const r of list){
                 if(r[1]!=="Address" || !Array.isArray(r[4]) || !fold(r[4][0]+" "+r[4][1]).includes(key.word))continue;
@@ -3106,8 +3106,9 @@
                 const grid=projection(pack.region),index=localMap.index({...pack,edges:[]},true);
                 for(const hit of index.search(text,grid.project(...degrees(origin))))if(hit.kind==="Address"){
                     const point=project(...grid.degrees(hit.point));
-                    // A map saved for another town never answers for this one.
-                    if(distance(origin,point)<150000)add({...hit,areaId:area.id,original:hit,point});
+                    // A map saved for another part of the world answers only with the exact number, and only when nothing near does.
+                    const far=distance(origin,point)>150000,one={...hit,areaId:area.id,original:hit,point};
+                    if(!far)add(one);else if(!/^Nearest match/.test(hit.note||""))elsewhere.push({...one,gap:distance(origin,point)});
                 }
             }catch(_){}
         }
@@ -3136,7 +3137,7 @@
             if(rows.length)for(const hit of localMap.index({places:rows,edges:[]},true).search(text,origin))if(hit.kind==="Address")add(hit);
         }
         if(!live())return;
-        const best=(exact().length?exact():found.filter(h=>h.gap<25000 || !gl)).sort((a,b)=>a.gap-b.gap)[0];
+        const best=(exact().length?exact():elsewhere.length?elsewhere:found.filter(h=>h.gap<25000 || !gl)).sort((a,b)=>a.gap-b.gap)[0];
         // Not an address after all ("24 hour fitness"), or nowhere on the device: the place search.
         if(!best)return window.placeSearch?placeResults(text):search(text,true,false,false,true);
         $("input").value=text;
@@ -3653,7 +3654,7 @@
         areas=bundled.filter(matches);others=[];
         const active=bundled.find(a=>a.id===activeId);
         const query=localQuery(text,active);
-        results=api.search(query,center,spoken);
+        results=api.search(query,center,spoken).map(written);
         const local=results.map((p,i)=>'<button class="item" data-act="pick'+i+'">'+icon(p.kind==="Address"?"home_pin":"location_on")+
             '<span>'+escape(p.name)+'<small>'+escape((p.note?p.note+" · ":"")+(p.postal?.locality||p.kind))+' · '+escape(regionName)+'</small></span></button>').join("");
         panel("Search results",areas.length?"Offline maps":results.length?regionName:"Searching offline maps…","",
@@ -3736,7 +3737,7 @@
                         index=window.localMap.index(pack,true);
                         if(!area.id.startsWith("["))searchIndexes.set(area.id,index);
                     }
-                    const hits=index.search(localQuery(text,area),[0,0],spoken);
+                    const hits=index.search(localQuery(text,area),[0,0],spoken).map(written);
                     for(const hit of hits.slice(0,5)){
                         const i=others.push({area,hit})-1;
                         target.insertAdjacentHTML("beforeend",'<button class="item" data-act="other-'+i+'">'+icon("location_on")+

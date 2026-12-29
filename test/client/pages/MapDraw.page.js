@@ -71,3 +71,24 @@ test("Every look has roads, names and the route above the ground; satellite and 
     const icon=mapGl.image("shield|us-interstate|215");
     assert.ok(icon.width>=44 && icon.data.some(v=>v));
 });
+test("A town outline: the ring of the named town, without the edges of the tile cut",async()=>{
+    const decode=vectorMaps.decode,PMTiles=vectorMaps.PMTiles,asked=[];
+    const town=(points,name="Lakeside",id="t1")=>feature(3,{"@name":name,subtype:"locality",division_id:id,is_land:true},points);
+    // The town leaves the first tile on its right side; its other half is in the next tile.
+    const shapes=[[town([[3000,1000],[4100,1000],[4100,2000],[3000,2000],[3000,1000]]),town([[0,0],[90,0],[90,90],[0,0]],"Other","t2")],[town([[-4,1000],[500,1000],[500,2000],[-4,2000],[-4,1000]])]];
+    let lines;
+    try{
+        vectorMaps.PMTiles=class{async getZxy(z,x,y){asked.push([z,x,y]);return asked.length<3?{data:new Uint8Array([asked.length-1]).buffer}:undefined;}};
+        vectorMaps.decode=b=>({division_area:layer(shapes[new Uint8Array(b)[0]])});
+        lines=await streetStream.create(async()=>({}),()=>{}).outline("lakeside",-1,20.4);
+    }finally{vectorMaps.decode=decode;vectorMaps.PMTiles=PMTiles;}
+    assert.equal(asked[1][1],asked[0][1]+1,"the tile to the right is read too");
+    assert.ok(asked.length<=2,"no tile the town does not reach");
+    const lon=lines.flat().map(p=>p[1]),step=360/1024,left=asked[0][1]*step-180;
+    assert.ok(Math.min(...lon)<left+step && Math.max(...lon)>left+step,"both halves");
+    const edge=left+step;
+    assert.ok(!lines.some(l=>l.some((p,i)=>i && Math.abs(p[1]-edge)<step/500 && Math.abs(l[i-1][1]-edge)<step/500)),"no line along the cut");
+});
+test("Kinds of place get their icon",()=>{
+    assert.deepEqual(["Coffee shop","Gas station","Italian restaurant","Thing"].map(k=>mapGl.kindIcon(k).symbol),["local_cafe","local_gas_station","restaurant","location_on"]);
+});

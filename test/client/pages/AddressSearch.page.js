@@ -35,3 +35,10 @@ test("Without the exact number, the nearest number on that street",()=>{
     assert.equal(hit.name,"South Main Road 131");
     assert.match(hit.note,/^Nearest match/);
 });
+test("An address reads as people write it in North America",()=>{
+    const m=window.localMap,label=(street,number)=>m.addressLabel(m.index({edges:[],places:[row(street,number,0,0)]},true).search(number+" "+street,[0,0])[0].postal);
+    assert.equal(label("South State Street","451"),"451 S State St");
+    assert.equal(label("West 300 South","50"),"50 W 300 S");
+    assert.equal(label("Park Avenue Place","7"),"7 Park Avenue Pl");
+    assert.equal(m.localityLabel({city:"salt lake city",state:"ut",zip:"84111"}),"Salt Lake City, UT 84111");
+});
