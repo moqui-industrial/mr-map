@@ -1025,7 +1025,7 @@
     // A pin, an address or coordinates: the address near it and the position.
     function pointFacts(p){
         const fact=(symbol,text,cls="")=>text?'<div class="fact '+cls+'">'+icon(symbol)+'<div>'+escape(text)+'</div></div>':"";
-        return '<div class="place-facts">'+fact("location_on",p.near||(typeof p.address==="string"?p.address:""))+fact("my_location",coord(p.point),"quiet")+'</div>';
+        return '<div class="place-facts">'+fact("location_on",p.near||(typeof p.address==="string"?p.address:""))+(coord(p.point)===p.name?"":fact("my_location",coord(p.point),"quiet"))+'</div>';
     }
     // Private track recording. Points stay on this device until the track is deleted.
     function trackUpdate(m){
@@ -2194,9 +2194,13 @@
         const cam=(drive.cameras||[]).find(c=>c.along>=along-10 && c.along-along<=Math.max(400,Math.min(1500,drive.speed*35)));
         const camera=cam?'<div class="camera-ahead" role="alert">'+icon(dangerZone("camera")?"warning":"photo_camera")+'<span>'+
             escape((dangerZone("camera")?"Danger zone":"Speed camera")+" · "+metres(Math.max(0,Math.round((cam.along-along)/10)*10))+(cam.maxspeed?" · limit "+cam.maxspeed:""))+'</span></div>':"";
+        // A report ahead, in words with its distance (the voice says it too).
+        const ahead=cam?null:reportsAlong(r).filter(x=>x.type!=="camera" && x.along>=along-10 && x.along-along<=1000).sort((a,b)=>a.along-b.along)[0];
+        const warned=ahead?'<div class="camera-ahead '+ahead.type+'" role="alert">'+icon(dangerZone(ahead.type)?"warning":reportIcons[ahead.type]||"warning")+'<span>'+
+            escape(reportName(ahead)+(dangerZone(ahead.type)?"":" reported")+" · "+metres(Math.max(0,Math.round((ahead.along-along)/10)*10)))+'</span></div>':"";
         banner.innerHTML=(st?'<span class="icon turn">'+turnIcon(st)+'</span><div><b>'+escape(metres(Math.round(toTurn/10)*10))+'</b><span>'+escape(name(st))+'</span>'+lanes+'</div>'+
             (next?'<small>Then <span class="icon">'+turnIcon(next)+'</span></small>':""):
-            '<span class="icon turn">navigation</span><div><b>'+escape(cueText||"Follow the route")+'</b></div>')+camera;
+            '<span class="icon turn">navigation</span><div><b>'+escape(cueText||"Follow the route")+'</b></div>')+camera+warned;
         let rail=$(".drive-rail");
         if(!rail){rail=document.createElement("aside");rail.className="drive-rail";field.append(rail);}
         // Search, sound and report on the side (Google Maps); Recenter only after the map was moved.
@@ -2453,6 +2457,9 @@
         const request=++locationRequest;
         const valid=()=>request===locationRequest && destination;
         const fallback=message=>{if(valid()){explore();toast(message);}};
+        const start=()=>routeFrom({point:gps.slice(),name:"My location",kind:"GPS"});
+        // The blue dot is live: its position is the start. A new question to the GPS can take 10 s.
+        if(gl && gps && Date.now()-fixTime<=30000 && myAccuracy<=50)return start();
         if(!navigator.geolocation)return fallback("GPS unavailable. Search or tap a start.");
         toast("Finding your location…");
         navigator.geolocation.getCurrentPosition(pos=>{
@@ -2463,7 +2470,11 @@
             if(!(accuracy<=50))return fallback("GPS is imprecise. Choose a start or retry.");
             $(".notice").textContent="";
             gps=point;fixTime=Date.now();routeFrom({point,name:"My location",kind:"GPS"});
-        },()=>fallback("Could not get your location. Search or tap a start."),{enableHighAccuracy:true,timeout:10000});
+        },()=>{
+            // No new fix (indoors): the last one of these ten minutes is the start.
+            if(gl && valid() && gps && Date.now()-fixTime<=600000){toast("No new GPS position. The route starts at your last one.");return start();}
+            fallback("Could not get your location. Search or tap a start.");
+        },{enableHighAccuracy:true,timeout:10000,...(gl?{maximumAge:10000}:{})});
     }
     function trailActions(p){
         return (api.trailLines(p).length?button("follow-trail","hiking","Follow trail"):"")+
@@ -2601,7 +2612,7 @@
         const place=p.kind!=="Coordinates";
         if(place && (placeAddress(p) || p.address || p.kind==="Address"))return;
         p.near="";
-        pointName(p.point,place?["addresses"]:undefined).then(label=>{if(!label)return;p.near=label;if(picked===p && !itinerary && tab==="explore")explore();}).catch(()=>{});
+        pointName(p.point,place?["addresses"]:undefined).then(label=>{if(!label || label===p.name)return;p.near=label;if(picked===p && !itinerary && tab==="explore")explore();}).catch(()=>{});
     }
     // A place tapped on the drawn map: its card at once, then its address, phone, website and hours from the place tiles.
     async function selectShown(hit){

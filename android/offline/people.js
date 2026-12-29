@@ -115,6 +115,9 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
                 precision(p.approx)+" · "+(p.ongoing?"until you stop it":"until "+time(p.end)))+'</small></span>'+
                 action("resume-"+i,"play_arrow","Resume")+action("forget-"+i,"close","Remove")+'</div>';
         }
+        // The people shared with before, one tap away while nothing is shared.
+        lately=own.length?[]:Object.values(load("recent")).sort((a,b)=>b.at-a.at).slice(0,3);
+        if(lately.length)html+='<div class="eyebrow">Share again with</div>'+lately.map((u,i)=>action("lately-"+i,"person",escape(u.label),"item")).join("");
         const peers=theirs.filter(live);
         html+='<div class="eyebrow">Shared with me</div>';
         if(!peers.length)html+='<small>'+(unknown?"Could not check for updates.":"People who share with you will appear here.")+'</small>';
@@ -536,6 +539,10 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         if(type==="room" || type==="user" || type==="lately"){
             const choice=(type==="room"?rooms:type==="user"?users:lately)[i];
             if(!choice?.value)return;
+            if(view==="home")try{
+                const data=await api("shareTargets");
+                limit=Number(data.maxShareHours)||24;ongoingOk=data.ongoingAllowed===true;trailDays=Number(data.trailMaxDays)||30;
+            }catch(_){return home("Could not check what you may share. Check your connection.");}
             target={...choice,room:type==="room"};minutes=Math.min(limit*60,60);approx=false;
             // A drive's ETA: the tap on a person or circle shares it (Google Maps); Android still asks once.
             if(tripMode){view="trip-review";show("Share ETA",target.label,"","<p>"+escape("Sharing your ETA with "+target.label+"…")+"</p>");return tripConfirm();}

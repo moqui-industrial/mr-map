@@ -57,6 +57,8 @@ test("Directions to a place 2.5 km away open the Drive sheet with up to three ro
     assert.equal(get("h2").textContent,"Drive");
     assert.ok(/^\d+ min$/.test(get(".sum b").textContent),get(".sum").textContent);
     assert.ok(/^Arrive .* · via /.test(get(".sum").textContent.replace(/^\d+ min/,"")),get(".sum").textContent);
+    // The fastest route is there at once; the others come a moment later.
+    await waitFor(()=>field.querySelectorAll('[data-act^="alt-"]').length>1);
     const alts=field.querySelectorAll('[data-act^="alt-"]');
     assert.ok(alts.length>=2 && alts.length<=3,"routes "+alts.length);
     for(const k of ["highways","tolls","unpaved"])assert.ok(get('[data-act="avoid-'+k+'"]'),k);

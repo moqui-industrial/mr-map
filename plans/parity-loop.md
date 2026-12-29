@@ -50,3 +50,4 @@ A phase stops when one of these is true:
 
 | Phase | Round | Release | Rows pass / possible | Not possible | Worst open row |
 |---|---|---|---|---|---|
+| 1 Google Maps | 1 | v0.1.49 (baseline) | 0 / 65 | none | S8: Park City is not found |
