@@ -143,7 +143,7 @@ function fillTiles(p) {
     }
     return {filled, failed, note}
 }
-const operations = {roadLanes, fillTile, fillTiles}
+const operations = {roadLanes, fillTile, fillTiles};
 ({
     rowsOf, tileKeys, tileBounds, query,
     execute: (op, parameters) => {

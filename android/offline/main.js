@@ -1950,6 +1950,7 @@
         await within(laneInfo(itinerary),1500);
         if(id!==guideId)return;
         muted=false;tracking=true;
+        gl?.set({drive:true});
         drive={along:0,speed:0,heading:null,misses:0,fixAt:0,gpsWaiting:true,point:null,follow:true,prompted:new Set(),parts:new Map(),samples:[],part:-1,started:Date.now(),offerAt:Date.now()};
         tel()?.start(TASK_NAVIGATE);
         tel()?.pointer(TASK_NAVIGATE);
@@ -2161,6 +2162,8 @@
         tel()?.end(TASK_NAVIGATE,"ok");
         const goal=picked;
         stopGuide();
+        // The trip is over: only the pin stays on the map.
+        if(gl){itinerary=trip=null;picked=goal;bearing=0;pitch=0;}
         // The X closes the card (no second Done button).
         const show=()=>panel("You have arrived",goalName(goal)+" · "+said,button("arrive-parking","local_parking","Parking nearby")+button("clear","check","Done","primary"),"",false,{kind:"arrived"});
         show();
@@ -2338,6 +2341,7 @@
             const res=await roadRequest("roadReport",{operation:"create",type,lat:lat.toFixed(6),lon:lon.toFixed(6),heading:drive?.heading!=null?Math.round(drive.heading):""});
             const a=await res.json().catch(()=>null);
             ok=res.ok && !res.headers?.get?.("X-Moqui-Offline") && !a?.error;
+            if(ok && a?.report?.id!=null)drive?.prompted.add(String(a.report.id));   // never ask the person who reported it
             if(ok){if(a?.report && !a.merged)road.reports.push({...a.report,id:String(a.report.id),point:at.slice()});}
             else if(res.status===401 || a?.error?.code==="notSignedIn")return toast("Sign in to your server to report.");
             else if(res.status===429 || a?.error?.code==="tooSoon")return toast("You reported this here a moment ago.");
@@ -2385,7 +2389,7 @@
             return window.moquiDesktop?.pushCheckFix?.("notifications")?.catch?.(()=>toast("Open Android Settings → Apps → MR Map → Notifications."));
         case "arrive-parking":
             // About 1 km around the destination.
-            if(picked){center=picked.point.slice();zoom=.35;moved=true;render();return nearbyPlaces("Parking",picked.point);}
+            if(picked){center=picked.point.slice();zoom=.35;moved=true;render();if(gl)return placeResults("Parking",{origin:picked.point.slice(),area:true});return nearbyPlaces("Parking",picked.point);}
             return;
         case "drive-start":{
             if(!picked)return;
@@ -3969,7 +3973,7 @@
         }
         guideId++;navState=null;hideBanner?.();
         clearInterval(driveTimer);driveTimer=null;
-        if(drive){drive=null;bearing=0;pitch=0;anchor=.44;$(".recenter")?.remove();field.classList.remove("driving","follow","late");$(".drive-rail")?.remove();$(".speedo")?.remove();$(".nav-banner")?.classList.remove("drive");}
+        if(drive){drive=null;gl?.set({drive:false});bearing=0;pitch=0;anchor=.44;$(".recenter")?.remove();field.classList.remove("driving","follow","late");$(".drive-rail")?.remove();$(".speedo")?.remove();$(".nav-banner")?.classList.remove("drive");}
         if(watch!==null)navigator.geolocation.clearWatch(watch);
         watch=null;if(tracking)trackRecorder.stopGuide();tracking=false;cueText="";walkGuide.reset();
     }

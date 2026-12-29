@@ -21,7 +21,7 @@ window.mapGl = (() => {
     const width = (...stops) => ["interpolate", ["exponential", 1.6], ["zoom"], ...stops];
     const cls = (...names) => ["match", ["get", "class"], names, true, false];
 
-    function style({dark = false, type = "default", details = {}, feet = false} = {}) {
+    function style({dark = false, type = "default", details = {}, feet = false, drive = false} = {}) {
         const c = dark ? DARK : LIGHT, photo = type === "satellite", L = [];
         const add = (id, layer, from = "map", source) => L.push({id, ...(source === null ? {} : {source: from}), ...(from === "map" ? {"source-layer": source} : {}), ...layer});
         add("sea", {type: "background", paint: {"background-color": ["step", ["zoom"], c.sea, 6, c.land]}}, "none", null);
@@ -90,8 +90,9 @@ window.mapGl = (() => {
         add("house", {type: "symbol", minzoom: 17, layout: {"text-field": ["get", "housenumber"], "text-font": FONT, "text-size": 10.5}, paint: text(c.house, 1)}, "map", "housenumber");
         // Places with their icon: the best of each block first, more when closer.
         const important = ["match", ["get", "class"], ["bollard", "gate", "bicycle_parking", "waste_basket", "recycling", "shelter", "bench", "toilets", "drinking_water", "cycle_barrier", "stile", "lift_gate", "atm", "motorcycle_parking", "entrance", "swimming_pool", "swimming"], false, true];
-        add("poi", {type: "symbol", minzoom: 14, filter: ["all", important, ["has", "name"], ["<=", ["coalesce", ["get", "rank"], 1], ["step", ["zoom"], 2, 15, 6, 16, 18, 17, 60, 18, 9999]],
-            ["any", [">=", ["zoom"], 15.5], ["!", cls("parking", "garden", "office", "art_gallery", "bus")]]],
+        add("poi", {type: "symbol", minzoom: 14, filter: ["all", important, ["has", "name"], ["<=", ["coalesce", ["get", "rank"], 1], drive ? ["step", ["zoom"], 1, 15, 3, 16, 6, 17, 14] : ["step", ["zoom"], 2, 15, 6, 16, 18, 17, 60, 18, 9999]],
+            // On a drive: fewer places, and no bus stops or offices.
+            drive ? ["!", cls("parking", "garden", "office", "art_gallery", "bus", "school", "place_of_worship", "hairdresser", "clothing_store", "car", "information")] : ["any", [">=", ["zoom"], 15.5], ["!", cls("parking", "garden", "office", "art_gallery", "bus")]]],
         layout: {"symbol-sort-key": ["coalesce", ["get", "rank"], 99], "icon-image": ["concat", "poi|", ["get", "class"], "|", ["coalesce", ["get", "subclass"], ""]], "icon-size": .5, "text-field": NAME, "text-font": BOLD, "text-size": 12, "text-anchor": "top", "text-offset": [0, 1.05],
             "text-max-width": 8, "text-optional": true, "icon-padding": 3, "text-padding": 4},
         paint: {...text(c.text, 1.5), "text-color": photo ? "#ffffff" : ["match", group, "food", dark ? "#f0a36b" : "#b8560f", "shop", dark ? "#86b4f2" : "#2a62b3", "health", dark ? "#f09a93" : "#b3362c", "park", dark ? "#7fcf96" : "#23713c", "sleep", dark ? "#ec94bd" : "#a53570", "culture", dark ? "#c0a3ee" : "#66409f", "move", dark ? "#8fb1d6" : "#3b5f91", c.text]}}, "map", "poi");

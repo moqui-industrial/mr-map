@@ -37,7 +37,7 @@ function plan(p) {
         return fail("unavailable", "Transit directions are unavailable now. Try again.", 502)
     }
 }
-const operations = {plan}
+const operations = {plan};
 ({
     slim,
     execute: (op, parameters) => {
