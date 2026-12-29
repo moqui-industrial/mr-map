@@ -5382,6 +5382,8 @@
     }
     async function boot(){
         startup("Opening offline map…");
+        // The bar and the sheet stand where they will be, so the map comes up behind them; the words only when it takes long.
+        if(gl){field.classList.add("starting");field.innerHTML='<div class="top"><form class="ghost" aria-hidden="true">'+icon("search")+'<span>Search here</span></form></div><div class="loading late">Opening the map…</div><div class="panel ghost" aria-hidden="true"></div>';}
         let id;
         try {id=localStorage.getItem("map.active");}catch(_){}
         // The drawn map needs no map file to start: a grid around the place shown last. A downloaded walking map still opens.

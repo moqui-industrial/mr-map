@@ -408,3 +408,6 @@
 #field .own-map {color:var(--accent);font-weight:500}
 #field.gl.searching:has(#near button,#mine button,#cities button) .rowline {display:none}
 #field .share-line {flex-wrap:wrap}#field .share-line > span {flex:1 1 100%}
+#field .ghost span:not(.icon) {color:var(--muted);font-size:16.5px}
+#field .panel.ghost {height:132px;pointer-events:none}
+#field .loading.late {opacity:0;animation:late .3s 4s forwards}@keyframes late {to {opacity:1}}
