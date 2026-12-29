@@ -211,6 +211,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             view="home";await refresh();
         }catch(_){if(id===generation)show("People","Could not open your account.",action("home","refresh","Retry"));}
     }
+    let lately=[];
     async function choose(){
         const id=++generation;
         view="choose";target=null;users=[];rooms=[];
@@ -223,10 +224,13 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             ongoingOk=data.ongoingAllowed===true;trailDays=Number(data.trailMaxDays)||30;
             rooms=Array.isArray(data.rooms)?data.rooms:[];
             const choices=rooms.map((room,i)=>action("room-"+i,"groups",escape(room.label),"item")).join("");
-            show(tripMode?"Who sees your ETA?":"Who can see you?",tripMode?"Choose one person or circle":"1 of 3 · Choose one person or circle",away(),
+            show(tripMode?"Who sees your ETA?":"Who can see you?",tripMode?"Choose one person or circle":"Choose one person or circle",away(),
                 (tripMode?'<p class="trip-end">'+escape(tripEndWords(tripMode.eta))+'</p>':"")+
                 '<form id="person-search"><input aria-label="Find a person" placeholder="Find a person" autocomplete="off" required minlength="2">'+
                 '<button type="submit">Find</button></form><div id="person-results" aria-live="polite"></div>'+
+                // the people shared with before: one tap, no search
+                ((lately=Object.values(load("recent")).sort((a,b)=>b.at-a.at).slice(0,4)).length?'<div class="eyebrow">Recent</div>'+
+                    lately.map((u,i)=>action("lately-"+i,"person",escape(u.label),"item")).join(""):"")+
                 (choices?'<div class="eyebrow">Circles</div>'+choices:""));
             const form=$("#person-search");
             form.onsubmit=async e=>{
@@ -248,29 +252,28 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             };
         }catch(_){if(id===generation)home("Could not load recipients. Check your connection.");}
     }
-    function duration(){
-        view="duration";
-        show("How long?","2 of 3 · "+target.label,action("choose","arrow_back","Change recipient"),
-            '<div class="times">'+[15,60,480,1440].filter(m=>m<=limit*60).map(m=>
-                '<button aria-pressed="'+(m===minutes)+'" data-act="person-min-'+m+'">'+(m===15?"15 min":m===60?"1 hour":m/60+" hours")+'</button>').join("")+
-                (ongoingOk && !target.link?'<button aria-pressed="'+(minutes===0)+'" data-act="person-min-0">Until I stop</button>':"")+'</div>'+
-            '<label class="approx"><input type="checkbox" '+(approx?"checked":"")+'> Approximate location · about 1 km</label>'+
-            action("review","arrow_forward","Review","primary"));
-        $(".approx input").onchange=e=>{approx=e.target.checked;};
-    }
-    // fixed: the end time of a paused share that resumes, else now plus the chosen duration
+    // One sheet (Google Maps: New share): how long, how exact, who, what happens, and the button that starts it.
+    // fixed: the end time of a paused share that resumes, else the chosen duration from the tap on Share.
+    let fixedEnd=0;
+    const duration=()=>review();
     function review(fixed=0){
-        view="review";ongoing=!fixed && minutes===0 && ongoingOk && !target.link;
+        view="review";fixedEnd=fixed;ongoing=!fixed && minutes===0 && ongoingOk && !target.link;
         end=ongoing?0:fixed||Date.now()+minutes*60000;
-        show("Review sharing","3 of 3 · "+target.label,action("duration","arrow_back","Change"),
-            '<p>'+escape(precision(approx)+" · "+(ongoing?"Until you stop it":"Until "+time(end)))+'</p>'+
+        show("Share your location","With "+target.label,action("choose","arrow_back","Change"),
+            (fixed?"":'<div class="times">'+[15,60,480,1440].filter(m=>m<=limit*60).map(m=>
+                '<button aria-pressed="'+(m===minutes)+'" data-act="person-min-'+m+'">'+(m===15?"15 min":m===60?"1 hour":m/60+" hours")+'</button>').join("")+
+                (ongoingOk && !target.link?'<button aria-pressed="'+(minutes===0)+'" data-act="person-min-0">Until I stop</button>':"")+'</div>')+
+            '<p id="share-terms">'+escape(precision(approx)+" · "+(ongoing?"Until you stop it":"Until "+time(end)))+'</p>'+
+            (fixed?"":'<label class="approx"><input type="checkbox" '+(approx?"checked":"")+'> Approximate location · about 1 km</label>')+
             (target.room?"<p>Everyone in this circle, including future members, can see your location.</p>":"")+
             (target.link?"<p>Anyone with the link can see your location until it ends. Send it only to the person you invite.</p>":"")+
+            action("confirm","share_location","Share my location","primary")+
             (target.link?'<small>Android will ask before sending. Updates continue in the background until expiry or Stop. No trail is kept.</small>':
             '<small>Android will ask before sending. Updates continue in the background'+(ongoing?", also after a phone restart, until you tap Stop.":" until expiry or Stop.")+
             ' With no signal, positions are kept on this phone and sent in order when the signal comes back. '+
-            'Your path is kept for '+escape(target.room?"the circle":"this person")+' for '+trailDays+' days after sharing ends.</small>')+
-            action("confirm","share_location","Share my location","primary"));
+            'Your path is kept for '+escape(target.room?"the circle":"this person")+' for '+trailDays+' days after sharing ends.</small>'));
+        const box=$(".approx input");
+        if(box)box.onchange=e=>{approx=e.target.checked;$("#share-terms").textContent=precision(approx)+" · "+(ongoing?"Until you stop it":"Until "+time(end));};
     }
     // Shares started here ("sent") and paused shares ("paused"), per account, in this device's storage only.
     const store=name=>"map.people."+name+"."+(state.current||"");
@@ -305,6 +308,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
     async function confirmShare(){
         if(saving || view!=="review" || !target)return;
         const forever=ongoing;
+        if(!forever && !fixedEnd)end=Date.now()+minutes*60000;
         if(!forever && end<=Date.now())return duration();
         const id=generation,recipient=target;
         saving=true;
@@ -326,6 +330,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             note="Sharing from this phone.";
             // Kept on this device so Pause can resume the same share: recipient, precision and end time.
             if(!recipient.link){
+                if(!recipient.room){const recent=load("recent");recent[recipient.value]={value:recipient.value,label:recipient.label,at:Date.now()};save("recent",recent);}
                 remember(created,{one,label:recipient.label,room:!!recipient.room,value:recipient.value,approx,end,ongoing:forever});
                 // a resumed share is no longer paused
                 const all=load("paused");
@@ -528,8 +533,8 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
             catch(_){return home("Could not confirm Stop. Reconnect and try again.");}
         }
         if(type==="view" && theirs[i] && live(theirs[i]))return detail(theirs[i]);
-        if(type==="room" || type==="user"){
-            const choice=(type==="room"?rooms:users)[i];
+        if(type==="room" || type==="user" || type==="lately"){
+            const choice=(type==="room"?rooms:type==="user"?users:lately)[i];
             if(!choice?.value)return;
             target={...choice,room:type==="room"};minutes=Math.min(limit*60,60);approx=false;
             // A drive's ETA: the tap on a person or circle shares it (Google Maps); Android still asks once.
@@ -540,7 +545,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
         if(key==="directions" && point(target) && live(target))return directions(target.latest.latitude,target.latest.longitude,label(target));
         if(type==="min" && ([15,60,480,1440].includes(+i) && +i<=limit*60 || +i===0 && ongoingOk)){minutes=+i;return duration();}
         if(key==="duration")return duration();
-        if(key==="review" && view==="duration")return review();
+        if(key==="review")return target?review(fixedEnd):undefined;
         if(key==="confirm")return confirmShare();
     }
 
@@ -555,7 +560,7 @@ window.mapPeople = ({field,panel,escape,button,render,focus,directions,host=wind
     const clock=t=>new Date(Number(t)).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",hour12:window.mapClockHour12?.()});
     const dayStart=offset=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-offset);return d.getTime();};
     const dayName=offset=>offset===0?"Today":offset===1?"Yesterday":new Date(dayStart(offset)).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"});
-    const km=m=>m>=1000?(m/1000).toFixed(1)+" km":Math.round(m)+" m";
+    const km=m=>window.mapMetres?window.mapMetres(m):m>=1000?(m/1000).toFixed(1)+" km":Math.round(m)+" m";
     const tripWords=t=>t.arrived?"Arrived at "+t.destinationName:"To "+t.destinationName+" · arrives about "+clock(t.etaDate)+
         (Number.isFinite(t.remainingMeters)&&t.remainingMeters>0?" · "+km(t.remainingMeters)+" left":"");
     async function mapCall(name,params,write=false){

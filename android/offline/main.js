@@ -31,6 +31,7 @@
         if(miles()){const mi=d/1609.344;return mi<.1?Math.max(0,Math.round(d*3.28084/10)*10)+" ft":mi<10?mi.toFixed(1)+" mi":Math.round(mi)+" mi";}
         return d < 1000 ? Math.round(d)+" m" : (d/1000).toFixed(d<10000?2:1)+" km";
     };
+    window.mapMetres=metres;
     let personalKey;
     let pins=[],marks=null,markList=null;
 

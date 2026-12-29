@@ -31,8 +31,9 @@ test("People stays over the map and shares only after review and native consent"
             throw Error("Unexpected request");
         }});
     await people.open();
-    assert.ok(get("#people-login"));
-    assert.equal(calls.length,0);
+    // The shared sign-in of the shell takes over; nothing is asked of the phone yet.
+    assert.ok(/sign-in/i.test(field.textContent),field.textContent);
+    assert.ok(!calls.includes("location_allow"));
     signedIn=true;await people.open();
     assert.ok(field.textContent.includes("Location private"));
     people.draw(()=>[30,30]);
@@ -89,11 +90,11 @@ test("The map tab opens sign-in in place and closing returns to the same canvas"
     assert.ok(canvas);
     get('[data-act="people"]').click();
     await new Promise(requestAnimationFrame);
-    assert.ok(get("#people-login"),field.textContent);
+    assert.ok(/sign-in/i.test(get(".content").textContent),field.textContent);
     assert.ok(!field.hidden);
     assert.ok(!document.querySelector('script[src="/shell/js/shell.js"]'));
     get('[data-act="close"]').click();
-    assert.ok(!get("#people-login"));
+    assert.ok(!/sign-in/i.test(get(".content").textContent));
     assert.ok(get("canvas")===canvas);
     assert.ok(!field.classList.contains("people-open"));
 });
@@ -143,7 +144,7 @@ test("Find shows the search's own error, ranks a circle member and invites by gu
     out=await find("tes",{status:200,body:{people:[{value:"u1",label:"Test Friend",note:"In your circle"}]}});
     assert.equal(get('[data-act="person-user-0"]').getAttribute("aria-label"),"Test Friend · In your circle");
     await people.handle("user-0");
-    assert.ok(field.textContent.includes("2 of 3 · Test Friend"),field.textContent);
+    assert.ok(field.textContent.includes("With Test Friend"),field.textContent);
     await people.handle("choose");
     out=await find("zzqxv",{status:200,body:{people:[],reasonCode:"noMatch",invite:{guestLink:true}}});
     assert.ok(out.textContent.includes("No account matches"),out.textContent);
@@ -232,7 +233,7 @@ test("Circles: create, invite, accept and leave; Pause hides a share and Resume 
         assert.ok(field.textContent.includes("Sharing paused. Nobody sees your location."),field.textContent);
         assert.ok(field.textContent.includes("Paused · nobody sees your location"),field.textContent);
         await people.handle("resume-0");
-        assert.ok(field.textContent.includes("Review sharing"),field.textContent);
+        assert.ok(field.textContent.includes("Share your location"),field.textContent);
         await people.handle("confirm");
         assert.equal(started,2);
         assert.ok(!field.textContent.includes("Paused ·"),field.textContent);
