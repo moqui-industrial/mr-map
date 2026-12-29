@@ -12,6 +12,10 @@
         stops all reads. -->
     <moqui.service.job.ServiceJob jobName="fill_MapCameraTiles" description="Read queued speed camera tiles from OpenStreetMap"
             serviceName="mr.map.MapRoadServices.fill#CameraTiles" cronExpression="30 * * * * ?" paused="N" transactionTimeout="600"/>
+    <!-- Lanes at turns and exit numbers: OpenStreetMap turn:lanes and motorway_junction by z12 tile, the same way
+        (mr_map_lane_overpass_url, else mr_map_hours_overpass_url); mr_map_lane_source=off stops all reads. -->
+    <moqui.service.job.ServiceJob jobName="fill_MapLaneTiles" description="Read queued lane tiles from OpenStreetMap"
+            serviceName="mr.map.MapRoadServices.fill#LaneTiles" cronExpression="45 * * * * ?" paused="N" transactionTimeout="600"/>
     <moqui.service.job.ServiceJob jobName="expire_MapRoadData" description="Expire road reports and delete old reports, speeds and votes"
             serviceName="mr.map.MapRoadServices.expire#RoadData" cronExpression="0 0/10 * * * ?" paused="N" transactionTimeout="600"/>
     <!-- Utah: the UDOT Traffic API (events: crashes, closures, road work). Free with a developer key from

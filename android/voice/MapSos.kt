@@ -331,6 +331,7 @@ class SosService : Service(), LocationListener {
         private const val NOTE = 7411
         const val RETRY_MS = 30_000L
         const val MAX_TRIES = 40
+        const val PRACTICE_MS = 120_000L
         @Volatile var instance: SosService? = null
         fun poke(c: Context, action: String) {
             val intent = Intent(c, SosService::class.java).setAction(action)
@@ -430,7 +431,12 @@ class SosService : Service(), LocationListener {
             "end" -> end()
             "resend" -> resend(force = true)
             else -> when {
-                !run.has("endedAt") -> { listen(); if (!run.has("text")) act("start") else schedule(run) }
+                // a practice the process did not live to end: it ends now, and texts nobody again
+                !run.has("endedAt") && run.optBoolean("practice") && System.currentTimeMillis() - run.optLong("startedAt") > PRACTICE_MS ->
+                    { run.put("endedAt", System.currentTimeMillis()); SosStore.save(this, run); settleAndStop() }
+                !run.has("endedAt") && !run.has("text") -> act("start")
+                // the first text went before the restart: the next fix must not send it again
+                !run.has("endedAt") -> { firstSent = true; listen(); schedule(run) }
                 // ended, with "I am safe" texts not sent yet: only those, never again the ones that went
                 pending(run) -> { safeSent = true; main.removeCallbacks(retry); main.postDelayed(retry, 1000) }
                 else -> finish()
@@ -471,7 +477,7 @@ class SosService : Service(), LocationListener {
         if (run.optString("mode") == "sms" && SosRun.canText(this)) Texts.sendAll(this, run, "sos")
         else SosRun.compose(this)
         schedule(run)
-        if (run.optBoolean("practice")) main.postDelayed({ if (SosStore.run(this)?.optString("batch") == run.optString("batch")) settleAndStop() }, 120_000)
+        if (run.optBoolean("practice")) main.postDelayed({ if (SosStore.run(this)?.optString("batch") == run.optString("batch")) settleAndStop() }, PRACTICE_MS)
     }
 
     private fun schedule(run: JSONObject) {

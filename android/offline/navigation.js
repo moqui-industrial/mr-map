@@ -64,7 +64,7 @@ window.walkGuide = (() => {
         return (point,accuracy)=>{
             if(!Number.isFinite(accuracy)||accuracy>30)return {status:"pause"};
             const {at,gap}=progress(route,point,previous);
-            if(gap>Math.max(25,accuracy*1.5))return {status:++misses>=3?"lost":"uncertain"};
+            if(gap>Math.max(18,accuracy*2))return {status:++misses>=2?"lost":"uncertain"};
             misses=0;
             if(at>previous+100 && (jump===null || Math.abs(at-jump)>25)){
                 jump=at;return {status:"uncertain"};
@@ -91,7 +91,9 @@ window.walkGuide = (() => {
     const generated=new Map();
     const waiting=new Map();
 
+    let miles=false;
     function meters(n){
+        if(miles && window.driveGuide)return driveGuide.words(n);
         const value=Math.max(1,Math.round(n));
         return value+(value===1?" meter":" meters");
     }
@@ -260,5 +262,5 @@ window.walkGuide = (() => {
         const clips=keys.map(k=>sounds?.[k]);
         if(audio)play([audio]);else if(clips.length && clips.every(Boolean))play(clips);
     }
-    return {turn,maneuvers,progress,tracker,enable,say,silence,reset,prepare,instruction,cueDistances,speakText};
+    return {units(on){miles=!!on;},turn,maneuvers,progress,tracker,enable,say,silence,reset,prepare,instruction,cueDistances,speakText};
 })();

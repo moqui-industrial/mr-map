@@ -147,7 +147,7 @@ test("Drop pins and search for springs without starting a download outside walki
     await window.startupFix.success({coords:{latitude:40.35,longitude:-111.905,accuracy:8}});
     await new Promise(requestAnimationFrame);
     const canvas=get("canvas"),capture=canvas.setPointerCapture;
-    const event={pointerId:1,clientX:195,clientY:342};
+    const event={pointerId:1,clientX:195,clientY:300};
     canvas.setPointerCapture=()=>{};
     // A long press drops a pin (a tap on an empty map closes the card): Android's WebView sends contextmenu.
     try{canvas.oncontextmenu({...event,preventDefault(){}});}finally{canvas.setPointerCapture=capture;}
@@ -212,8 +212,9 @@ test("Find a nearby retail branch across map boundaries before a distant offline
 test("Find a business outside the visible walking map by name and city with streaming off",async()=>{
     const get=s=>document.querySelector("#field "+s);
     get('[data-act="settings"]').click();
+    get('[data-act="set-offline"]').click();
     const toggle=get('[data-act="toggle-stream"]');
-    if(toggle.textContent.includes("On"))toggle.click();
+    if(toggle.getAttribute("aria-checked")==="true")toggle.click();
     assert.equal(localStorage.getItem("map.stream"),"off");
     const input=get("input");
     const search=async(text)=>{
@@ -294,6 +295,7 @@ test("Wide place searches cover the viewport without requesting every street til
 test("Use a saved walking network for an outside pin, reach the pin and keep guidance on the same map",async()=>{
     const field=document.getElementById("field"),get=s=>field.querySelector(s);
     const click=key=>get('[data-act="'+key+'"]').click();
+    localStorage.setItem("map.units","km");
     const wait=check=>new Promise(resolve=>{
         if(check())return resolve();
         const observer=new MutationObserver(()=>{if(check()){observer.disconnect();resolve();}});
@@ -322,7 +324,7 @@ test("Use a saved walking network for an outside pin, reach the pin and keep gui
         // The route reaches the pin with a marked straight leg, and Start is available at once.
         assert.ok(get('[data-act="guide"]'),get(".content").textContent);
         assert.ok(get(".content").textContent.includes("The last 80 m to "+name+" has no mapped path"),get(".content").textContent);
-        assert.ok(get("h2").textContent.includes("480 m"),get("h2").textContent);
+        assert.ok(get(".sum").textContent.includes("480 m"),get(".sum").textContent);
         Object.assign(walkGuide,{enable:async()=>{},prepare:()=>{},say:()=>{}});
         navigator.geolocation.watchPosition=()=>{watching=true;return 8;};
         navigator.geolocation.clearWatch=()=>{};

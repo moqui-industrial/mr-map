@@ -77,14 +77,14 @@ test("Directions come back without asking to save streets, and a stalled read en
         assert.ok(get('[data-act="guide"]'),get(".content").textContent);
         // The directions sheet: from and to, Swap, three modes with times, arrival, Start, Steps and Add stop.
         for(const act of ["mode-drive","mode-walk","mode-bike","trip-swap","steps","trip-stop"])assert.ok(get('[data-act="'+act+'"]'),act);
-        assert.ok(get(".content small").textContent.includes("Arrive"),get(".content small").textContent);
+        assert.ok(get(".sum").textContent.includes("Arrive"),get(".sum").textContent);
         await waitFor(()=>!/…/.test(get('[data-act="mode-drive"]')?.textContent||"…"));
         assert.ok(/\d+ min/.test(get('[data-act="mode-drive"]').textContent),get('[data-act="mode-drive"]').textContent);
         get('[data-act="mode-drive"]').click();
         assert.equal(get('[data-act="mode-drive"]').getAttribute("aria-selected"),"true");
-        assert.ok(get(".content small").textContent.startsWith("Drive · Arrive"),get(".content small").textContent);
+        assert.ok(get("h2").textContent==="Drive" && get(".sum").textContent.includes("Arrive"),get(".content").textContent);
         // 3.3 km at 28 km/h on residential streets, with turn costs: about 7 min.
-        assert.ok(/^[5-9] min/.test(get("h2").textContent),get("h2").textContent);
+        assert.ok(/^[5-9] min/.test(get(".sum b").textContent),get(".sum").textContent);
         get('[data-act="steps"]').click();
         assert.ok(get(".content .item .icon"));
         get('[data-act="close"]')?.click();
@@ -118,6 +118,7 @@ test("Start warns when the route leaves the downloaded maps and downloads the mi
         get('[data-act="cancel-start"]')?.click();get('[data-act="close"]')?.click();
         input.value=LAT+", "+LON2;input.dispatchEvent(new Event("input"));get('[data-act="pick0"]').click();get('[data-act="directions"]').click();
         await waitFor(()=>get('[data-act="guide"]') || /Could not/.test(get("h2")?.textContent||""));
+        await waitFor(()=>/\d+ min/.test(get('[data-act="mode-walk"]')?.textContent||""));
         get('[data-act="mode-walk"]')?.click();
         // the streets came from streamed tiles, not a download: Start names what is missing and offers it
         get('[data-act="guide"]').click();

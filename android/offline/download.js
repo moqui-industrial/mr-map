@@ -1,3 +1,39 @@
+// Every read of a public map file goes through one queue: the phone reads 20 at a time and refuses more, and a refused
+// tile was a hole in the map or a search that "did not answer". Two askers of the same bytes share one read. A read
+// whose signal is aborted before its turn is never made.
+window.mapReader=(()=>{
+    const made=new WeakMap(),most=20;
+    function queue(raw){
+        let busy=0;const wait=[],open=new Map();
+        const next=()=>{
+            while(busy<most && wait.length){
+                // Six of the places stay free for the tiles of the map on the screen.
+                if(busy>=most-6 && !wait[0].signals.some(Boolean))return;
+                const job=wait.shift();
+                if(job.signals.every(s=>s?.aborted)){open.delete(job.key);job.reject(new DOMException("Not needed any more","AbortError"));continue;}
+                busy++;
+                Promise.resolve().then(()=>raw(...job.args)).then(job.resolve,job.reject).finally(()=>{busy--;open.delete(job.key);next();});
+            }
+        };
+        return (url,start,end,signal)=>{
+            const args=start===undefined?[url]:[url,start,end],key=args.join("|"),same=open.get(key);
+            if(same){same.signals.push(signal);return same.promise;}
+            const job={args,key,signals:[signal]};
+            job.promise=new Promise((resolve,reject)=>{job.resolve=resolve;job.reject=reject;});
+            open.set(key,job);
+            // A tile of the map on the screen (it has a signal) goes before the reads of a route or a search.
+            if(signal)wait.unshift(job);else wait.push(job);
+            next();
+            return job.promise;
+        };
+    }
+    return ()=>{
+        const raw=window.moquiDesktop?.packages?.overture;
+        if(!raw)return undefined;
+        if(!made.has(raw))made.set(raw,queue(raw));
+        return made.get(raw);
+    };
+})();
 // Overture GeoParquet is organized by spatial row groups. Read only overlapping groups.
 window.areaDownload=(()=>{
     const release="2026-11-18.0";
@@ -217,7 +253,7 @@ window.areaDownload=(()=>{
         for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
         return out;
     }
-    async function download({name,lat,lon,km=3,signal,progress,streetsOnly=false,read=window.moquiDesktop?.packages?.overture}){
+    async function download({name,lat,lon,km=3,signal,progress,streetsOnly=false,read=window.mapReader?.()}){
         if(!read)throw Error("This Android version cannot download street data.");
         const area=create(name,lat,lon,km);
         const {parquetMetadataAsync,parquetReadObjects,compressors}=window.regionReader;

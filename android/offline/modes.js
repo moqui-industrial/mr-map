@@ -149,10 +149,11 @@ window.modeRouter = (() => {
     // One graph for all three modes from the tile pieces. `project(lat, lon)` gives the map's local metres.
     // What a piece's attributes give its edges, once per tile feature (the pieces of a feature share its attributes, and
     // streetStream.trip builds the graph several times): access per mode, speeds, turn bans and the driver's facts.
-    const derived = new WeakMap();
-    function derive(props) {
+    const allDerived = new WeakMap(), carDerived = new WeakMap(), shut = {mask: 0, destination: false};
+    function derive(props, only) {
+        const derived = only === modes ? allDerived : carDerived;
         if (derived.has(props)) return derived.get(props);
-        const rules = Object.fromEntries(modes.map(m => [m, access(props, m)]));
+        const rules = Object.fromEntries(modes.map(m => [m, only.includes(m) ? access(props, m) : shut]));
         let info = null;
         if (modes.some(m => rules[m].mask)) {
             const bans = [];
@@ -162,7 +163,7 @@ window.modeRouter = (() => {
                 bans.push([props.id + "|" + (when.heading === "backward" ? 2 : when.heading === "forward" ? 1 : 3), seq[0].segment_id]);
             }
             const name = parse(props.names)?.primary || props["@name"] || props.class || "";
-            info = {bans, speeds: Object.fromEntries(modes.map(m => [m, speed(props, m)])),
+            info = {bans, speeds: Object.fromEntries(only.map(m => [m, speed(props, m)])),
                 edge: {name, seg: props.id || "", cls: props.class || "unknown", rules, posted: posted(props), ...facts(props), ...signs(props)}};
         }
         derived.set(props, info);
@@ -170,7 +171,8 @@ window.modeRouter = (() => {
     }
     // Each node keeps its tile-grid key and its place in degrees; `border` holds the nodes where a road leaves the
     // tiles read so far (a tile-edge key that only one piece uses), for the tile choice in streetStream.trip.
-    function build(pieces, project) {
+    // `only`: the modes the graph is for; a drive's graph (["drive"]) skips the rules and speeds of the others.
+    function build(pieces, project, only = modes) {
         const uses = new Map(), pieceUses = new Map();
         for (const p of pieces) p.keys.forEach((k, i) => uses.set(k, (uses.get(k) || 0) + (i === 0 || i === p.keys.length - 1 ? 2 : 1)));
         for (const p of pieces) for (const k of [p.keys[0], p.keys.at(-1)]) if (k.startsWith("e:")) pieceUses.set(k, (pieceUses.get(k) || 0) + 1);
@@ -178,7 +180,7 @@ window.modeRouter = (() => {
         const node = (key, xy, deg) => { if (!nodes.has(key)) { nodes.set(key, points.length); points.push(xy); keys.push(key); places.push(deg); } return nodes.get(key); };
         const edges = [], banned = new Map();
         for (const p of pieces) {
-            const props = p.props, info = derive(props);
+            const props = p.props, info = derive(props, only);
             if (!info) continue;
             // The projected points, kept on the piece while its points stay the same (trip builds several times).
             if (p.xyFor !== project || p.xy?.length !== p.coords.length) { p.xy = p.coords.map(([lon, lat]) => project(lat, lon)); p.xyFor = project; }
@@ -211,7 +213,7 @@ window.modeRouter = (() => {
         const border = new Set();
         for (const [k, n] of pieceUses) if (n === 1 && nodes.has(k)) border.add(nodes.get(k));
         // The fastest way of each mode in this graph, for the A* heuristic (traffic only makes ways slower).
-        const top = Object.fromEntries(modes.map(m => [m, edges.reduce((v, e) => e.rules[m].mask ? Math.max(v, e.speeds[m]) : v, 1)]));
+        const top = Object.fromEntries(only.map(m => [m, edges.reduce((v, e) => e.rules[m].mask ? Math.max(v, e.speeds[m]) : v, 1)]));
         return {edges, points, banned, keys, places, at, border, top};
     }
     function heading(a, b) { return Math.atan2(b[1] - a[1], b[0] - a[0]); }
@@ -225,17 +227,24 @@ window.modeRouter = (() => {
         const s = x.shape || x.edge.shape;
         return x.shape || x.forward ? [s[0], s[Math.min(1, s.length - 1)]] : [s.at(-1), s[Math.max(0, s.length - 2)]];
     }
+    // The heading a way ends with and starts with; a directed way of the graph keeps them (a long search asks often).
+    const endsAt = x => { if (x.out !== undefined) return x.out; const [a, b] = lastTwo(x), v = heading(a, b); if (!x.shape) x.out = v; return v; };
+    const startsAt = x => { if (x.into !== undefined) return x.into; const [a, b] = firstTwo(x), v = heading(a, b); if (!x.shape) x.into = v; return v; };
     function angle(prev, next) {
-        const [p0, p1] = lastTwo(prev), [n0, n1] = firstTwo(next);
-        const d = heading(n0, n1) - heading(p0, p1);
-        return Math.atan2(Math.sin(d), Math.cos(d)) * 180 / Math.PI;
+        let d = startsAt(next) - endsAt(prev);
+        if (d > Math.PI) d -= 2 * Math.PI; else if (d <= -Math.PI) d += 2 * Math.PI;
+        return d * 180 / Math.PI;
     }
     // The closest point of a usable edge: the edge, its segment index, the fraction and the gap in metres.
     function snap(graph, mode, pin, limit, root = null) {
         const parts = root === null ? null : components(graph, mode);
         let best = null;
+        const px = pin[0], py = pin[1];
         for (const e of graph.edges) {
             if (!e.rules[mode].mask) continue;
+            // An edge farther than its own length and the best gap cannot be closer.
+            const s = e.shape[0], reach = e.length + (best ? best.gap : limit);
+            if (Math.abs(s[0] - px) > reach || Math.abs(s[1] - py) > reach) continue;
             if (parts && parts.of(e) !== root) continue;
             for (let i = 1; i < e.shape.length; i++) {
                 const a = e.shape[i - 1], b = e.shape[i], dx = b[0] - a[0], dy = b[1] - a[1], q = dx * dx + dy * dy;
@@ -382,21 +391,27 @@ window.modeRouter = (() => {
         const out = new Map();
         for (const e of graph.edges) {
             const m = e.rules[mode].mask, t = e.length / (edgeSpeed(e, mode, opts) / 3.6);
-            if (m & 1) { if (!out.has(e.a)) out.set(e.a, []); out.get(e.a).push([e.b, t]); }
-            if (m & 2) { if (!out.has(e.b)) out.set(e.b, []); out.get(e.b).push([e.a, t]); }
+            if (m & 1) { if (!out.has(e.a)) out.set(e.a, []); out.get(e.a).push([e.b, t, e]); }
+            if (m & 2) { if (!out.has(e.b)) out.set(e.b, []); out.get(e.b).push([e.a, t, e]); }
         }
-        const S = split(start), v = edgeSpeed(start.e, mode, opts) / 3.6, best = new Map(), heap = [];
+        const S = split(start), v = edgeSpeed(start.e, mode, opts) / 3.6, best = new Map(), by = new Map(), heap = [];
         const push = (c, n) => { heap.push([c, n]); for (let i = heap.length - 1; i > 0;) { const j = (i - 1) >> 1; if (heap[j][0] <= heap[i][0]) break; [heap[i], heap[j]] = [heap[j], heap[i]]; i = j; } };
         const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; for (let i = 0;;) { const l = 2 * i + 1, r = l + 1; let m = i;
             if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[i], heap[m]] = [heap[m], heap[i]]; i = m; } } return top; };
         const mask = start.e.rules[mode].mask;
+        by.set(start.e.a, start.e); by.set(start.e.b, start.e);
         if (mask & 1) { best.set(start.e.b, S.la / v); push(S.la / v, start.e.b); }
         if (mask & 2) { const c = S.lb / v; if (c < (best.get(start.e.a) ?? Infinity)) { best.set(start.e.a, c); push(c, start.e.a); } }
         const cap = opts.maxSeconds ?? 3600;
         while (heap.length) {
             const [c, n] = pop();
             if (c > (best.get(n) ?? Infinity) || c > cap) continue;
-            for (const [m, t] of out.get(n) || []) if (c + t < (best.get(m) ?? Infinity)) { best.set(m, c + t); push(c + t, m); }
+            const came = by.get(n);
+            for (const [m, t, e] of out.get(n) || []) {
+                // The wait at the junction and a mean turn (5 s) onto another street, as in a route.
+                const k = c + t + junction(graph, mode, came, e, n) + (mode === "drive" && came && came.name !== e.name ? 5 : 0);
+                if (k < (best.get(m) ?? Infinity)) { best.set(m, k); by.set(m, e); push(k, m); }
+            }
         }
         return targets.map(p => {
             const s = near(p);
@@ -430,9 +445,10 @@ window.modeRouter = (() => {
         if (!start) return {seconds: Infinity, open: [], visited: 0};
         const out = directed(graph, mode), points = graph.points, top = Math.min(topSpeeds[mode], graph.top?.[mode] || topSpeeds[mode]) / 3.6;
         const h = node => Math.hypot(points[node][0] - to[0], points[node][1] - to[1]) / top;
-        const g = new Map(), heap = [], open = [];
+        const g = new Float64Array(points.length).fill(Infinity), heap = [], open = [];
         // `opts.bound`: the time of a real route (with turns and waits) found on these ways; nothing slower is open.
-        let best = opts.bound ?? Infinity, visited = 0;
+        // `opts.slack`: how much longer a real route is than the way found here; then the first end reached sets the bound.
+        let best = opts.bound ?? Infinity, end = Infinity, visited = 0;
         const push = (c, node) => {
             heap.push([c + h(node), c, node]);
             for (let i = heap.length - 1; i > 0;) { const j = (i - 1) >> 1; if (heap[j][0] <= heap[i][0]) break; [heap[i], heap[j]] = [heap[j], heap[i]]; i = j; }
@@ -445,24 +461,24 @@ window.modeRouter = (() => {
             return first;
         };
         const S = split(start), v = edgeSpeed(start.e, mode, opts) / 3.6, mask = start.e.rules[mode].mask;
-        if (mask & 1) { g.set(start.e.b, S.la / v); push(S.la / v, start.e.b); }
-        if (mask & 2 && S.lb / v < (g.get(start.e.a) ?? Infinity)) { g.set(start.e.a, S.lb / v); push(S.lb / v, start.e.a); }
+        if (mask & 1) { g[start.e.b] = S.la / v; push(S.la / v, start.e.b); }
+        if (mask & 2 && S.lb / v < g[start.e.a]) { g[start.e.a] = S.lb / v; push(S.lb / v, start.e.a); }
         const reached = [];
         while (heap.length) {
             const [f, c, node] = pop();
-            if (c > g.get(node)) continue;
+            if (c > g[node]) continue;
             if (f >= best) break;
             visited++;
             const left = Math.hypot(points[node][0] - to[0], points[node][1] - to[1]);
-            if (left <= 300 && opts.bound === undefined) best = Math.min(best, c + left / 5);
+            if (left <= 300) { end = Math.min(end, c + left / 5); if (opts.bound === undefined) best = Math.min(best, end * (opts.slack || 1)); }
             if (graph.border?.has(node)) reached.push({node, f});
             for (const d of out.get(node) || []) {
                 const t = c + d.edge.length / (edgeSpeed(d.edge, mode, opts) / 3.6);
-                if (t < (g.get(d.to) ?? Infinity)) { g.set(d.to, t); push(t, d.to); }
+                if (t < g[d.to]) { g[d.to] = t; push(t, d.to); }
             }
         }
         for (const r of reached) if (r.f < best) open.push(r);
-        return {seconds: best, open, visited};
+        return {seconds: best, end, open, visited};
     }
     // The closest points of up to two other usable edges of one network part, closest first.
     function nearby(graph, mode, pin, limit, skip, root) {
@@ -486,6 +502,7 @@ window.modeRouter = (() => {
             out.get(d.from).push(d);
         };
         for (const e of graph.edges) { const m = e.rules[mode].mask; if (m & 1) add(e, true); if (m & 2) add(e, false); }
+        out.count = list.length;
         return graph.directed[mode] = out;
     }
     // The points of a directed way in travel order.
@@ -501,7 +518,8 @@ window.modeRouter = (() => {
         const top = Math.min(topSpeeds[mode], graph.top?.[mode] || topSpeeds[mode]) / 3.6, goal = end.point, points = graph.points;
         const h = opts.heuristic === false ? () => 0 : node => Math.hypot(points[node][0] - goal[0], points[node][1] - goal[1]) / top;
         const T = split(end);
-        const best = new Map(), prev = new Map(), heap = [];
+        // Costs by the number of the directed way; the few starts have their own numbers after them.
+        const total = graph.directed[mode].count, costs = new Float64Array(total + 16).fill(Infinity), prev = new Array(total + 16), heap = [];
         let visited = 0;
         // Heap of [f, g, directed way]: f = g + h(to).
         const push = (g, d) => {
@@ -523,7 +541,7 @@ window.modeRouter = (() => {
         };
         // The cost of going from one way to the next at a node: the turn and the expected wait at the junction.
         const transition = (d, n, node) => turnCost(mode, d, n) + junction(graph, mode, d.edge, n.edge, node);
-        let finish = null, seedId = -1;
+        let finish = null, seedId = total;
         const mEnd = end.e.rules[mode].mask;
         for (const start of starts) {
             const S = split(start), m0 = start.e.rules[mode].mask, extra = starts.length > 1 ? start.gap / 4 : 0;
@@ -542,14 +560,14 @@ window.modeRouter = (() => {
             if (m0 & 1) seeds.push({to: start.e.b, shape: S.after, length: S.la, edge: start.e, forward: true});
             if (m0 & 2) seeds.push({to: start.e.a, shape: S.before.slice().reverse(), length: S.lb, edge: start.e, forward: false});
             for (const s of seeds) {
-                const real = s.length / speedOf(s.edge), d = {...s, id: seedId--, real, start};
+                const real = s.length / speedOf(s.edge), d = {...s, id: seedId++, real, start};
                 const cost = real + extra + against(s.shape);
-                best.set(d.id, cost); prev.set(d.id, null); push(cost, d);
+                costs[d.id] = cost; prev[d.id] = null; push(cost, d);
             }
         }
         while (heap.length) {
             const [f, cost, d] = pop();
-            if (cost > best.get(d.id)) continue;
+            if (cost > costs[d.id]) continue;
             if (finish && f >= finish.cost) break;
             visited++;
             // Reaching the end edge: finish along it to the snapped point.
@@ -560,15 +578,17 @@ window.modeRouter = (() => {
                 const total = cost + wait + length / speedOf(end.e);
                 if (!finish || total < finish.cost) finish = {cost: total, d, tail, length, wait};
             }
-            for (const n of out.get(d.to) || []) {
-                if (avoided(n.edge, opts.avoid) && n.edge !== end.e) continue;
-                if (mode === "drive" && d.edge) {
-                    const ban = graph.banned.get(d.edge.seg + "|" + (d.forward ? 1 : 2)) || graph.banned.get(d.edge.seg + "|3");
-                    if (ban?.has(n.edge.seg) && n.edge.seg !== d.edge.seg) continue;
-                    if (n.edge === d.edge) continue;
-                }
-                const next = cost + transition(d, n, d.to) + realOf(n) * factor(n.edge);
-                if (next < (best.get(n.id) ?? Infinity)) { best.set(n.id, next); prev.set(n.id, d); push(next, n); }
+            const ways = out.get(d.to);
+            if (!ways) continue;
+            const ban = mode === "drive" && graph.banned.size ? graph.banned.get(d.edge.seg + "|" + (d.forward ? 1 : 2)) || graph.banned.get(d.edge.seg + "|3") : null;
+            for (const n of ways) {
+                // Without the wait at the junction it is already too late: no need to work the wait out.
+                const least = cost + realOf(n) * factor(n.edge);
+                if (least >= costs[n.id]) continue;
+                if (opts.avoid && avoided(n.edge, opts.avoid) && n.edge !== end.e) continue;
+                if (mode === "drive" && (n.edge === d.edge || (ban && ban.has(n.edge.seg) && n.edge.seg !== d.edge.seg))) continue;
+                const next = least + transition(d, n, d.to);
+                if (next < costs[n.id] && !(finish && next + h(n.to) >= finish.cost)) { costs[n.id] = next; prev[n.id] = d; push(next, n); }
             }
         }
         if (!finish) return null;
@@ -577,8 +597,8 @@ window.modeRouter = (() => {
         const legs = [{shape: finish.tail, length: finish.length, name: end.e.name, time: finish.length / speedOf(end.e), edge: end.e, wait: finish.wait,
             fork: mode === "drive" ? fork(finish.d, {edge: end.e, from: finish.d.to, shape: finish.tail}) : null}];
         let first = null;
-        for (let d = finish.d; d; d = prev.get(d.id)) {
-            const p = prev.get(d.id);
+        for (let d = finish.d; d; d = prev[d.id]) {
+            const p = prev[d.id];
             legs.push({shape: shapeOf(d), length: d.length, name: d.edge.name, time: d.real ?? realOf(d), edge: d.edge, wait: p ? transition(p, d, d.from) : 0,
                 fork: p && mode === "drive" ? fork(p, d) : null});
             first = d;
@@ -686,6 +706,50 @@ window.modeRouter = (() => {
         for (let i = 1; i < steps.length; i++) steps[i - 1].metres = steps[i].offset - steps[i - 1].offset;
         if (steps.length) steps.at(-1).metres = metres - steps.at(-1).offset;
         if (steps[0]) steps[0].label = {drive: "Start driving", bike: "Start cycling", walk: "Start walking"}[mode];
+        const pointAt = d => {
+            let along = 0;
+            for (let i = 1; i < line.length; i++) {
+                const len = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+                if (along + len >= d) { const t = len ? (d - along) / len : 0; return [line[i - 1][0] + t * (line[i][0] - line[i - 1][0]), line[i - 1][1] + t * (line[i][1] - line[i - 1][1])]; }
+                along += len;
+            }
+            return line.at(-1);
+        };
+        // The turn in degrees from the road `back` metres before `from` to the road `on` metres after `to` (right is positive).
+        const at0 = o => parts.find(p => o >= p.offset && o < p.offset + p.length);
+        const bend = (from, to, back = 35, on = 35) => {
+            const a = pointAt(Math.max(0, from - back)), b = pointAt(from), c = pointAt(to), e = pointAt(Math.min(metres, to + on));
+            const d = heading(c, e) - heading(a, b);
+            return Math.atan2(Math.sin(d), Math.cos(d)) * 180 / Math.PI;
+        };
+        if (mode === "drive") {
+            // One junction, one instruction: "keep right, keep left, turn left" within 30 m (a divided road, a slip lane) is
+            // the one real turn. Two real turns (a jog across a street) stay two.
+            const out = [];
+            for (let i = 0; i < steps.length;) {
+                let j = i;
+                while (i && j + 1 < steps.length && steps[j + 1].offset - steps[j].offset < 30) j++;
+                const group = steps.slice(i, j + 1), real = group.filter(s => s.cue === "left" || s.cue === "right");
+                if (group.length > 1 && real.length <= 1 && !group.some(s => s.forkExit || at0(s.offset + 1)?.highway || at0(s.offset - 1)?.highway)) {
+                    const d = bend(group[0].offset, group.at(-1).offset), name = group.at(-1).name;
+                    if (Math.abs(d) >= 25 && Math.abs(d) < 155) {
+                        const s = real[0] || group[0], sharp = Math.abs(d) > 50;
+                        out.push({...s, name, cue: sharp ? d > 0 ? "right" : "left" : d > 0 ? "slightRight" : "slightLeft", label: sharp ? d > 0 ? "Turn right" : "Turn left" : "", fork: !sharp && group.some(s => s.fork)});
+                    } else if (Math.abs(d) >= 155) out.push(...group);
+                } else out.push(...group);
+                i = j + 1;
+            }
+            steps = out;
+            // "Keep right" for a square turn (the first metres of the new road leave at a small angle): it is a turn.
+            for (const s of steps) {
+                if (!s.offset || (s.cue !== "slightRight" && s.cue !== "slightLeft")) continue;
+                const d = bend(s.offset, s.offset);
+                if (Math.abs(d) < 60 || Math.abs(d) > 150 || at0(s.offset - 1)?.highway) continue;
+                s.cue = d > 0 ? "right" : "left"; s.label = d > 0 ? "Turn right" : "Turn left"; s.fork = s.forkExit = false;
+            }
+            for (let i = 1; i < steps.length; i++) steps[i - 1].metres = steps[i].offset - steps[i - 1].offset;
+            if (steps.length) steps.at(-1).metres = metres - steps.at(-1).offset;
+        }
         const at = o => parts.find(p => o >= p.offset && o < p.offset + p.length) || parts.at(-1);
         for (const s of steps) {
             const after = at(s.offset + 1), before = s.offset > 1 ? at(s.offset - 1) : null;
@@ -697,15 +761,6 @@ window.modeRouter = (() => {
         }
         // A "turn" that the road's own shape makes (a kink where tile pieces join, a short jog) is no turn: compare the
         // direction 40 m before and 40 m after it on the route, and keep only real turns.
-        const pointAt = d => {
-            let along = 0;
-            for (let i = 1; i < line.length; i++) {
-                const len = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
-                if (along + len >= d) { const t = len ? (d - along) / len : 0; return [line[i - 1][0] + t * (line[i][0] - line[i - 1][0]), line[i - 1][1] + t * (line[i][1] - line[i - 1][1])]; }
-                along += len;
-            }
-            return line.at(-1);
-        };
         steps = steps.filter((s, i) => {
             if (!i || mode !== "drive" || s.exit || s.merge || s.fork || s.offset < 40 || s.offset > metres - 40) return true;
             const a = pointAt(s.offset - 40), b = pointAt(s.offset), c = pointAt(s.offset + 40);
@@ -730,5 +785,5 @@ window.modeRouter = (() => {
         return {mode, line, metres, segments: mode === "drive" ? parts.filter(p => p.edge && p.length > 0).map(p => p.edge) : [], seconds, freeSeconds: free, traffic, parts, via, tolls: parts.some(p => p.toll), unpaved: parts.some(p => p.unpaved),
             highways: parts.some(p => p.highway), steps, startGap: start.gap, endGap: end.gap, incomplete: false};
     }
-    return {build, route, routes, times, frontier, access, speed, junction, carSpeeds, bikeSpeeds, topSpeeds, generic};
+    return {laneList, build, route, routes, times, frontier, access, speed, junction, carSpeeds, bikeSpeeds, topSpeeds, generic};
 })();

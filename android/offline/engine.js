@@ -615,5 +615,21 @@
         return {query,number:parts[1],road:parts[2],word};
     }
     const isAddress=text=>!!addressKey(text);
-    window.localMap = {coordinates,retailMatches,projection,distance,index,fold,category,states,placeMatcher,springMatcher,addressKey,isAddress,canonical};
+    // A postal record as North American mail writes it: "451 S State St #2", "Salt Lake City, UT 84111".
+    const shorts=new Map([...expansions].map(([k,v])=>[v,k]));
+    const capital=w=>/^\d+(st|nd|rd|th)$/.test(w)?w:w.length<3 && directions.has(expansions.get(w))?w.toUpperCase():w.charAt(0).toUpperCase()+w.slice(1);
+    function addressLabel({road,number,unit}){
+        const words=road.split(" ");
+        const short=words.map((w,i)=>{
+            const s=shorts.get(w);
+            if(!s || words.length<2)return capital(w);
+            // a direction is short at the ends; a street word only at the end ("Park Avenue Place" → "Park Avenue Pl")
+            if(directions.has(w) || /^(north|south)(east|west)$/.test(w))return i===0 || i===words.length-1?s.toUpperCase():capital(w);
+            const last=words.length-1-(directions.has(words.at(-1)) || /^(north|south)(east|west)$/.test(words.at(-1))?1:0);
+            return i===last && i>0?capital(s):capital(w);
+        }).join(" ");
+        return number.toUpperCase()+" "+short+(unit?" #"+unit.toUpperCase():"");
+    }
+    const localityLabel=({city,state,zip})=>[city.split(" ").map(capital).join(" "),[state.toUpperCase(),zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    window.localMap = {coordinates,retailMatches,projection,distance,index,fold,category,states,placeMatcher,springMatcher,addressKey,isAddress,canonical,addressLabel,localityLabel};
 })();

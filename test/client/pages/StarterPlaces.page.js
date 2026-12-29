@@ -154,7 +154,7 @@ test("A street address from a zoomed-out view: found around the person, the map 
     for(let i=0;i<9;i++)(()=>{const c=document.querySelector("#field canvas");c.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:c.clientWidth/2,clientY:c.clientHeight*.44,cancelable:true}));})();
     reads=[];
     submit("123 s main rd");
-    await waitFor(()=>get("h2")?.textContent==="South Main Road 123");
+    await waitFor(()=>get("h2")?.textContent==="123 S Main Rd");
     assert.ok(get('[data-act="directions"]'));
     assert.ok(!/smaller area|Move or zoom/.test(field.textContent));
     // 1.5 and 4 km squares hold only the other street; the 10 km square has the exact address.
@@ -165,7 +165,7 @@ test("A street address from a zoomed-out view: found around the person, the map 
 test("Without the exact number, the nearest number on that street",async()=>{
     get('[data-act="close"]')?.click();
     submit("125 S Main Road");
-    await waitFor(()=>get("h2")?.textContent==="South Main Road 123" && status().startsWith("Nearest match on this street"));
+    await waitFor(()=>get("h2")?.textContent==="123 S Main Rd" && status().startsWith("Nearest match on this street"));
     assert.ok(!/smaller area|Move or zoom/.test(field.textContent));
 });
 

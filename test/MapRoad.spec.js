@@ -165,6 +165,57 @@ feature("Traffic from HERE through the server: its flows along the route ahead, 
         Number(shared.used.callCount) == 1
     }
 })
+feature("Lanes and exit numbers from OpenStreetMap: a missing tile is queued once; a Ready tile answers the ways along the route", {
+    when() {
+        const lane = ec.resource.script("component://mr-map/service/mr/map/MapLane.js")
+        const geometry = [{lat: -0.5, lon: 20.505}, {lat: -0.5, lon: 20.508}]
+        shared.laneRows = lane.rowsOf({elements: [
+            {type: "way", id: 1, tags: {highway: "primary", oneway: "yes", "turn:lanes": "left|through|through;right"}, geometry},
+            {type: "way", id: 2, tags: {highway: "primary", "turn:lanes": "left|through"}, geometry},
+            {type: "way", id: 3, tags: {highway: "primary", "turn:lanes:backward": "left|<b>"}, geometry},
+            {type: "way", id: 4, tags: {highway: "primary", "turn:lanes:forward": "left|right"}, geometry: [{lat: -0.52, lon: 20.52}, {lat: -0.52, lon: 20.53}]},
+            {type: "node", id: 5, lat: -0.5, lon: 20.506, tags: {highway: "motorway_junction", ref: "315A;315B"}}]})
+        shared.laneKeys = lane.tileKeys([[-0.5, 20.5], [-0.5, 20.51]])
+        shared.laneQuery = lane.query([20.39, -0.71, 20.75, -0.35])
+        const ask = who => hit(who, "roadLanes", {route: "-0.5,20.5;-0.5,20.51"}, "post")
+        shared.laneOut = hit(null, "roadLanes", {route: "-0.5,20.5;-0.5,20.51"}, "post")
+        shared.laneFirst = ask("map.road.one")
+        ask("map.road.two")
+        shared.laneBad = hit("map.road.one", "roadLanes", {route: "x"}, "post")
+        ec.artifactExecution.disableAuthz()
+        shared.laneQueued = ec.entity.find("mr.map.MapLaneTile").condition("tileKey", shared.laneKeys[0]).list().length
+        const t = ec.entity.find("mr.map.MapLaneTile").condition("tileKey", shared.laneKeys[0]).one()
+        t.set("statusId", "Ready"); t.set("rowsJson", JSON.stringify(shared.laneRows)); t.set("fetchedDate", new Date()); t.update()
+        ec.artifactExecution.enableAuthz()
+        shared.laneReady = ask("map.road.one")
+    },
+    then() {
+        shared.laneRows.ways.length == 2 && shared.laneRows.ways[0][0] == "left|through|through;right" && shared.laneRows.exits[0][2] == "315A"
+        shared.laneQuery.includes('way["highway"]["turn:lanes"]') && shared.laneQuery.includes("motorway_junction")
+        shared.laneKeys.length == 1 && shared.laneKeys[0].startsWith("12/")
+        shared.laneOut.status == 401 || shared.laneOut.errors.includes("Authentication required")
+        shared.laneFirst.status == 200 && shared.laneFirst.json.pending.length == 1 && shared.laneFirst.json.ways.length == 0
+        shared.laneQueued == 1
+        shared.laneBad.json.error.code == "badRoute"
+        shared.laneReady.json.ways.length == 1 && shared.laneReady.json.exits.length == 1 && shared.laneReady.json.pending.length == 0
+    }
+})
+feature("Transit: off until the server names its operator; an answer keeps the times, the lines and the walks", {
+    when() {
+        const transit = ec.resource.script("component://mr-map/service/mr/map/MapTransit.js")
+        shared.transitOut = hit(null, "transitPlan", {from: "-0.5,20.5", to: "-0.4,20.5"}, "post")
+        shared.transitOff = hit("map.road.one", "transitPlan", {from: "-0.5,20.5", to: "-0.4,20.5"}, "post")
+        shared.slim = transit.slim({itineraries: [{startTime: "2026-03-04T08:00:00Z", endTime: "2026-03-04T08:30:00Z", duration: 1800, transfers: 0, legs: [
+            {mode: "WALK", duration: 240, distance: 300, startTime: "2026-03-04T08:00:00Z", endTime: "2026-03-04T08:04:00Z", legGeometry: {points: "??", precision: 6}},
+            {mode: "BUS", routeShortName: "200", headsign: "Harbor <b>", routeColor: "2eb566", duration: 1080, from: {name: "Hill"}, to: {name: "Quay"}, intermediateStops: [{}, {}], legGeometry: {points: "??", precision: 6}}]}, {legs: []}]})
+    },
+    then() {
+        shared.transitOut.status == 401 || shared.transitOut.errors.includes("Authentication required")
+        shared.transitOff.json.error.code == "notSetUp"
+        shared.slim.length == 1 && shared.slim[0].legs.length == 2
+        shared.slim[0].legs[1].name == "200" && shared.slim[0].legs[1].color == "#2eb566" && shared.slim[0].legs[1].stops == 3 && !shared.slim[0].legs[1].headsign.includes("<")
+    }
+})
 feature("Speed cameras from OpenStreetMap: a missing tile is queued once; a Ready tile answers its cameras as feed reports", {
     when() {
         const road = ec.resource.script("component://mr-map/service/mr/map/MapRoad.js")

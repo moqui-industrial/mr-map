@@ -1,5 +1,5 @@
 diff --git a/crates/moqui-client-tauri/src/commands.rs b/crates/moqui-client-tauri/src/commands.rs
-index cead19e08..f11a660a4 100644
+index cead19e080..f11a660a46 100644
 --- a/crates/moqui-client-tauri/src/commands.rs
 +++ b/crates/moqui-client-tauri/src/commands.rs
 @@ -124,6 +124,13 @@ pub fn state_json(state: &ClientState) -> Value {
@@ -17,7 +17,7 @@ index cead19e08..f11a660a4 100644
          .as_str()
          .and_then(|id| moqui_lib::sync::lock(&state.notice).remove(id));
 diff --git a/crates/moqui-client-tauri/src/lib.rs b/crates/moqui-client-tauri/src/lib.rs
-index ae6732b04..145bf855f 100644
+index ae6732b045..145bf855f6 100644
 --- a/crates/moqui-client-tauri/src/lib.rs
 +++ b/crates/moqui-client-tauri/src/lib.rs
 @@ -41,6 +41,7 @@ pub mod lan;
@@ -30,7 +30,7 @@ index ae6732b04..145bf855f 100644
  pub mod sockets;
 diff --git a/crates/moqui-client-tauri/src/saved.rs b/crates/moqui-client-tauri/src/saved.rs
 new file mode 100644
-index 000000000..4a67eab76
+index 0000000000..4a67eab76a
 --- /dev/null
 +++ b/crates/moqui-client-tauri/src/saved.rs
 @@ -0,0 +1,237 @@
@@ -272,7 +272,7 @@ index 000000000..4a67eab76
 +    }
 +}
 diff --git a/crates/moqui-client-tauri/src/scheme.rs b/crates/moqui-client-tauri/src/scheme.rs
-index 830fca9bb..4d5dbb633 100644
+index 830fca9bb3..4d5dbb6331 100644
 --- a/crates/moqui-client-tauri/src/scheme.rs
 +++ b/crates/moqui-client-tauri/src/scheme.rs
 @@ -41,7 +41,7 @@ use moqui_client::proxy::{header, Request, Upstream};
@@ -455,7 +455,7 @@ index 830fca9bb..4d5dbb633 100644
  
  /// A file of an offline map package on the device for the shell's page `label` (`moqui_client::packages::serve`): one
 diff --git a/crates/moqui-client-tauri/src/scheme_tests.rs b/crates/moqui-client-tauri/src/scheme_tests.rs
-index f6690cbf0..d84ae72d1 100644
+index f6690cbf08..d84ae72d1e 100644
 --- a/crates/moqui-client-tauri/src/scheme_tests.rs
 +++ b/crates/moqui-client-tauri/src/scheme_tests.rs
 @@ -311,3 +311,79 @@ fn a_servers_policy_with_no_script_policy_is_kept_in_the_page() {
@@ -538,8 +538,32 @@ index f6690cbf0..d84ae72d1 100644
 +    );
 +    let _ = std::fs::remove_dir_all(&dir);
 +}
+diff --git a/crates/moqui-client/src/assets.rs b/crates/moqui-client/src/assets.rs
+index d69c21facf..5cb64e6c16 100644
+--- a/crates/moqui-client/src/assets.rs
++++ b/crates/moqui-client/src/assets.rs
+@@ -27,7 +27,9 @@ use std::path::{Path, PathBuf};
+ /// its own origin (which the host forwards) and to Tauri's IPC. Chromium adds the hashes of the app's initialization
+ /// scripts.
+ ///
+-/// The one worker is an encrypted call's SFrame transform ([`SFRAME_WORKER`], `RTCRtpScriptTransform`), by its exact
++/// A map app's start page (`shell/start/`) may also run its map library's worker, by its exact staged path.
++///
++/// The other worker is an encrypted call's SFrame transform ([`SFRAME_WORKER`], `RTCRtpScriptTransform`), by its exact
+ /// path, a staged file (never a `blob:` or `data:` one, nor a path the host forwards). A call's media needs nothing more:
+ /// a `<video>` or `<audio>` of a `MediaStream` (`srcObject`) is not a fetch `media-src` governs, `RTCPeerConnection`
+ /// is not a fetch either, and its signaling goes over the account's `/notws`, which the host holds
+@@ -36,7 +38,7 @@ pub const SHELL_CSP: &str = "default-src 'self'; \
+      script-src http://moqui-shell.localhost/shell/ http://moqui-shell.localhost/js/ http://moqui-shell.localhost/libs/ 'wasm-unsafe-eval'; \
+      style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
+      connect-src 'self' http://ipc.localhost; media-src 'self' blob:; frame-src 'none'; \
+-     worker-src http://moqui-shell.localhost/js/WebrootSFrameWorker.js; \
++     worker-src http://moqui-shell.localhost/js/WebrootSFrameWorker.js http://moqui-shell.localhost/shell/start/maplibre-worker.js; \
+      object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+ 
+ /// The environment variable that lists the origins the shell may frame, comma separated: a theme preview's isolated
 diff --git a/crates/moqui-client/src/location.rs b/crates/moqui-client/src/location.rs
-index 0227187f0..5a545aa79 100644
+index 0227187f09..5a545aa79c 100644
 --- a/crates/moqui-client/src/location.rs
 +++ b/crates/moqui-client/src/location.rs
 @@ -60,11 +60,13 @@ pub struct Fix {
@@ -774,7 +798,7 @@ index 0227187f0..5a545aa79 100644
              form.push(("audienceVersion".to_string(), version.to_string()));
          }
 diff --git a/crates/moqui-client/src/location_tests.rs b/crates/moqui-client/src/location_tests.rs
-index 4127341df..7e69d5b87 100644
+index 4127341df2..7e69d5b877 100644
 --- a/crates/moqui-client/src/location_tests.rs
 +++ b/crates/moqui-client/src/location_tests.rs
 @@ -32,6 +32,7 @@ fn fix(latitude: f64, observed_ms: i64) -> Fix {
@@ -858,7 +882,7 @@ index 4127341df..7e69d5b87 100644
 +    assert_eq!(read(json!(-1)), None);
 +}
 diff --git a/crates/moqui-desktop/shell/js/bundled-screens.js b/crates/moqui-desktop/shell/js/bundled-screens.js
-index 78481293a..e687d7fc5 100644
+index 78481293ab..e687d7fc5e 100644
 --- a/crates/moqui-desktop/shell/js/bundled-screens.js
 +++ b/crates/moqui-desktop/shell/js/bundled-screens.js
 @@ -1316,6 +1316,7 @@ module.exports = {
@@ -1011,7 +1035,7 @@ index 78481293a..e687d7fc5 100644
                                        key: 0,
 diff --git a/crates/moqui-desktop/shell/js/launch.js b/crates/moqui-desktop/shell/js/launch.js
 new file mode 100644
-index 000000000..3a38fcf22
+index 0000000000..3a38fcf22a
 --- /dev/null
 +++ b/crates/moqui-desktop/shell/js/launch.js
 @@ -0,0 +1,37 @@
@@ -1053,7 +1077,7 @@ index 000000000..3a38fcf22
 +    loadAccount();
 +})();
 diff --git a/crates/moqui-desktop/shell/js/shell.js b/crates/moqui-desktop/shell/js/shell.js
-index 56b06c8e9..4c65b7a1f 100644
+index 56b06c8e97..4c65b7a1f5 100644
 --- a/crates/moqui-desktop/shell/js/shell.js
 +++ b/crates/moqui-desktop/shell/js/shell.js
 @@ -29,6 +29,9 @@
@@ -1098,7 +1122,7 @@ index 56b06c8e9..4c65b7a1f 100644
                      moqui.l10n.loadCatalog(config.locale, () => moqui.request("/apps/l10nCatalog?locale=" + encodeURIComponent((config.locale || "en").replace("-", "_")))
                          .then((result) => result.json)).catch((err) => console.warn("no locale catalog", err)),
 diff --git a/crates/moqui-desktop/shell/screens/Root.qvue b/crates/moqui-desktop/shell/screens/Root.qvue
-index bc4e67c03..750d94098 100644
+index bc4e67c03a..750d940986 100644
 --- a/crates/moqui-desktop/shell/screens/Root.qvue
 +++ b/crates/moqui-desktop/shell/screens/Root.qvue
 @@ -106,6 +106,10 @@ along with this software (see the LICENSE.md file). If not, see
@@ -1129,7 +1153,7 @@ index bc4e67c03..750d94098 100644
          // the account's mesh radio (moquiDesktop.mesh, plans/archive/Chat-Mesh.md §4.7): its status now and then
          readMesh() {
 diff --git a/crates/moqui-desktop/shell/screens/SignIn.qvue b/crates/moqui-desktop/shell/screens/SignIn.qvue
-index 935bf367a..d84e577b4 100644
+index 935bf367a6..d84e577b41 100644
 --- a/crates/moqui-desktop/shell/screens/SignIn.qvue
 +++ b/crates/moqui-desktop/shell/screens/SignIn.qvue
 @@ -24,7 +24,16 @@ along with this software (see the LICENSE.md file). If not, see
@@ -1167,7 +1191,7 @@ index 935bf367a..d84e577b4 100644
          t,
          submit() {
 diff --git a/crates/moqui-desktop/shell/shell.css b/crates/moqui-desktop/shell/shell.css
-index b7a41ab3d..eed728cb3 100644
+index b7a41ab3d5..eed728cb36 100644
 --- a/crates/moqui-desktop/shell/shell.css
 +++ b/crates/moqui-desktop/shell/shell.css
 @@ -1,7 +1,7 @@
@@ -1196,7 +1220,7 @@ index b7a41ab3d..eed728cb3 100644
 +.m-shell-sign-in .text-caption { line-height: 1.45; }
 +.m-shell-starting { margin: 0; height: 100dvh; }
 diff --git a/crates/moqui-mobile/README.md b/crates/moqui-mobile/README.md
-index fd592e913..518ade3ab 100644
+index fd592e9138..518ade3ab2 100644
 --- a/crates/moqui-mobile/README.md
 +++ b/crates/moqui-mobile/README.md
 @@ -85,7 +85,9 @@ name and icon, installs beside the main app. Set these when you build:
@@ -1244,7 +1268,7 @@ index fd592e913..518ade3ab 100644
  
  A build with `MOQUI_ANDROID_LINK_HOSTS` (for example `example.com,www.example.com`), `MOQUI_ANDROID_LINK_SCHEMES`
 diff --git a/crates/moqui-mobile/gen/android/app/build.gradle.kts b/crates/moqui-mobile/gen/android/app/build.gradle.kts
-index 0cf56760d..f546e4786 100644
+index 0cf56760df..f546e47865 100644
 --- a/crates/moqui-mobile/gen/android/app/build.gradle.kts
 +++ b/crates/moqui-mobile/gen/android/app/build.gradle.kts
 @@ -36,6 +36,9 @@ val appId = buildEnv("MOQUI_ANDROID_APP_ID") ?: "org.moqui.mobile"
@@ -1277,7 +1301,7 @@ index 0cf56760d..f546e4786 100644
  }
  
 diff --git a/crates/moqui-mobile/gen/android/app/proguard-rules.pro b/crates/moqui-mobile/gen/android/app/proguard-rules.pro
-index 7be3d4284..71edd75c8 100644
+index 7be3d42842..71edd75c89 100644
 --- a/crates/moqui-mobile/gen/android/app/proguard-rules.pro
 +++ b/crates/moqui-mobile/gen/android/app/proguard-rules.pro
 @@ -115,3 +115,10 @@
@@ -1292,7 +1316,7 @@ index 7be3d4284..71edd75c8 100644
 +}
 +-keepnames class app.tauri.plugin.PluginManager
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
-index d099592ee..d2ac63da8 100644
+index d099592ee4..d2ac63da8b 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
 +++ b/crates/moqui-mobile/gen/android/app/src/main/AndroidManifest.xml
 @@ -9,6 +9,9 @@
@@ -1353,7 +1377,7 @@ index d099592ee..d2ac63da8 100644
              android:exported="false"
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java
 new file mode 100644
-index 000000000..a27c7522d
+index 0000000000..a27c7522d3
 --- /dev/null
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/IssueReport.java
 @@ -0,0 +1,605 @@
@@ -1964,7 +1988,7 @@ index 000000000..a27c7522d
 +}
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationQueue.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationQueue.kt
 new file mode 100644
-index 000000000..88bb408d7
+index 0000000000..88bb408d73
 --- /dev/null
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationQueue.kt
 @@ -0,0 +1,242 @@
@@ -2211,7 +2235,7 @@ index 000000000..88bb408d7
 +    }
 +}
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationRules.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationRules.kt
-index 32d68c5d5..dd5f1c477 100644
+index 32d68c5d5e..dd5f1c477c 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationRules.kt
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationRules.kt
 @@ -15,9 +15,48 @@ import kotlin.math.sqrt
@@ -2319,7 +2343,7 @@ index 32d68c5d5..dd5f1c477 100644
          return format.format(java.util.Date(thruMs))
      }
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationShare.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationShare.kt
-index 798b32841..8b102fa4b 100644
+index 798b328413..8b102fa4bd 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationShare.kt
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationShare.kt
 @@ -12,11 +12,18 @@ import android.content.Context
@@ -3253,7 +3277,7 @@ index 798b32841..8b102fa4b 100644
 +    }
 +}
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationStops.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationStops.kt
-index dbae0959e..2767a35d9 100644
+index dbae0959e7..2767a35d99 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationStops.kt
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/LocationStops.kt
 @@ -129,7 +129,7 @@ object LocationStops {
@@ -3275,7 +3299,7 @@ index dbae0959e..2767a35d9 100644
              .setContentTitle(context.getString(R.string.location_stop_unconfirmed_title))
              .setContentText(text)
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt
-index ec01f2a7f..d668a2215 100644
+index ec01f2a7fd..a7fdc3a4cb 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt
 +++ b/crates/moqui-mobile/gen/android/app/src/main/java/org/moqui/mobile/MainActivity.kt
 @@ -202,6 +202,8 @@ class MainActivity : TauriActivity() {
@@ -3287,7 +3311,16 @@ index ec01f2a7f..d668a2215 100644
      // the screen off at the ear follows the app coming to the front
      CallAudio.changed(null)
      // the contacts allowed in Android's settings while the app was away: the page names its phone rooms again
-@@ -325,6 +327,19 @@ class MainActivity : TauriActivity() {
+@@ -240,6 +242,8 @@ class MainActivity : TauriActivity() {
+    * (plans/archive/Comms-Messaging.md §7.4, After reboot and update).
+    */
+   private fun tellForceStopOnce() {
++    // an app without calls and chat (a map) misses none after a stop
++    if (!BuildConfig.CALLS) return
+     val stopped = PushCheck.forceStoppedDate(this)
+     if (stopped <= 0) return
+     val prefs = getSharedPreferences("moqui-push", MODE_PRIVATE)
+@@ -325,6 +329,19 @@ class MainActivity : TauriActivity() {
        }
      }
      onBackPressedDispatcher.addCallback(this, callback)
@@ -3307,7 +3340,7 @@ index ec01f2a7f..d668a2215 100644
    }
  
    /** A server page's media plays in the background ([MediaPlayback]): the webview is not paused with the activity. */
-@@ -436,6 +451,8 @@ class MainActivity : TauriActivity() {
+@@ -436,6 +453,8 @@ class MainActivity : TauriActivity() {
     * the notifications' when those are missing too.
     */
    internal fun askForCallsOnce() {
@@ -3317,7 +3350,7 @@ index ec01f2a7f..d668a2215 100644
      if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
      val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 diff --git a/crates/moqui-mobile/gen/android/app/src/main/res/values/strings.xml b/crates/moqui-mobile/gen/android/app/src/main/res/values/strings.xml
-index 47df59179..503b11ab3 100644
+index 47df591793..503b11ab30 100644
 --- a/crates/moqui-mobile/gen/android/app/src/main/res/values/strings.xml
 +++ b/crates/moqui-mobile/gen/android/app/src/main/res/values/strings.xml
 @@ -98,11 +98,26 @@
@@ -3348,7 +3381,7 @@ index 47df59179..503b11ab3 100644
      <string name="location_paused_text">People were added to a location share since you said Send, so this phone stopped sending it. Open the app to confirm who sees it now.</string>
      <string name="location_stop_unconfirmed_title">Your server was not told the share stopped</string>
 diff --git a/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/LocationRulesTest.kt b/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/LocationRulesTest.kt
-index 28a17996e..361cdc560 100644
+index 28a17996e6..361cdc5606 100644
 --- a/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/LocationRulesTest.kt
 +++ b/crates/moqui-mobile/gen/android/app/src/test/java/org/moqui/mobile/LocationRulesTest.kt
 @@ -10,13 +10,23 @@ import org.junit.Test
@@ -3442,7 +3475,7 @@ index 28a17996e..361cdc560 100644
 +    }
  }
 diff --git a/crates/moqui-mobile/src/bridge.js b/crates/moqui-mobile/src/bridge.js
-index 715de9c4f..1fa80c021 100644
+index 715de9c4ff..803151a2af 100644
 --- a/crates/moqui-mobile/src/bridge.js
 +++ b/crates/moqui-mobile/src/bridge.js
 @@ -17,6 +17,20 @@
@@ -3475,11 +3508,24 @@ index 715de9c4f..1fa80c021 100644
              storageScope: String(page.storageScope || ""),
              openInShell: (path) => ask("open_in_shell", { path: String(path || "") }),
              openExternal: (url) => ask("open_external", { url: String(url || "") }),
+@@ -489,7 +503,11 @@
+         // download (WorkManager; wifiOnly waits for Wi-Fi), its cancel, a delete and the states; never a path. A
+         // package's files are read at /__moqui-app/maps/<packageId>/<path> on this origin.
+         packages: Object.freeze({
+-            overture: (url, start, end) => shellAsk("overture_read", { url, start: start ?? null, end: end ?? null }),
++            // the answer is raw: the HTTP status in two bytes, then the file's bytes (base64 text held the page's thread)
++            overture: (url, start, end) => shellAsk("overture_read", { url, start: start ?? null, end: end ?? null }).then((raw) => {
++                const all = raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw);
++                return { status: all[0] * 256 + all[1], bytes: all.slice(2) };
++            }),
+             list: () => shellAsk("packages_list"),
+             download: (packageId, revision, wifiOnly) => shellAsk("packages_download", { packageId: String(packageId || ""),
+                 revision: Number(revision), wifiOnly: wifiOnly === true }),
 diff --git a/crates/moqui-mobile/src/commands.rs b/crates/moqui-mobile/src/commands.rs
-index 4b1b627af..559864e8e 100644
+index 4b1b627af0..a876edfca8 100644
 --- a/crates/moqui-mobile/src/commands.rs
 +++ b/crates/moqui-mobile/src/commands.rs
-@@ -1600,6 +1600,15 @@ pub(crate) async fn sim_call_log(
+@@ -1600,6 +1600,40 @@ pub(crate) async fn sim_call_log(
      sim_command(app, webview, nonce, args, crate::sim::call_log).await
  }
  
@@ -3492,33 +3538,97 @@ index 4b1b627af..559864e8e 100644
 +        && name.is_some_and(|n| n.len() == 14 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
 +}
 +
++/// A public map tile by its whole address: OpenFreeMap vector tiles and their index, USGS imagery (public domain),
++/// Sentinel-2 cloudless (EOX) and the Terrain Tiles heights. Only a zoom, a column and a row vary.
++fn is_tile(domain: &str, path: &str) -> bool {
++    let numbers = |text: &str, end: &str| {
++        text.strip_suffix(end).is_some_and(|text| {
++            let parts: Vec<&str> = text.split('/').collect();
++            parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() <= 8 && p.bytes().all(|b| b.is_ascii_digit()))
++        })
++    };
++    match domain {
++        "tiles.openfreemap.org" => path == "/planet"
++            || path.strip_prefix("/planet/").and_then(|rest| rest.split_once('/')).is_some_and(|(version, rest)| {
++                !version.is_empty() && version.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') && numbers(rest, ".pbf")
++            }),
++        "basemap.nationalmap.gov" => path
++            .strip_prefix("/arcgis/rest/services/USGSImageryOnly/MapServer/tile/")
++            .is_some_and(|rest| numbers(rest, "")),
++        "tiles.maps.eox.at" => path
++            .strip_prefix("/wmts/1.0.0/s2cloudless_3857/default/g/")
++            .is_some_and(|rest| numbers(rest, ".jpg")),
++        "s3.amazonaws.com" => path.strip_prefix("/elevation-tiles-prod/terrarium/").is_some_and(|rest| numbers(rest, ".png")),
++        _ => false,
++    }
++}
++
  /// Download public Overture catalog JSON or bounded ranges of geographic data.
  /// Only the signed app shell can request this. Never forward account headers or cookies.
  #[tauri::command]
-@@ -1619,6 +1628,8 @@ pub(crate) async fn overture_read(
+@@ -1610,7 +1644,7 @@ pub(crate) async fn overture_read(
+     url: String,
+     start: Option<u64>,
+     end: Option<u64>,
+-) -> Result<crate::web::WebAnswer, String> {
++) -> Result<tauri::ipc::Response, String> {
+     let host = host(&app)?;
+     if !moqui_client_tauri::ShellHost::is_shell_page(host.as_ref(), &webview, nonce.as_deref()) {
+         return Err("Only the application shell can download a region".into());
+@@ -1619,6 +1653,13 @@ pub(crate) async fn overture_read(
          "stac.overturemaps.org".to_string(),
          "overturemaps-us-west-2.s3.us-west-2.amazonaws.com".to_string(),
          "overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com".to_string(),
 +        // Copernicus GLO-30 elevation tiles: byte ranges of one 1° file, for a region's elevation size and download.
 +        "copernicus-dem-30m.s3.amazonaws.com".to_string(),
++        // The drawn map: vector tiles, imagery and hill heights, each a whole tile.
++        "tiles.openfreemap.org".to_string(),
++        "basemap.nationalmap.gov".to_string(),
++        "tiles.maps.eox.at".to_string(),
++        "s3.amazonaws.com".to_string(),
      ];
      let parsed = crate::web::allowed_url(&url, &hosts)?;
      if parsed.query().is_some() || parsed.fragment().is_some() {
-@@ -1635,7 +1646,8 @@ pub(crate) async fn overture_read(
+@@ -1626,6 +1667,7 @@ pub(crate) async fn overture_read(
+     }
+     let mut headers = match (parsed.host_str(), start, end) {
+         (Some(domain), None, None) if domain == hosts[0] && parsed.path().ends_with(".json") => Vec::new(),
++        (Some(domain), None, None) if is_tile(domain, parsed.path()) => Vec::new(),
+         (Some(domain), Some(a), Some(b))
+             if b > a
+                 && b - a <= 2_097_152
+@@ -1635,7 +1677,8 @@ pub(crate) async fn overture_read(
                      || (domain == hosts[2]
                          && parsed.path().starts_with("/tiles/")
                          && matches!(parsed.path_segments().and_then(|mut p| p.next_back()),
 -                            Some("transportation.pmtiles" | "base.pmtiles" | "places.pmtiles" | "addresses.pmtiles")))) =>
-+                            Some("transportation.pmtiles" | "base.pmtiles" | "places.pmtiles" | "addresses.pmtiles")))
++                            Some("transportation.pmtiles" | "base.pmtiles" | "places.pmtiles" | "addresses.pmtiles" | "divisions.pmtiles")))
 +                    || (domain == hosts[3] && is_dem_path(parsed.path()))) =>
          {
              vec![("range".to_string(), format!("bytes={a}-{}", b - 1))]
          }
+@@ -1643,9 +1686,14 @@ pub(crate) async fn overture_read(
+     };
+     // The catalog rejects anonymous HTTP clients with no User-Agent (HTTP 403).
+     headers.push(("user-agent".to_string(), "MRMoqui/1.0 (offline maps)".to_string()));
+-    tauri::async_runtime::spawn_blocking(move || crate::web::request("GET", &url, &headers, None, &hosts))
++    // Raw bytes, the HTTP status first: a map reads hundreds of tiles, and base64 in JSON is slow in the page.
++    let (status, bytes) = tauri::async_runtime::spawn_blocking(move || crate::web::request_file(&url, &headers, &hosts))
+         .await
+-        .map_err(|err| format!("Region download stopped: {err}"))?
++        .map_err(|err| format!("Region download stopped: {err}"))??;
++    let mut answer = Vec::with_capacity(bytes.len() + 2);
++    answer.extend_from_slice(&status.to_be_bytes());
++    answer.extend_from_slice(&bytes);
++    Ok(tauri::ipc::Response::new(answer))
+ }
+ 
+ #[cfg(test)]
 diff --git a/crates/moqui-mobile/src/commands_tests.rs b/crates/moqui-mobile/src/commands_tests.rs
-index 962465835..a56c2685e 100644
+index 9624658357..eb50747095 100644
 --- a/crates/moqui-mobile/src/commands_tests.rs
 +++ b/crates/moqui-mobile/src/commands_tests.rs
-@@ -237,3 +237,12 @@ fn the_call_notification_offers_mute_by_the_microphone() {
+@@ -237,3 +237,23 @@ fn the_call_notification_offers_mute_by_the_microphone() {
      assert_eq!(super::call_notice(false, true, true), "none");
      assert_eq!(super::call_notice(true, true, false), "none");
  }
@@ -3531,8 +3641,19 @@ index 962465835..a56c2685e 100644
 +    assert!(!super::is_dem_path("/Copernicus_DSM_COG_10_N45_00_E010_00_DEM/Copernicus_DSM_COG_10_N45_00_E010_00_DEM.tif/x"));
 +    assert!(!super::is_dem_path("/a/b.tif"));
 +}
++
++#[test]
++fn only_whole_public_map_tiles() {
++    assert!(super::is_tile("tiles.openfreemap.org", "/planet"));
++    assert!(super::is_tile("tiles.openfreemap.org", "/planet/20261227_080001_pt/14/3099/6157.pbf"));
++    assert!(super::is_tile("s3.amazonaws.com", "/elevation-tiles-prod/terrarium/12/775/1539.png"));
++    assert!(super::is_tile("basemap.nationalmap.gov", "/arcgis/rest/services/USGSImageryOnly/MapServer/tile/14/6157/3099"));
++    assert!(!super::is_tile("s3.amazonaws.com", "/other-bucket/12/775/1539.png"));
++    assert!(!super::is_tile("tiles.openfreemap.org", "/planet/x/../14/1/2.pbf"));
++    assert!(!super::is_tile("tiles.openfreemap.org", "/planet/x/14/1/2.pbf/3"));
++}
 diff --git a/crates/moqui-mobile/src/location.rs b/crates/moqui-mobile/src/location.rs
-index 46babcbf6..9a9c84035 100644
+index 46babcbf60..9a9c840350 100644
 --- a/crates/moqui-mobile/src/location.rs
 +++ b/crates/moqui-mobile/src/location.rs
 @@ -27,7 +27,9 @@ use std::collections::HashMap;
@@ -3659,7 +3780,7 @@ index 46babcbf6..9a9c84035 100644
      .checked(now_ms)
      .map_err(ReadRefused::Gone)
 diff --git a/crates/moqui-mobile/src/location_tests.rs b/crates/moqui-mobile/src/location_tests.rs
-index e257be09a..14d0a1429 100644
+index e257be09a7..14d0a1429e 100644
 --- a/crates/moqui-mobile/src/location_tests.rs
 +++ b/crates/moqui-mobile/src/location_tests.rs
 @@ -416,3 +416,29 @@ fn each_report_carries_the_confirmed_audience_version_and_a_changed_audience_pau
@@ -3692,8 +3813,99 @@ index e257be09a..14d0a1429 100644
 +    // still sent from here: a single report goes on
 +    assert_eq!(sending(&ann.id), vec!["300".to_string()]);
 +}
+diff --git a/crates/moqui-mobile/src/web.rs b/crates/moqui-mobile/src/web.rs
+index 1bce22e4b4..5a4780b275 100644
+--- a/crates/moqui-mobile/src/web.rs
++++ b/crates/moqui-mobile/src/web.rs
+@@ -54,6 +54,8 @@ pub(crate) const REDIRECTS_MAX: usize = 5;
+ pub(crate) const TIMEOUT_SECONDS: u64 = 30;
+ /// The most web requests at a time.
+ pub(crate) const AT_ONCE: usize = 4;
++/// The most reads of public map files at a time.
++pub(crate) const FILES_AT_ONCE: usize = 24;
+ const URL_MAX: usize = 8192;
+ const HEADERS_MAX: usize = 64;
+ 
+@@ -119,6 +121,8 @@ impl Drop for Slot<'_> {
+ }
+ 
+ static SLOTS: Slots = Slots::new(AT_ONCE);
++/// Public map files (`commands::overture_read`): the map, a route and a search read tiles at the same time.
++static FILE_SLOTS: Slots = Slots::new(FILES_AT_ONCE);
+ 
+ /// One allow-list entry, checked: a lower-case DNS name with at least one dot, or `*.` and one.
+ pub(crate) fn host_entry(entry: &str) -> Result<String, String> {
+@@ -416,6 +420,40 @@ pub(crate) fn request(
+     body: Option<&str>,
+     hosts: &[String],
+ ) -> Result<WebAnswer, String> {
++    let raw = request_in(&SLOTS, method_text, url, headers, body, hosts)?;
++    let (body, body_base64) = answer_body(raw.content_type.as_deref(), raw.bytes);
++    Ok(WebAnswer {
++        status: raw.status,
++        headers: raw.headers,
++        body,
++        body_base64,
++        url: raw.url,
++    })
++}
++
++/// [`request`] for a public map file, with its own count of reads at a time: the HTTP status and the body as it came.
++pub(crate) fn request_file(url: &str, headers: &[(String, String)], hosts: &[String]) -> Result<(u16, Vec<u8>), String> {
++    let raw = request_in(&FILE_SLOTS, "GET", url, headers, None, hosts)?;
++    Ok((raw.status, raw.bytes))
++}
++
++/// An answer before its body is made text or base64.
++struct RawAnswer {
++    status: u16,
++    headers: Vec<(String, String)>,
++    content_type: Option<String>,
++    bytes: Vec<u8>,
++    url: String,
++}
++
++fn request_in(
++    slots: &'static Slots,
++    method_text: &str,
++    url: &str,
++    headers: &[(String, String)],
++    body: Option<&str>,
++    hosts: &[String],
++) -> Result<RawAnswer, String> {
+     let deadline = Instant::now() + Duration::from_secs(TIMEOUT_SECONDS);
+     let allowed = host_list(hosts)?;
+     let mut url = allowed_url(url, &allowed)?;
+@@ -428,9 +466,9 @@ pub(crate) fn request(
+     if body.as_ref().is_some_and(|body| body.len() > BODY_MAX) {
+         return Err("The body is too long".to_string());
+     }
+-    let _slot = SLOTS
++    let _slot = slots
+         .take()
+-        .ok_or_else(|| format!("More than {AT_ONCE} web requests at once"))?;
++        .ok_or_else(|| "Too many web requests at once".to_string())?;
+     let client = client()?;
+     for _ in 0..=REDIRECTS_MAX {
+         let same_host = url.host_str().map(str::to_ascii_lowercase) == first_host;
+@@ -490,12 +528,11 @@ pub(crate) fn request(
+         if bytes.len() > BODY_MAX {
+             return Err("The answer is too long".to_string());
+         }
+-        let (body, body_base64) = answer_body(content_type.as_deref(), bytes);
+-        return Ok(WebAnswer {
++        return Ok(RawAnswer {
+             status: status.as_u16(),
+             headers: answer_headers,
+-            body,
+-            body_base64,
++            content_type,
++            bytes,
+             url: url.to_string(),
+         });
+     }
 diff --git a/docs/tools/Maps.md b/docs/tools/Maps.md
-index 6326786b4..838794693 100644
+index 6326786b40..838794693a 100644
 --- a/docs/tools/Maps.md
 +++ b/docs/tools/Maps.md
 @@ -1180,7 +1180,24 @@ accepted invite:
@@ -3723,7 +3935,7 @@ index 6326786b4..838794693 100644
  ### Precision
  
 diff --git a/runtime/components/base/framework/data/MapsLocationData.xml b/runtime/components/base/framework/data/MapsLocationData.xml
-index 0dc223b49..7f3823936 100644
+index 0dc223b49b..7f38239362 100644
 --- a/runtime/components/base/framework/data/MapsLocationData.xml
 +++ b/runtime/components/base/framework/data/MapsLocationData.xml
 @@ -73,7 +73,7 @@ along with this software (see the LICENSE.md file). If not, see
@@ -3736,7 +3948,7 @@ index 0dc223b49..7f3823936 100644
              authzTypeEnumId="AUTHZT_ALLOW" authzActionEnumId="AUTHZA_ALL"/>
  </entity-facade-xml>
 diff --git a/runtime/components/base/framework/entity/MapLocationEntities.xml b/runtime/components/base/framework/entity/MapLocationEntities.xml
-index e03f2d1bd..a7ed3d795 100644
+index e03f2d1bdf..a7ed3d7957 100644
 --- a/runtime/components/base/framework/entity/MapLocationEntities.xml
 +++ b/runtime/components/base/framework/entity/MapLocationEntities.xml
 @@ -184,6 +184,8 @@ along with this software (see the LICENSE.md file). If not, see
@@ -3758,7 +3970,7 @@ index e03f2d1bd..a7ed3d795 100644
              from when the audience first reached them on, by this time, never the device's (plans/archive/Location-Sharing.md
              §3.4)</description></field>
 diff --git a/runtime/components/base/framework/service/org/moqui/maps/LocationServices.xml b/runtime/components/base/framework/service/org/moqui/maps/LocationServices.xml
-index a26e38613..5f8e3c01c 100644
+index a26e386136..5f8e3c01cb 100644
 --- a/runtime/components/base/framework/service/org/moqui/maps/LocationServices.xml
 +++ b/runtime/components/base/framework/service/org/moqui/maps/LocationServices.xml
 @@ -188,6 +188,8 @@ along with this software (see the LICENSE.md file). If not, see
@@ -3810,7 +4022,7 @@ index a26e38613..5f8e3c01c 100644
          <description>A user location publish (XEP-0080) from the current user's own XMPP client, which the XMPP server
              (moqui-xmpp session/geoloc.rs) calls with the fields it read and checked (plans/archive/Location-Sharing.md §3.6,
 diff --git a/runtime/components/base/framework/service/org/moqui/maps/LocationShares.js b/runtime/components/base/framework/service/org/moqui/maps/LocationShares.js
-index 00c673251..ceeb30184 100644
+index 00c6732513..ceeb30184c 100644
 --- a/runtime/components/base/framework/service/org/moqui/maps/LocationShares.js
 +++ b/runtime/components/base/framework/service/org/moqui/maps/LocationShares.js
 @@ -930,11 +930,17 @@ function checkPosition(p, now, share) {
@@ -4069,7 +4281,7 @@ index 00c673251..ceeb30184 100644
  
  function execute(op, parameters) {
 diff --git a/runtime/components/base/framework/service/org/moqui/maps/MapConfig.js b/runtime/components/base/framework/service/org/moqui/maps/MapConfig.js
-index 4053d4aac..6e8a1813a 100644
+index 4053d4aacc..6e8a1813a1 100644
 --- a/runtime/components/base/framework/service/org/moqui/maps/MapConfig.js
 +++ b/runtime/components/base/framework/service/org/moqui/maps/MapConfig.js
 @@ -1215,7 +1215,8 @@ function livePosition(row) {
@@ -4084,7 +4296,7 @@ index 4053d4aac..6e8a1813a 100644
  // a share's kept trail as [longitude, latitude] pairs, its latest LIVE_TRAIL_POINTS in time order (get#Share's pages)
 diff --git a/runtime/components/base/framework/test/LocationBatch.spec.js b/runtime/components/base/framework/test/LocationBatch.spec.js
 new file mode 100644
-index 000000000..45c574f21
+index 0000000000..45c574f212
 --- /dev/null
 +++ b/runtime/components/base/framework/test/LocationBatch.spec.js
 @@ -0,0 +1,163 @@
@@ -4252,7 +4464,7 @@ index 000000000..45c574f21
 +    }
 +})
 diff --git a/runtime/components/base/webroot/screen/webroot/qapps.xml b/runtime/components/base/webroot/screen/webroot/qapps.xml
-index b6b511230..6340a4d00 100644
+index b6b511230c..6340a4d004 100644
 --- a/runtime/components/base/webroot/screen/webroot/qapps.xml
 +++ b/runtime/components/base/webroot/screen/webroot/qapps.xml
 @@ -497,6 +497,7 @@ along with this software (see the LICENSE.md file). If not, see
@@ -4297,7 +4509,7 @@ index b6b511230..6340a4d00 100644
          until when, exact or approximate and its interval, the server's words, never a page's. -->
      <transition name="clientLocationShare" method="post">
 diff --git a/scripts/moq/desktop.sh b/scripts/moq/desktop.sh
-index be94e9d1a..618d3a228 100644
+index be94e9d1a3..618d3a228b 100644
 --- a/scripts/moq/desktop.sh
 +++ b/scripts/moq/desktop.sh
 @@ -366,6 +366,13 @@ task_android() {

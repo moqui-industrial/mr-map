@@ -11,14 +11,25 @@ window.driveGuide = (() => {
     const CONTINUE = 5000;
     // The time between the decision and the first sound: the GPS delay and the start of speech.
     const LEAD = 1.2;
-    const spoken = [50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000];
+    const metric = [50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000];
+    let spoken = metric;
     const generic = /^(footway|path|pedestrian|residential|unclassified|tertiary|secondary|primary|trunk|motorway|cycleway|track|bridleway|service|living_street|unknown)$/i;
     const actions = {left: "turn left", right: "turn right", straight: "continue straight", slightLeft: "keep left", slightRight: "keep right",
         back: "make a U-turn", start: "head out", end: "arrive"};
+    // Miles where the road signs use them (main.js sets it): the steps a driver knows, by their distance in metres.
+    const imperial = [[46, "150 feet"], [61, "200 feet"], [91, "300 feet"], [122, "400 feet"], [152, "500 feet"], [244, "800 feet"], [305, "1000 feet"], [402, "a quarter mile"],
+        [805, "half a mile"], [1207, "three quarters of a mile"], [1609, "1 mile"], [2414, "1.5 miles"], [3219, "2 miles"]];
+    let miles = false;
     function words(m) {
+        if (miles) {
+            if (m > 2800) { const n = Math.round(m / 1609.344); return n + " miles"; }
+            return imperial.reduce((best, x) => Math.abs(x[0] - m) < Math.abs(best[0] - m) ? x : best)[1];
+        }
         if (m >= 1000) { const km = m / 1000; return (Number.isInteger(km) ? km : km.toFixed(1)) + (km === 1 ? " kilometer" : " kilometers"); }
         return m + " meters";
     }
+    // The bundled clips say meters only: in miles, a cue with no system voice is the turn alone.
+    const cueKeys = (distance, step) => miles ? [turnClip(step)] : [distanceClip(distance), turnClip(step)];
     const floorSpoken = m => [...spoken].reverse().find(d => d <= m) || 0;
     // A turn's distance, said as the nearest spoken step: "In 100 meters" at 96 m, not "In 50 meters" (journey review,
     // 0.1.49). Reports ahead still round down.
@@ -53,7 +64,7 @@ window.driveGuide = (() => {
     // The road a step goes onto, for "Continue on ...": a highway by its number, another road by its name.
     const roadOf = step => { const ref = clean(step.ref); return (step.merge || step.highway) && ref ? ref : clean(step.name) || ref; };
     // "Continue on I-15 North for 30 kilometers.": whole kilometers, rounded.
-    const continueText = (road, metres) => "Continue on " + road + " for " + words(Math.max(1, Math.round(metres / 1000)) * 1000) + ".";
+    const continueText = (road, metres) => "Continue on " + road + " for " + (miles ? Math.max(1, Math.round(metres / 1609.344)) + (metres < 2414 ? " mile" : " miles") : words(Math.max(1, Math.round(metres / 1000)) * 1000)) + ".";
     // The bundled clips that say a cue with no system voice (android/regions/voice.py): a distance clip ("In five
     // hundred meters,") is always followed by the turn clip ("Turn left."), so no cue ends at a comma.
     const clipDistances = [50, 100, 200, 300, 500, 1000];
@@ -207,7 +218,7 @@ window.driveGuide = (() => {
             if (!later && step.exit && !s.early && remaining <= EARLY && remaining > firstAt + 300) {
                 s.early = true;
                 const distance = nearSpoken(remaining + v * LEAD);
-                out.push({kind: "early", step, text: "In " + words(distance) + ", " + action(step) + "." + lanesText(step), keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
+                out.push({kind: "early", step, text: "In " + words(distance) + ", " + action(step) + "." + lanesText(step), keys: cueKeys(distance, step), remaining: step.offset - ahead + v * LEAD, distance});
             }
             // The first cue: a turn that comes right after the last one was said with it.
             // Said with the last turn ("then"): only when that turn's own cue was spoken, never along a chain of
@@ -216,7 +227,7 @@ window.driveGuide = (() => {
             if (!later && !s.first && !s.now && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
                 const distance = nearSpoken(remaining + v * LEAD);
                 s.first = true;
-                if (distance >= 50) out.push({kind: "first", step, text: texts(step, next, distance).first, keys: [distanceClip(distance), turnClip(step)], remaining: step.offset - ahead + v * LEAD, distance});
+                if (distance >= 50) out.push({kind: "first", step, text: texts(step, next, distance).first, keys: cueKeys(distance, step), remaining: step.offset - ahead + v * LEAD, distance});
             }
             // A turn within 120 m of the last one, said with it ("then"), is not said again: its own cue could come
             // only after the first turn, too late (journey replay; Organic Maps uses 50 m, kDistanceNotifyThresholdM).
@@ -244,7 +255,7 @@ window.driveGuide = (() => {
             const v = Math.max(3, speed || 0), out = [];
             for (const r of reports()) {
                 if (said.has(r.id) || !Number.isFinite(r.along)) continue;
-                const remaining = r.along - along, at = Math.max(200, Math.min(1500, v * 35));
+                const remaining = r.along - along, at = Math.max(400, Math.min(2000, v * 45));
                 if (remaining < 0 || remaining > at) continue;
                 said.add(r.id);
                 const d = floorSpoken(remaining);
@@ -263,5 +274,7 @@ window.driveGuide = (() => {
                 ...(isStop(s) ? {stop: true} : {}), ...(s.depart ? {depart:s.depart, departClip:s.departClip, reached:"You reached your stop" + stopName(s) + "."} : {}), ...(s.cont ? {cont: s.cont} : {})};
         });
     }
-    return {planner, plan, texts, recommend, action, signText, side, partAt, words, floorSpoken, nearSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};
+    // true: say and round the distances in feet and miles.
+    function units(on) { miles = !!on; spoken = miles ? [61, 91, 122, 152, 244, 305, 402, 805, 1207, 1609, 2414, 3219] : metric; }
+    return {units, words, planner, plan, texts, recommend, action, signText, side, partAt, words, floorSpoken, nearSpoken, reportCues, cueList, distanceClip, turnClip, FIRST, NOW, THEN, EARLY, LEAD};
 })();

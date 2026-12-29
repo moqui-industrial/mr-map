@@ -48,6 +48,33 @@
         <out-parameters><parameter name="results" type="List"/></out-parameters>
         <actions><script>ec.context.putAll(ec.resource.script('component://mr-map/service/mr/map/MapRoad.js').execute('importFeeds', context))</script></actions>
     </service>
+    <service verb="get" noun="RoadLanes" allow-remote="false">
+        <description>The lanes at the turns and the motorway exit numbers along a route, from OpenStreetMap: ways
+            [forward, backward, [lat, lon, ...]], exits [lat, lon, number] and the tiles still to read.</description>
+        <in-parameters><parameter name="route"><description>"lat,lon;lat,lon;..." (at most 600 points)</description></parameter></in-parameters>
+        <out-parameters><parameter name="status" type="Integer"/><parameter name="body" type="Map"/><parameter name="error" type="Map"/></out-parameters>
+        <actions><script>ec.context.putAll(ec.resource.script('component://mr-map/service/mr/map/MapLane.js').execute('roadLanes', context))</script></actions>
+    </service>
+    <service verb="get" noun="TransitPlan" allow-remote="false">
+        <description>Transit directions between two points from Transitous, when the server names its operator
+            (mr_map_transit_contact). The user is never in the request.</description>
+        <in-parameters><parameter name="from"/><parameter name="to"/><parameter name="time"/><parameter name="arriveBy"/></in-parameters>
+        <out-parameters><parameter name="status" type="Integer"/><parameter name="body" type="Map"/><parameter name="error" type="Map"/></out-parameters>
+        <actions><script>ec.context.putAll(ec.resource.script('component://mr-map/service/mr/map/MapTransit.js').execute('plan', context))</script></actions>
+    </service>
+    <service verb="fill" noun="LaneTile" authenticate="anonymous-all">
+        <description>Read one z12 tile ("12/x/y") of OpenStreetMap lanes and exit numbers from the Overpass source and keep it.</description>
+        <in-parameters><parameter name="tileKey" required="true"/></in-parameters>
+        <out-parameters><parameter name="status"/><parameter name="rows" type="Integer"/><parameter name="code" type="Integer"/><parameter name="message"/></out-parameters>
+        <actions><script>ec.context.putAll(ec.resource.script('component://mr-map/service/mr/map/MapLane.js').execute('fillTile', context))</script></actions>
+    </service>
+    <service verb="fill" noun="LaneTiles" authenticate="anonymous-all">
+        <description>The lane fill job: queued tiles oldest first, then tiles over 60 days old, at most limit
+            (mr_map_lane_fill_limit, 8 by default) a run, one transaction each.</description>
+        <in-parameters><parameter name="limit" type="Integer"/></in-parameters>
+        <out-parameters><parameter name="filled" type="Integer"/><parameter name="failed" type="Integer"/><parameter name="note"/></out-parameters>
+        <actions><script>ec.context.putAll(ec.resource.script('component://mr-map/service/mr/map/MapLane.js').execute('fillTiles', context))</script></actions>
+    </service>
     <service verb="fill" noun="CameraTile" authenticate="anonymous-all">
         <description>Read one z10 tile ("10/x/y") of OpenStreetMap speed cameras from the Overpass source and keep it.</description>
         <in-parameters><parameter name="tileKey" required="true"/></in-parameters>

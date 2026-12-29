@@ -54,8 +54,11 @@ test("Directions to a place 2.5 km away open the Drive sheet with up to three ro
     // The road information answer can come after the first plan; the sheet is drawn again when it comes.
     await waitFor(()=>!get(".content").textContent.includes("Checking traffic"));
     assert.ok(get('[data-act="mode-drive"]').getAttribute("aria-selected")==="true","drive is the default");
-    assert.ok(/^\d+ min \(/.test(get("h2").textContent),get("h2").textContent);
-    assert.ok(/^Drive · Arrive .* · via /.test(get(".content small").textContent),get(".content small").textContent);
+    assert.equal(get("h2").textContent,"Drive");
+    assert.ok(/^\d+ min$/.test(get(".sum b").textContent),get(".sum").textContent);
+    assert.ok(/^Arrive .* · via /.test(get(".sum").textContent.replace(/^\d+ min/,"")),get(".sum").textContent);
+    // The fastest route is there at once; the others come a moment later.
+    await waitFor(()=>field.querySelectorAll('[data-act^="alt-"]').length>1);
     const alts=field.querySelectorAll('[data-act^="alt-"]');
     assert.ok(alts.length>=2 && alts.length<=3,"routes "+alts.length);
     for(const k of ["highways","tolls","unpaved"])assert.ok(get('[data-act="avoid-'+k+'"]'),k);

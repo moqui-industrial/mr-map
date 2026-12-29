@@ -50,7 +50,7 @@ test("The map: one search bar with a menu, chips that only search, and only Loca
     Object.defineProperty(navigator,"geolocation",{configurable:true,value:geo});
     get('[data-act="close"]')?.click();
     const rail=[...field.querySelectorAll(".rail [data-act]")].map(b=>b.dataset.act);
-    assert.ok(rail.length<=2 && rail.includes("gps") && rail.every(a=>a==="gps"||a==="sos-open"),rail.join());
+    assert.ok(rail.length<=3 && rail.includes("gps") && rail.every(a=>["gps","go","sos-open"].includes(a)),rail.join());
     for(const b of field.querySelectorAll(".chips [data-act]"))assert.ok(b.dataset.act.startsWith("find-"),b.dataset.act);
     // The menu is closed: none of its tools show, and every tool is in it.
     const menu=get(".app-menu");
@@ -71,6 +71,9 @@ test("Settings take a typed endpoint in the sheet: no prompt(), which does nothi
     window.prompt=()=>{throw Error("prompt() must not be used");};
     try{
         get('.app-menu [data-act="settings"]').click();
+        // Settings has a short list of groups; the endpoints are in one of them.
+        assert.ok(shown(".content [data-act]").length<=8,shown(".content [data-act]").length);
+        get('[data-act="set-services"]').click();
         get('[data-act="speed-provider"]').click();
         assert.equal(get("h2").textContent,"Traffic endpoint");
         const input=get("#provider-url");
@@ -78,7 +81,7 @@ test("Settings take a typed endpoint in the sheet: no prompt(), which does nothi
         assert.equal(localStorage.getItem("map.speedProvider"),null,"no plain http");
         input.value="https://traffic.example/v1";get('[data-act="provider-save"]').click();
         assert.equal(localStorage.getItem("map.speedProvider"),"https://traffic.example/v1");
-        assert.equal(get("h2").textContent,"Settings");
+        assert.equal(get("h2").textContent,"Search and traffic services");
         assert.ok(get('[data-act="speed-provider"]').textContent.includes("Configured"));
         get('[data-act="speed-provider"]').click();
         get("#provider-url").value="";get('[data-act="provider-save"]').click();
@@ -111,11 +114,9 @@ test("Directions: From and To are the fields, Add stop sits under them, avoid op
     get('[data-act="pick0"]').click();
     get('[data-act="directions"]').click();
     await waitFor(()=>get('[data-act="guide"]'));
-    assert.deepEqual(shown(".content .actions button").map(b=>b.dataset.act),["guide","steps"]);
+    assert.deepEqual(shown(".content .actions button").map(b=>b.dataset.act),["guide","trip-stop","steps","step-view"]);
     for(const act of ["trip-from","trip-to","trip-stop","trip-swap"])assert.ok(visible(get('[data-act="'+act+'"]')),act);
-    assert.ok(!visible(get('[data-act="avoid-tolls"]')),"avoid options are folded");
-    get(".route-options summary").click();
-    assert.ok(visible(get('[data-act="avoid-tolls"]')),"avoid options do not open");
+    assert.ok(visible(get('[data-act="avoid-tolls"]')),"the options are chips under the modes");
     // Tap From: the destination stays and the sheet asks for a start.
     get('[data-act="trip-from"]').click();
     assert.equal(get("h2").textContent,"Choose a starting point",get(".content").textContent);
@@ -134,12 +135,12 @@ test("Drive: the bar shows the time and Exit; tap it for add stop, steps and the
     await waitFor(()=>fixes && get(".nav-banner.drive"));
     fix(LAT,LON,12,90,Date.now());
     await waitFor(()=>get(".eta-row"));
-    assert.deepEqual(shown(".panel button[data-act]").map(b=>b.dataset.act),["stop-guide"],"only Exit under the time");
+    assert.deepEqual(shown(".panel button[data-act]").map(b=>b.dataset.act),["overview","stop-guide"],"the route overview and Exit beside the time");
     assert.ok(!get('.content .rowline [data-act="close"]'),"no second close button");
     const rail=[...field.querySelectorAll(".drive-rail [data-act]")].map(b=>b.dataset.act);
     assert.ok(rail.includes("along") && rail.includes("mute") && !rail.includes("overview"),rail.join());
     get(".eta-row").click();
-    for(const act of ["along","steps","overview"])assert.ok(visible(get('.eta-more [data-act="'+act+'"]')),act);
+    for(const act of ["along","steps","drive-settings"])assert.ok(visible(get('.eta-more [data-act="'+act+'"]')),act);
     get(".eta-row").click();
     assert.ok(!visible(get('.eta-more [data-act="steps"]')));
     // Drive to the end: east along Street 0, then south on Avenue 4.
@@ -150,7 +151,7 @@ test("Drive: the bar shows the time and Exit; tap it for add stop, steps and the
     await waitFor(()=>get("h2")?.textContent==="You have arrived");
     await waitFor(()=>get(".content small").textContent.startsWith("Synthetic Fuel"));
     assert.ok(!/\d+\.\d+, /.test(get(".content small").textContent),get(".content small").textContent);
-    assert.deepEqual(shown(".content .actions button").map(b=>b.dataset.act),["arrive-parking"]);
+    assert.deepEqual(shown(".content .actions button").map(b=>b.dataset.act),["arrive-parking","clear"]);
 });
 test("A drive that starts off the road (a parking lot) says Head to the route, not Rerouting",async()=>{
     get('[data-act="close"]')?.click();
