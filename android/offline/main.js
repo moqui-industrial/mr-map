@@ -3822,6 +3822,9 @@
                 if(universalHits()){$(".content small").textContent="Places";return;}
                 if(wide){
                     if($("#business").childElementCount){$(".content small").textContent="Places";return;}
+                }else if(gl && !submitted){
+                    // Still typing: the rows near the person come by themselves (nearTyped); the map results only after Search.
+                    $(".content small").textContent=$("#near")?.childElementCount?"":"Tap Search on the keyboard to look farther";return;
                 }else if(q.length>=3)return nearbyPlaces(text);
             }
             if(target.isConnected && !results.length)$(".content small").textContent=areas.length||others.length||target.childElementCount||universalHits()||$("#business").childElementCount?"Available offline":
