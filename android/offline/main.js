@@ -2428,7 +2428,7 @@
             return window.moquiDesktop?.pushCheckFix?.("notifications")?.catch?.(()=>toast("Open Android Settings → Apps → MR Map → Notifications."));
         case "arrive-parking":
             // About 1 km around the destination.
-            if(picked){center=picked.point.slice();zoom=.35;moved=true;render();if(gl)return placeResults("Parking",{origin:picked.point.slice(),area:true});return nearbyPlaces("Parking",picked.point);}
+            if(picked){center=picked.point.slice();zoom=.35;moved=true;render();if(gl){const found=placeResults("Parking",{origin:picked.point.slice(),area:true});placeSort="distance";return found;}return nearbyPlaces("Parking",picked.point);}
             return;
         case "drive-start":{
             if(!picked)return;
