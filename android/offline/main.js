@@ -1441,9 +1441,16 @@
                 if(!own){t.routes[m]=null;t.state[m]=t.footNote||"No route";continue;}
                 const opts=m==="drive"?{avoid:t.options,traffic:road.speeds}:{};
                 if(m==="drive" && ends.length===2){
-                    t.alternatives=modeRouter.routes(t.graph,"drive",project(...ends[0]),project(...ends[1]),opts,3);
+                    // The fastest route at once; the other routes a moment later, on the same sheet.
+                    const g=t.graph,find=count=>modeRouter.routes(g,"drive",project(...ends[0]),project(...ends[1]),opts,count);
+                    t.alternatives=find(1);
                     t.choice=0;
-                    t.routes.drive=t.alternatives[0]||null;
+                    const first=t.routes.drive=t.alternatives[0]||null;
+                    if(first)setTimeout(()=>{
+                        if(trip!==t || tracking || t.graph!==g || t.routes.drive!==first)return;
+                        t.alternatives=[first,...find(3).slice(1)];
+                        if(t.alternatives.length>1 && t.mode==="drive" && itinerary===first && $(".trip")){tripSheet();fitLine([...first.line]);}
+                    },120);
                     t.state.drive=t.routes.drive?"":t.missing?"Streets not on this device":"No route";
                     continue;
                 }
@@ -4261,7 +4268,9 @@
             if(field.classList.contains("searching")){
                 $("input").blur();$("input").value="";return explore();
             }
-        case "clear": stopGuide();locationRequest++;destination=picked=from=itinerary=trip=null; $("input").value=""; return explore();
+            // The preview of the steps closes to the route it belongs to.
+            if(field.dataset.view==="step-view" && itinerary){explore();return fitLine([...itinerary.line]);}
+        case "clear": bearing=0;pitch=0;stopGuide();locationRequest++;destination=picked=from=itinerary=trip=null; $("input").value=""; return explore();
         case "explore":return explore();
         case "saved":return savedLists();
         case "people":return openAccount();

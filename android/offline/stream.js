@@ -468,7 +468,8 @@ window.streetStream=(()=>{
         for(const p of pieces)for(const [i,k] of p.keys.entries())uses.set(k,(uses.get(k)||0)+(i===0 || i===p.keys.length-1?2:1));
         const pixel=k=>{if(k.startsWith("e:"))return null;let q=parsed.get(k);if(!q){q=k.split(":").map(Number);parsed.set(k,q);}return q;};
         const level=p=>/is_bridge|is_tunnel/.test(String(p.props.road_flags||""));
-        const cell=32,cellOf=q=>Math.floor(q[0]/cell)+":"+Math.floor(q[1]/cell);
+        // A cell as one number: 2^22 cells of 32 pixels each way at zoom 14.
+        const cell=32,id=(cx,cy)=>cx*4194304+cy,cellOf=(x,y)=>id(Math.floor(x/cell),Math.floor(y/cell));
         // The ends that meet nothing, and the cells around them: only lines and points there are looked at.
         const ends=[],near=new Set();
         for(const p of pieces){
@@ -478,7 +479,7 @@ window.streetStream=(()=>{
                 if(!q || uses.get(p.keys[i])!==2)continue;
                 ends.push([p,i]);
                 const cx=Math.floor(q[0]/cell),cy=Math.floor(q[1]/cell);
-                for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)near.add((cx+dx)+":"+(cy+dy));
+                for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)near.add(id(cx+dx,cy+dy));
             }
         }
         if(!ends.length)return pieces;
@@ -488,10 +489,10 @@ window.streetStream=(()=>{
             for(let j=0;j+1<p.keys.length;j++){
                 const u=pixel(p.keys[j]),v=pixel(p.keys[j+1]);
                 if(!u || !v)continue;
-                const steps=Math.max(1,Math.ceil(Math.hypot(v[0]-u[0],v[1]-u[1])/cell));
-                let last="";
+                const wx=v[0]-u[0],wy=v[1]-u[1],steps=Math.max(1,Math.ceil(Math.sqrt(wx*wx+wy*wy)/cell));
+                let last=-1;
                 for(let s=0;s<=steps;s++){
-                    const c=cellOf([u[0]+(v[0]-u[0])*s/steps,u[1]+(v[1]-u[1])*s/steps]);
+                    const c=cellOf(u[0]+wx*s/steps,u[1]+wy*s/steps);
                     if(c!==last)put(lines,c,[p,j]);
                     last=c;
                 }
@@ -499,10 +500,10 @@ window.streetStream=(()=>{
         };
         for(const p of pieces){
             if(level(p))continue;
-            p.keys.forEach((k,j)=>{const q=pixel(k);if(q)put(points,cellOf(q),[q,k,p,p.coords[j]]);});
+            p.keys.forEach((k,j)=>{const q=pixel(k);if(q)put(points,cellOf(q[0],q[1]),[q,k,p,p.coords[j]]);});
             indexLines(p);
         }
-        const around=(map,q,f)=>{const cx=Math.floor(q[0]/cell),cy=Math.floor(q[1]/cell);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const v of map.get((cx+dx)+":"+(cy+dy))||[])f(v);};
+        const around=(map,q,f)=>{const cx=Math.floor(q[0]/cell),cy=Math.floor(q[1]/cell);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const v of map.get(id(cx+dx,cy+dy))||[])f(v);};
         for(const [p,i] of ends){
             const k=p.keys[i],q=pixel(k);
             if(uses.get(k)!==2)continue;
@@ -682,7 +683,9 @@ window.streetStream=(()=>{
         };
         let rounds=0,graph=null;
         const legs=points.slice(1).map((b,i)=>[points[i],b]);
-        await load(points.flatMap(p=>around(p,3000)),4);
+        // A drive in town needs the streets near its ends, not 3 km around each: half the leg, 1.5 km at least.
+        const near=Math.min(3000,Math.max(1500,Math.max(...legs.map(([a,b])=>metres(a,b)))*.5));
+        await load(points.flatMap(p=>around(p,car?near:3000)),4);
         for(const [a,b] of legs){
             const leg=metres(a,b);
             if(leg<=15000)await load(corridorTiles(a,b,Math.ceil(leg/1000)+4,Math.max(1200,leg*.25)),4);
@@ -730,7 +733,8 @@ window.streetStream=(()=>{
         // The tiles the best route of each leg crosses, with every road in them.
         built();
         const crossed=new Map();
-        for(const [a,b] of legs){
+        // Every tile has every road already: nothing to add.
+        if([...level.values()].some(l=>l<4))for(const [a,b] of legs){
             const r=modeRouter.route(graph,"drive",project(...a),project(...b));
             for(let i=0;r && i<r.line.length;i++){
                 const p=r.line[i],q=r.line[i+1]||p,steps=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/400));
