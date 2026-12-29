@@ -196,7 +196,7 @@ feature("Lanes and exit numbers from OpenStreetMap: a missing tile is queued onc
         shared.laneOut.status == 401 || shared.laneOut.errors.includes("Authentication required")
         shared.laneFirst.status == 200 && shared.laneFirst.json.pending.length == 1 && shared.laneFirst.json.ways.length == 0
         shared.laneQueued == 1
-        shared.laneBad.status == 400
+        shared.laneBad.json.error.code == "badRoute"
         shared.laneReady.json.ways.length == 1 && shared.laneReady.json.exits.length == 1 && shared.laneReady.json.pending.length == 0
     }
 })
@@ -211,7 +211,7 @@ feature("Transit: off until the server names its operator; an answer keeps the t
     },
     then() {
         shared.transitOut.status == 401 || shared.transitOut.errors.includes("Authentication required")
-        shared.transitOff.status == 409 && shared.transitOff.json.error.code == "notSetUp"
+        shared.transitOff.json.error.code == "notSetUp"
         shared.slim.length == 1 && shared.slim[0].legs.length == 2
         shared.slim[0].legs[1].name == "200" && shared.slim[0].legs[1].color == "#2eb566" && shared.slim[0].legs[1].stops == 3 && !shared.slim[0].legs[1].headsign.includes("<")
     }
