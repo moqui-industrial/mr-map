@@ -13,9 +13,11 @@ Select **Near me** to use the current position. Check the center and select **Do
 Use **Offline maps → Download walking section** to select the map center. Choose a square with sides of 3, 6, 12 or 24 km.
 Pan to position the square. Tap **Download**. Return to **Offline maps** to open the saved section. Transfers can exceed 100 MB.
 Wait for **Available offline**. Dense sections above the 32 MB map limit require a smaller square.
-Pan or zoom outside a saved area to stream streets, water and parks. Recent tiles use a separate 64 MB cache.
-Use **Menu → Settings → Stream map** to disable network requests for browsing. **Clear browsing cache** keeps installed sections.
-The phone reads public Overture files directly. The file requests reveal the general area to the data hosts.
+The map streams from [OpenFreeMap](https://openfreemap.org/) (OpenStreetMap data) where you look. A downloaded area draws in the same style with no network. Recent tiles use a separate 250 MB cache.
+Pan, pinch, double-tap, turn with two fingers, or move two fingers up to tilt. The compass button turns north up again.
+Tap the **Layers** button for **Satellite** and **Terrain**, and for **Traffic**, **Cycling** and **3D** buildings.
+Use **Menu → Settings → Offline maps → Stream map** to disable network requests for browsing. **Clear browsing cache** keeps installed sections.
+The phone reads public map files directly: OpenFreeMap and Overture, and USGS, EOX and AWS Terrain Tiles for Satellite and Terrain. The file requests reveal the general area to these hosts, never a search or a position.
 Street names, addresses, places and walking routes depend on local coverage.
 Use **Offline maps → Import file** for additional [region files](plans/android-release.md).
 
@@ -100,7 +102,7 @@ You can decline location and search manually. A location fix does not start shar
 
 ## Find a place
 
-Tap the search bar to search; the chips under it search a kind of place. Tap a place on the map or in the list to open its card; tap the empty map to close it. Long-press the map to drop a pin. Pinch or double-tap to zoom. The menu (the profile button in the search bar) has Offline maps, Settings, Plan a hike, Record a track, Compass, Emergency SOS and the account.
+Tap the search bar to search; the chips under it search a kind of place. Tap a place on the map or in the list to open its card. Pull the card up for all of it, or down to close it. Long-press the map to drop a pin. Pinch or double-tap to zoom. The menu (the profile button in the search bar) has Location sharing, Offline maps, Plan a hike, Record a track, Compass, Emergency SOS, Settings and the account.
 Type a brand, a business name or a kind of place and tap search. **Starbucks** lists the nearest Starbucks first, then the other branches near you.
 **Apple Store** finds the Apple store, not every place with "apple" in its name. **pharmacy** or **bank** lists that kind of place.
 The search starts at your position, or at the map center, and widens until it finds enough places. It uses only the data on the phone.
@@ -120,8 +122,9 @@ Tap a numbered pin or row for directions. Missing tiles load when streaming is e
 
 ## Directions
 
-Choose a place and tap **Directions**. The sheet shows From and To with **Swap**; tap From or To to change it. It shows **Drive**, **Walk** and **Bike** with their times.
-It shows the time, the distance and the arrival time. Tap **Steps** for each turn with its distance. Tap **Add stop** under From and To, then tap the map or search. **Route options** has the avoid choices.
+Choose a place and tap **Directions**, or tap the Directions button on the map and choose where to go. The card at the top has the start and the destination with **Swap**; tap one to change it. The sheet shows **Drive**, **Walk** and **Bike** with their times.
+It shows the time, the arrival time and the distance. Pull the sheet up for the other routes and the steps. **Leave now** sets a time to leave or to arrive. **Add stops** adds a place on the way; move or remove a stop in the card. **Preview** goes through the route step by step. The avoid choices are under the modes.
+Distances and the voice use miles where the road signs do. **Menu → Settings → App and display** changes the units and the dark theme.
 Directions read the street tiles along the trip, first from the device, then from the network when **Stream map** is on.
 Driving follows the mapped road rules: road class speeds, speed limits, one-way streets and turn restrictions. Cars never use footways or paths.
 A drive takes the fastest route over the whole area, also a freeway far from the straight line, and counts a wait at busy junctions. See [how routing works](plans/drive-ux.md#how-routing-works).
@@ -139,14 +142,15 @@ Exits are said with their number where the map has one, and where they go from t
 A missed turn gives a new route in your direction of travel. The search button on the side (or the time → **Add stop**) finds gas, food, coffee and rest stops along the route with the time they add; **Add stop** keeps guidance on. On arrival the app says on which side the destination is and offers parking nearby.
 Signed in to a server with the component, the route shows traffic, the arrival time uses it, and a faster route is offered: each minute the app checks the road ahead with the traffic of now. A route that saves 2 min (and 10 %) shows as **Faster route · saves N min**, with the stops you added. One tap takes it.
 Speed cameras come from OpenStreetMap through your server. A camera within about 1 km ahead shows in the banner with its limit, and the voice says "Speed camera ahead". **Report** adds police, a crash, a hazard, a closure or a speed camera with one tap. Reports and road-agency events show on the map and are said ahead. Camera and police warnings are off in the countries that ban them.
-**Menu → Settings → Share anonymous speeds** (off by default) sends the speed on each whole road segment, never the first or last of a trip, with no account. See [drive UX](plans/drive-ux.md) for the sources and the acceptance.
+**Menu → Settings → Location and privacy → Share anonymous speeds** (off by default) sends the speed on each whole road segment, never the first or last of a trip, with no account. See [drive UX](plans/drive-ux.md) for the sources and the acceptance.
 
 ## Saved places in lists
 
-Tap **Save** on a place. With more than one list, choose the list. Tap **Saved** to see your lists.
-Tap **New list** to make a list. Open a list to rename it, delete it, show it on the map, or export it as GPX or KML (to Downloads).
-The eye button hides a list's pins on the map, or shows them again. The move button moves a place to another list.
-Lists stay on this device, for every map. Pins saved before lists are in **Saved**. GPX waypoints you import go to a new list named after the file.
+Tap the bookmark on a place, then a list: **Saved**, **Favorites**, **Want to go**, **Travel plans**, **Starred places** or **New list**. A tap on a checked list takes the place out. Add a note, then **Done**.
+**You** shows your lists, Home and Work, the parking place and the places you used lately. Open a list to see it on the map; the share button sends its places as text with a map link for each.
+**⋮** renames, deletes or exports a list as GPX or KML (to Downloads). The eye button hides a list's pins on the map, or shows them again.
+**More** on a place card adds a label, sets Home, Work or the parking place, or downloads the map around it.
+All of this stays on this device. Pins saved before lists are in **Saved**. GPX waypoints you import go to a new list named after the file.
 
 ## Map updates
 
@@ -173,7 +177,7 @@ This simulation uses flat ground. It does not give driving directions or change 
 The app saves routed destinations on this device without automatic expiry. Other users of this installation can see them.
 Removing a map keeps its pins and history. Clearing app storage removes both.
 Typing searches locally. **Search online** checks public map tiles. Only **Search server** sends the query to your signed-in server and its configured search provider.
-Use **Menu → Settings → Offline voice → Test directions** to hear a sample turn. English guidance includes a local voice and fallback clips. Android downloads speech models automatically over an unmetered connection. Voice search works offline after setup. Tap the microphone, allow access and speak. Pause to search or tap again to cancel.
+Use **Menu → Settings → Navigation → Voice → Test directions** to hear a sample turn. English guidance includes a local voice and fallback clips. Android downloads speech models automatically over an unmetered connection. Voice search works offline after setup. Tap the microphone, allow access and speak. Pause to search or tap again to cancel.
 Review the [source comparison and field checks](plans/reference-comparison.md) before relying on a trip.
 
 ## Build from source

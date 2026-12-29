@@ -83,6 +83,7 @@ internal class GuideRoute(val lat: DoubleArray, val lon: DoubleArray, val steps:
             val steps = o.optJSONArray("steps") ?: JSONArray()
             val mode = o.optString("mode").takeIf { it == "drive" || it == "bike" } ?: "walk"
             val cues = o.optJSONArray("cues") ?: JSONArray()
+            DriveCues.miles = o.optBoolean("miles")
             return GuideRoute(la, lo, (0 until min(steps.length(), 5000)).map { steps.getJSONObject(it) }, o.optDouble("metres", 0.0), mode,
                 o.optDouble("seconds", 0.0), (0 until min(cues.length(), 5000)).map { cues.getJSONObject(it) }, o.optBoolean("reroute"),
                 o.optJSONArray("parts") ?: JSONArray(), o.optDouble("kx", Double.NaN))
@@ -218,7 +219,8 @@ internal object GuideNotice {
         val n = name.replace(Regex("[<>\\p{Cntrl}]"), " ").trim().take(60)
         return if (n.isEmpty() || n.matches(generic) || l.contains(n)) l else "$l onto $n"
     }
-    fun distance(m: Double): String = if (m >= 1000) String.format(Locale.US, "%.1f km", m / 1000) else "${max(0, (m / 10).roundToInt() * 10)} m"
+    fun distance(m: Double): String = if (DriveCues.miles) { val mi = m / 1609.344
+        if (mi < 0.1) "${max(0, (m * 0.328084).roundToInt() * 10)} ft" else String.format(Locale.US, if (mi < 10) "%.1f mi" else "%.0f mi", mi) } else if (m >= 1000) String.format(Locale.US, "%.1f km", m / 1000) else "${max(0, (m / 10).roundToInt() * 10)} m"
 }
 
 // The page controls guidance and recording. The service owns the GPS while the map is hidden or the screen is locked.
@@ -332,7 +334,7 @@ internal object CueDistances {
     // A bike's "now" cue takes up to 3.5 s to say ("Bear right onto Passerelle cyclable pont Adolphe now."), and the next
     // fix can come a second after the turn is due: at 5.5 s of riding it ends before the turn (journey replay, 0.1.49).
     fun now(mode: String, speed: Double) = when (mode) { "drive" -> max(25.0, speed * 2.5); "bike" -> max(20.0, speed * 5.5); else -> 10.0 }
-    fun words(metres: Int) = if (metres >= 1000) "In ${metres / 1000} kilometer${if (metres >= 2000) "s" else ""}" else "In $metres meters"
+    fun words(metres: Int) = if (DriveCues.miles) "In " + DriveCues.words(metres) else if (metres >= 1000) "In ${metres / 1000} kilometer${if (metres >= 2000) "s" else ""}" else "In $metres meters"
     /** The bundled clip for a distance; 50 m is the original "ahead" cue. */
     fun clip(metres: Int) = if (metres == 50) "ahead" else "ahead$metres"
 }
@@ -353,12 +355,19 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         const val LEAD = 1.2
         private val SPOKEN = intArrayOf(50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000)
         private val CLIPS = intArrayOf(50, 100, 200, 300, 500, 1000)
-        fun floorSpoken(m: Double) = SPOKEN.lastOrNull { it <= m } ?: 0
+        /** Feet and miles, as drive.js `imperial`: the page sends `miles` with the route. */
+        @Volatile var miles = false
+        private val MILES = arrayOf(46 to "150 feet", 61 to "200 feet", 91 to "300 feet", 122 to "400 feet", 152 to "500 feet", 244 to "800 feet", 305 to "1000 feet", 402 to "a quarter mile",
+            805 to "half a mile", 1207 to "three quarters of a mile", 1609 to "1 mile", 2414 to "1.5 miles", 3219 to "2 miles")
+        private val SPOKEN_MILES = intArrayOf(61, 91, 122, 152, 244, 305, 402, 805, 1207, 1609, 2414, 3219)
+        private fun steps() = if (miles) SPOKEN_MILES else SPOKEN
+        fun floorSpoken(m: Double) = steps().lastOrNull { it <= m } ?: 0
         /** A turn's distance as the nearest spoken step ("In 100 meters" at 96 m), as drive.js nearSpoken. */
-        fun nearSpoken(m: Double) = if (m < SPOKEN[0] / 2.0) 0 else SPOKEN.minByOrNull { abs(it - m) } ?: 0
-        fun words(m: Int) = if (m >= 1000) { val km = m / 1000.0
+        fun nearSpoken(m: Double) = if (m < steps()[0] / 2.0) 0 else steps().minByOrNull { abs(it - m) } ?: 0
+        fun words(m: Int) = if (miles) (if (m > 2800) "${(m / 1609.344).roundToInt()} miles" else MILES.minByOrNull { abs(it.first - m) }!!.second) else if (m >= 1000) { val km = m / 1000.0
             (if (km % 1.0 == 0.0) km.toInt().toString() else String.format(Locale.US, "%.1f", km)) + if (km == 1.0) " kilometer" else " kilometers" } else "$m meters"
         /** The bundled distance clip at or under `m` ("In five hundred meters,"): it is said only with a turn clip after it. */
+        fun clips(m: Int, turn: String) = if (miles) listOf(turn) else listOf(distanceClip(m), turn)
         fun distanceClip(m: Int) = (CLIPS.lastOrNull { it <= m } ?: 50).let { CueDistances.clip(it) }
     }
     private val first = BooleanArray(cues.size); private val now = BooleanArray(cues.size); private val early = BooleanArray(cues.size)
@@ -398,7 +407,7 @@ internal class DriveCues(private val cues: List<JSONObject>) {
             if (road.isNotEmpty() && !cont[cursor - 1] && ahead - v * LEAD - p.optDouble("offset") >= max(20.0, v * 3)) {
                 cont[cursor - 1] = true
                 val busy = max(firstAt0, if (cues[cursor].optString("early").isNotEmpty()) EARLY else 0.0)
-                if (left - busy > 1000) out.add(Cue("Continue on $road for ${words(max(1, ((left + v * LEAD) / 1000).roundToInt()) * 1000)}.", listOf("straight")))
+                if (left - busy > 1000) out.add(Cue("Continue on $road for " + (if (miles) "${max(2, ((left + v * LEAD) / 1609.344).roundToInt())} miles" else words(max(1, ((left + v * LEAD) / 1000).roundToInt()) * 1000)) + ".", listOf("straight")))
             }
         }
         // The turn to speak: the next one as soon as this one's second cue is done (a turn 30 m after the last is not
@@ -411,13 +420,13 @@ internal class DriveCues(private val cues: List<JSONObject>) {
         if (!later && c.optString("early").isNotEmpty() && !early[i] && remaining <= EARLY && remaining > firstAt + 300) {
             early[i] = true
             val d = nearSpoken(remaining + v * LEAD)
-            out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
+            out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", clips(d, turn(c))))
         }
         val combined = i > 0 && spoken[i - 1] && offset - cues[i - 1].optDouble("offset") < THEN
         if (!later && !first[i] && !now[i] && !combined && remaining <= firstAt && remaining > nowAt + v * 4) {
             first[i] = true
             val d = nearSpoken(remaining + v * LEAD)
-            if (d >= 50) out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", listOf(distanceClip(d), turn(c))))
+            if (d >= 50) out.add(Cue("In ${words(d)}, ${c.optString("act")}.${c.optString("lanes")}", clips(d, turn(c))))
         }
         // A turn within 120 m of the last one, said with it ("then"), is not said again: its own cue could only come
         // after the first turn, too late.
@@ -629,9 +638,9 @@ class MapGuide : Service(), LocationListener {
         val seconds = if (r.metres > 0) r.seconds * left / r.metres else 0.0
         val arrive = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(System.currentTimeMillis() + (seconds * 1000).toLong()))
         val title = if (next == null) "Arriving" else next.optString("title").ifEmpty { "Continue" } + " · " +
-            (next.optDouble("offset") - along).let { if (it >= 1000) String.format(Locale.US, "%.1f km", it / 1000) else "${max(0, (it / 10).roundToInt() * 10)} m" }
+            GuideNotice.distance(next.optDouble("offset") - along)
         notifications.notify(GUIDE_NOTICE, notice("Arrive $arrive · ${max(1, (seconds / 60).roundToInt())} min · " +
-            String.format(Locale.US, "%.1f km", left / 1000), title))
+            GuideNotice.distance(left), title))
     }
 
     @SuppressLint("MissingPermission", "WakelockTimeout")

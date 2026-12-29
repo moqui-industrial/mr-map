@@ -393,13 +393,13 @@ window.placeSearch=(()=>{
     }
     // match × boost × distance decay × confidence. Distance halves the score at 3 km.
     function rank(candidates,intent,origin,{limit=60}={}){
-        const scored=[],worth=probe(intent);
+        const scored=[],worth=probe(intent),chain=candidates.some(p=>p.meta?.b && fold(p.meta.b)===intent.core);
         for(const p of candidates){
             if(!worth(p))continue;
             const text=textScore(p,intent);
             if(!text)continue;
             const gap=Number.isFinite(p.gap)?p.gap:Math.hypot(p.point[0]-origin[0],p.point[1]-origin[1]);
-            const brand=p.meta?.b && fold(p.meta.b)===intent.core?1.1:1;
+            const brand=p.meta?.b && fold(p.meta.b)===intent.core?1.1:!chain && !intent.category && fold(p.name)===intent.core?1.5:1;
             const confidence=.85+.15*(Number.isFinite(p.meta?.f)?p.meta.f:.6);
             scored.push({...p,gap,text,score:text*brand*confidence/(1+gap/3000)});
         }

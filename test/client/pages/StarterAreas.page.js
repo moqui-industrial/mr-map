@@ -86,15 +86,15 @@ test("Choose the destination first and walk from GPS or a manual start after den
     try{
         pick("Caffè Gilli");click("directions");
         assert.ok(get('[data-act="guide"]'),get(".content").textContent);
-        assert.ok(get(".trip .ends").textContent.includes("My location") && get(".trip .ends").textContent.includes("Gilli"),get(".content").textContent);
+        assert.ok(get(".ends").textContent.includes("Your location") && get(".ends").textContent.includes("Gilli"),get(".content").textContent);
         click("close");
         permitted=false;
         pick("Caffè Gilli");click("directions");
         assert.ok(get('[data-act="route-gps"]'));
-        assert.ok(get(".content").textContent.includes("To Gilli"));
+        assert.equal(get("h2").textContent,"Choose a starting point");
         pick("Via dei Fossi 51");
         assert.ok(get('[data-act="steps"]'),get(".content").textContent);
-        assert.ok(get(".trip .ends").textContent.includes("Gilli"),get(".content").textContent);
+        assert.ok(get(".ends").textContent.includes("Gilli"),get(".content").textContent);
         click("close");
     }finally{
         if(previous)Object.defineProperty(navigator,"geolocation",previous);else delete navigator.geolocation;

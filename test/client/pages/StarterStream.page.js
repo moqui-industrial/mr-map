@@ -147,7 +147,7 @@ test("Drop pins and search for springs without starting a download outside walki
     await window.startupFix.success({coords:{latitude:40.35,longitude:-111.905,accuracy:8}});
     await new Promise(requestAnimationFrame);
     const canvas=get("canvas"),capture=canvas.setPointerCapture;
-    const event={pointerId:1,clientX:195,clientY:342};
+    const event={pointerId:1,clientX:195,clientY:300};
     canvas.setPointerCapture=()=>{};
     // A long press drops a pin (a tap on an empty map closes the card): Android's WebView sends contextmenu.
     try{canvas.oncontextmenu({...event,preventDefault(){}});}finally{canvas.setPointerCapture=capture;}

@@ -14,3 +14,9 @@ cp reader.bundle.js "$dir/../offline/reader.js"
 npm install --no-save --ignore-scripts --no-audit --no-fund esbuild@0.28.2 pmtiles@4.5.0 @mapbox/vector-tile@2.0.5 pbf@4.0.2 fflate@0.8.4 @mapbox/point-geometry@1.1.0
 cp "$dir/tiles.js" .
 node_modules/.bin/esbuild tiles.js --bundle --minify --platform=browser --outfile="$dir/../offline/tiles.js"
+# The map library (MapLibre GL JS) and its worker, as published: the CSP build needs no eval and no blob worker.
+npm pack maplibre-gl@5.24.2 --silent
+tar xzf maplibre-gl-5.24.2.tgz
+cp package/dist/maplibre-gl-csp.js "$dir/../offline/maplibre.js"
+cp package/dist/maplibre-gl-csp-worker.js "$dir/../offline/maplibre-worker.js"
+cp package/LICENSE.txt "$dir/../offline/maplibre-LICENSE.txt"

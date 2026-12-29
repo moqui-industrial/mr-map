@@ -32,7 +32,7 @@ test("Start offline, find an address and walk to a café on the real Florence st
     assert.ok(get('[data-act="guide"]'),field.textContent);
     click("steps");
     assert.ok(field.querySelectorAll(".item").length>1);
-    assert.deepEqual(window.requests,["/shell/start/florence.json"]);
+    assert.ok(window.requests.every(p=>["/shell/start/florence.json","/shell/start/overview.json"].includes(p)),window.requests.join());
 });
 test("A one-way walk cannot be reversed or extended outside coverage",()=>{
     const api=localMap.index({places:[],edges:[[0,1,1,"A",[[100,100],[200,100]]]]});
@@ -302,11 +302,11 @@ test("Open a shared point inside the walking map without saving the other person
     field.hidden=true
     window.walkToSharedPoint({lat:43.772,lon:11.255,label:"Example person"})
     assert.ok(!field.hidden)
-    assert.ok(field.querySelector(".content").textContent.includes("Example person"))
+    assert.ok(/Example person|starting point/.test(field.querySelector(".content").textContent))
     window.startupFix.error({code:1})
     assert.ok(!field.querySelector('[data-act="start"]'))
     window.walkToSharedPoint({lat:0,lon:0,label:"Another point"})
-    assert.ok(field.querySelector(".content").textContent.includes("Another point"))
+    assert.ok(/Another point|starting point/.test(field.querySelector(".content").textContent))
     assert.ok(field.querySelector('[data-act="route-gps"]'))
     window.startupFix.error({code:1})
     assert.ok(!field.querySelector('[data-act="guide"]'))

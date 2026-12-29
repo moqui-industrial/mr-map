@@ -104,7 +104,7 @@ test("Lanes: before a right turn the lane with the right arrow is lit and said; 
 test("Faster route during the drive: a jam on the road ahead after Start offers a faster route; one tap takes it",async()=>{
     server.speeds=[];
     await directions(LAT,LON+5*D);
-    assert.ok(/via Street 0/.test(get(".content small").textContent),get(".content small").textContent);
+    assert.ok(/via Street 0/.test(get(".sum").textContent),get(".sum").textContent);
     await start();
     const t0=Date.now();
     for(let t=0;t<30;t++)fix(LAT,LON+(15*t)/111320,15,90,t0+t*1000);
@@ -162,8 +162,8 @@ test("Bike: Directions on Bike take the cycle path, not the motorway; times use 
     get('[data-act="mode-bike"]').click();
     await waitFor(()=>get('[data-act="mode-bike"]').getAttribute("aria-selected")==="true" && get('[data-act="guide"]'));
     const sheet=get(".content").textContent;
-    assert.ok(/Bike · Arrive/.test(sheet),sheet);
-    const head=get("h2").textContent;
+    assert.ok(/^Bike/.test(sheet) && /Arrive/.test(sheet),sheet);
+    const head=get(".sum").textContent;
     get('[data-act="steps"]').click();
     const steps=get(".content").textContent;
     assert.ok(steps.includes("Start cycling") && steps.includes("River Cycle Path") && !steps.includes("Street 0"),head+" "+steps);

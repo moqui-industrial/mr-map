@@ -214,8 +214,12 @@ window.streetStream=(()=>{
     // Map updates (Organic Maps libs/storage/storage.cpp: an outdated map stays until its new version is complete).
     // A section downloaded from an older catalog release keeps its tiles under that release; reads fall back to them
     // until the update of that section is complete.
-    let olderReleases=null;
-    const older=()=>olderReleases??=sections().then(list=>[...new Set(list.filter(x=>x.release && x.release!==areaDownload.release && x.done===x.total)
+    let olderReleases=null,olderFor="";
+    const older=()=>{
+        if(olderFor!==areaDownload.release){olderFor=areaDownload.release;olderReleases=null;}
+        return olderReleases??=olderRead();
+    };
+    const olderRead=()=>sections().then(list=>[...new Set(list.filter(x=>x.release && x.release!==areaDownload.release && x.done===x.total)
         .map(x=>x.release))]).catch(()=>[]);
     const forget=()=>{olderReleases=null;};
     // The tile of `key` (a current-release key) on the device: this release's first, else an older release's.
@@ -452,7 +456,7 @@ window.streetStream=(()=>{
             progress(++counts.done,total,counts.fetched);
           }
         }
-        await Promise.all([worker(),worker(),worker(),worker()]);
+        await Promise.all(Array.from({length:Math.min(10,tiles.length)},worker));
         return out;
     }
     // The z14 tiles drop the shortest segments (a few metres), so a path can end a few metres from the way it
@@ -593,7 +597,9 @@ window.streetStream=(()=>{
     const roadLevels={motorway:1,trunk:1,primary:2,secondary:3,tertiary:3};
     // `source(tiles, keep)` replaces the tile reader in a spec (a synthetic network): it answers a Map of tile key to
     // {tile, pieces}.
-    async function trip(points,{project,degrees,read,online=true,signal,limit=8000,progress=()=>{},maxTiles=700,batch=96,source=null,log=null}={}){
+    // `car`: only the ways a car may use, for a drive: sidewalks and paths are over half of the pieces in a town.
+    const footOnly=new Set(["footway","path","steps","pedestrian","cycleway","bridleway"]);
+    async function trip(points,{project,degrees,read,online=true,signal,limit=8000,progress=()=>{},maxTiles=700,batch=96,source=null,log=null,car=false}={}){
         const n=16384,tiles=new Map(),level=new Map(),counts={done:0,missing:0,fetched:0};
         const tileAt=(x,y)=>({x,y,n,key:[areaDownload.release,"transportation",14,x,y].join("/")});
         const around=(p,r)=>{
@@ -611,9 +617,10 @@ window.streetStream=(()=>{
             const want=[...new Map(list.filter(t=>(level.get(t.key)||0)<at).map(t=>[t.key,t])).values()];
             if(!want.length)return;
             for(const t of want)level.set(t.key,at);
-            const keep=at>=4?null:p=>(roadLevels[p.class]||9)<=at;
+            const keep=at>=4?(car?p=>!footOnly.has(p.class):null):p=>(roadLevels[p.class]||9)<=at;
             const got=source?await source(want,keep):await tilePieces(want,{read,online,signal,limit,counts,total:counts.done+want.length,progress,keep});
             for(const [k,v] of got)tiles.set(k,v);
+            graph=null;
         }
         const metres=(a,b)=>Math.hypot((b[1]-a[1])*111320*Math.cos(a[0]*Math.PI/180),(b[0]-a[0])*111110);
         // How far from the straight line a fast road may be: 8 km, or a quarter of the leg (at most 30 km).
@@ -623,6 +630,7 @@ window.streetStream=(()=>{
             const u=q?Math.max(0,Math.min(1,(px*dx+py*dy)/q)):0;
             return Math.hypot(px-u*dx,py-u*dy);
         };
+        let rounds=0,graph=null;
         const legs=points.slice(1).map((b,i)=>[points[i],b]);
         await load(points.flatMap(p=>around(p,3000)),4);
         for(const [a,b] of legs){
@@ -632,10 +640,11 @@ window.streetStream=(()=>{
             else if(leg<=150000)await load(corridorTiles(a,b,Math.ceil(leg/1000)+8,Math.max(1500,Math.min(4000,leg*.06))),3);
         }
         const pieces=()=>{const out=[...tiles.values()].flatMap(t=>t.pieces);joinPieces(out);return out;};
-        let rounds=0,graph=null;
-        while(tiles.size<maxTiles){
+        const built=()=>graph??=modeRouter.build(pieces(),project);
+        // A leg under 8 km lies in the tiles read above: no freeway farther away can be faster.
+        while(tiles.size<maxTiles && !(car && legs.every(([a,b])=>metres(a,b)<8000))){
             rounds++;
-            graph=modeRouter.build(pieces(),project);
+            built();
             const open=new Map();
             for(const [a,b] of legs){
                 const now=modeRouter.route(graph,"drive",project(...a),project(...b));
@@ -669,7 +678,7 @@ window.streetStream=(()=>{
             await load(next.filter(o=>o.at===2).map(o=>o.t),2);
         }
         // The tiles the best route of each leg crosses, with every road in them.
-        graph=modeRouter.build(pieces(),project);
+        built();
         const crossed=new Map();
         for(const [a,b] of legs){
             const r=modeRouter.route(graph,"drive",project(...a),project(...b));
@@ -684,7 +693,7 @@ window.streetStream=(()=>{
         }
         await load([...crossed.values()],4);
         const levels=[...level.values()];
-        return {pieces:pieces(),tiles:tiles.size,full:levels.filter(l=>l===4).length,main:levels.filter(l=>l===3).length,
+        return {pieces:pieces(),graph:built(),tiles:tiles.size,full:levels.filter(l=>l===4).length,main:levels.filter(l=>l===3).length,
             fast:levels.filter(l=>l<=2).length,rounds,missing:counts.missing,fetched:counts.fetched};
     }
     // Road pieces of one tile, as degrees with their global tile-grid keys. Each line is cut at the tile edge, so
@@ -913,7 +922,7 @@ window.streetStream=(()=>{
                     }catch(_){incomplete=true;}
                 }
             }
-            await Promise.all([worker(),worker(),worker()]);
+            await Promise.all(Array.from({length:Math.min(8,missing.length)},worker));
             if(incomplete){delete archives[theme];return "Partial coverage · Retry when online";}
             return summary;
         }

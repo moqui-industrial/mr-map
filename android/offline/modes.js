@@ -234,8 +234,12 @@ window.modeRouter = (() => {
     function snap(graph, mode, pin, limit, root = null) {
         const parts = root === null ? null : components(graph, mode);
         let best = null;
+        const px = pin[0], py = pin[1];
         for (const e of graph.edges) {
             if (!e.rules[mode].mask) continue;
+            // An edge farther than its own length and the best gap cannot be closer.
+            const s = e.shape[0], reach = e.length + (best ? best.gap : limit);
+            if (Math.abs(s[0] - px) > reach || Math.abs(s[1] - py) > reach) continue;
             if (parts && parts.of(e) !== root) continue;
             for (let i = 1; i < e.shape.length; i++) {
                 const a = e.shape[i - 1], b = e.shape[i], dx = b[0] - a[0], dy = b[1] - a[1], q = dx * dx + dy * dy;
@@ -382,21 +386,27 @@ window.modeRouter = (() => {
         const out = new Map();
         for (const e of graph.edges) {
             const m = e.rules[mode].mask, t = e.length / (edgeSpeed(e, mode, opts) / 3.6);
-            if (m & 1) { if (!out.has(e.a)) out.set(e.a, []); out.get(e.a).push([e.b, t]); }
-            if (m & 2) { if (!out.has(e.b)) out.set(e.b, []); out.get(e.b).push([e.a, t]); }
+            if (m & 1) { if (!out.has(e.a)) out.set(e.a, []); out.get(e.a).push([e.b, t, e]); }
+            if (m & 2) { if (!out.has(e.b)) out.set(e.b, []); out.get(e.b).push([e.a, t, e]); }
         }
-        const S = split(start), v = edgeSpeed(start.e, mode, opts) / 3.6, best = new Map(), heap = [];
+        const S = split(start), v = edgeSpeed(start.e, mode, opts) / 3.6, best = new Map(), by = new Map(), heap = [];
         const push = (c, n) => { heap.push([c, n]); for (let i = heap.length - 1; i > 0;) { const j = (i - 1) >> 1; if (heap[j][0] <= heap[i][0]) break; [heap[i], heap[j]] = [heap[j], heap[i]]; i = j; } };
         const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; for (let i = 0;;) { const l = 2 * i + 1, r = l + 1; let m = i;
             if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[i], heap[m]] = [heap[m], heap[i]]; i = m; } } return top; };
         const mask = start.e.rules[mode].mask;
+        by.set(start.e.a, start.e); by.set(start.e.b, start.e);
         if (mask & 1) { best.set(start.e.b, S.la / v); push(S.la / v, start.e.b); }
         if (mask & 2) { const c = S.lb / v; if (c < (best.get(start.e.a) ?? Infinity)) { best.set(start.e.a, c); push(c, start.e.a); } }
         const cap = opts.maxSeconds ?? 3600;
         while (heap.length) {
             const [c, n] = pop();
             if (c > (best.get(n) ?? Infinity) || c > cap) continue;
-            for (const [m, t] of out.get(n) || []) if (c + t < (best.get(m) ?? Infinity)) { best.set(m, c + t); push(c + t, m); }
+            const came = by.get(n);
+            for (const [m, t, e] of out.get(n) || []) {
+                // The wait at the junction and a mean turn (5 s) onto another street, as in a route.
+                const k = c + t + junction(graph, mode, came, e, n) + (mode === "drive" && came && came.name !== e.name ? 5 : 0);
+                if (k < (best.get(m) ?? Infinity)) { best.set(m, k); by.set(m, e); push(k, m); }
+            }
         }
         return targets.map(p => {
             const s = near(p);

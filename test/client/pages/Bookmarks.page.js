@@ -19,7 +19,7 @@ function typeName(name){const input=get("#bm-name");assert.ok(input,get(".conten
 const stored=()=>JSON.parse(localStorage.getItem("map.bookmarks.v1"));
 const click=act=>{const b=get('[data-act="'+act+'"]');assert.ok(b,"no button "+act+" in "+get(".content").textContent);b.click();};
 // A list's row by its name (the row text after the icon).
-const named=(sel,name)=>[...field.querySelectorAll(sel)].find(b=>b.querySelector("span:not(.icon)")?.firstChild?.textContent===name);
+const named=(sel,name)=>[...field.querySelectorAll(sel)].find(b=>b.querySelector("span:not(.icon):not(.disc)")?.firstChild?.textContent===name);
 const rowOf=name=>named('[data-act^="bmopen-"]',name);
 async function place(lat,lon){
     get('[data-act="close"]')?.click();
@@ -37,15 +37,20 @@ test("Save puts a place in Saved; a new list makes Save ask which list; a bookma
         watchPosition(){return 7;},clearWatch(){}}});
     localStorage.removeItem("map.bookmarks.v1");
     await place(LAT,LON);
-    assert.ok(get('[data-act="save"]').textContent.includes("Save"));
+    assert.equal(get('[data-act="save"]').getAttribute("aria-label"),"Save");
+    // Save to list (Google Maps): the lists with a check, then Done.
     click("save");
-    await waitFor(()=>get('[data-act="save"]')?.textContent.includes("Remove"));
+    named('[data-act^="bmsave-"]',"Saved").click();
+    assert.equal(named('[data-act^="bmsave-"]',"Saved").getAttribute("aria-checked"),"true");
+    get("#bm-note").value="Bring water";
+    click("bm-done");
+    await waitFor(()=>get('[data-act="save"]')?.getAttribute("aria-label")==="Remove");
+    assert.equal(stored().marks[0].note,"Bring water");
     assert.equal(stored().marks.length,1);
     assert.equal(stored().marks[0].list,"saved");
     // Saved lists the lists.
     click("saved");
     assert.ok(/1 place/.test(rowOf("Saved").textContent),rowOf("Saved").textContent);
-    assert.ok(get('[data-act="history"]'),"Destinations");
     click("bm-new");
     typeName("Weekend trip");
     assert.ok(rowOf("Weekend trip"),get(".content").textContent);
@@ -69,6 +74,7 @@ test("Save puts a place in Saved; a new list makes Save ask which list; a bookma
 test("A list renames, hides from the map and shows again, opens on the map, and exports as GPX and KML",async()=>{
     click("saved");
     rowOf("Weekend trip").click();
+    click("bm-more");
     click("bm-rename");
     typeName("Coast weekend");
     assert.ok(get("h2").textContent==="Coast weekend",get("h2").textContent);
@@ -76,6 +82,7 @@ test("A list renames, hides from the map and shows again, opens on the map, and 
     const files=[],real=trackRecorder.exportGpx;
     trackRecorder.exportGpx=async(name,text,kind)=>{files.push({name,text,kind});return name+"."+(kind||"gpx");};
     try{
+        click("bm-more");
         click("bm-gpx");
         await waitFor(()=>files.length===1);
         click("bm-kml");
@@ -100,17 +107,20 @@ test("A list renames, hides from the map and shows again, opens on the map, and 
     click("bmshow-"+i);
     assert.ok(!/Hidden on the map/.test(rowOf("Coast weekend").textContent));
     rowOf("Coast weekend").click();
+    click("bm-more");
     click("bm-showmap");
     assert.ok(/2 places on the map/.test(get(".content small").textContent),get(".content").textContent);
 });
 test("Deleting a list deletes its bookmarks; with no list left an empty Saved comes back; old map pins join Saved once",async()=>{
     click("saved");
     rowOf("Coast weekend").click();
+    click("bm-more");
     click("bm-delete");
     assert.ok(!rowOf("Coast weekend") && rowOf("Saved"));
     assert.equal(stored().marks.length,0);
     // The only list deleted: an empty Saved list comes back.
     rowOf("Saved").click();
+    click("bm-more");
     click("bm-delete");
     assert.equal(stored().lists.length,1);
     assert.equal(stored().lists[0].name,"Saved");
