@@ -1039,6 +1039,7 @@
     }
     // Private track recording. Points stay on this device until the track is deleted.
     function trackUpdate(m){
+        if(m.type==="fix" && walkFix && !m.ended && Number.isFinite(m.lat) && Number.isFinite(m.lon))walkFix(m);
         if(m.type==="status"){if(recording?.paused || !recording)trackGap=true;recording=m.recording?m:null;}
         // The recorder drops a fix with poor accuracy or an impossible jump (recorded: false) and starts a new part after it.
         if(m.type==="fix" && recording && !recording.paused && m.recorded!==false){
@@ -4015,7 +4016,7 @@
         hearing("Getting ready…","Voice search runs on this phone");
         bridge.postMessage("start:"+id);
     }
-    let watch=null,guideId=0,tracking=false,cueText="",muted=false;
+    let walkFix=null,watch=null,guideId=0,tracking=false,cueText="",muted=false;
     // The same route for the background guidance service, in degrees.
     function guideService(route,reroute=false){
         trackRecorder.mute?.(muted);
@@ -4037,7 +4038,7 @@
         clearInterval(driveTimer);driveTimer=null;
         if(drive){drive=null;gl?.set({drive:false});bearing=0;pitch=0;anchor=.44;$(".recenter")?.remove();field.classList.remove("driving","follow","late");$(".drive-rail")?.remove();$(".speedo")?.remove();$(".nav-banner")?.classList.remove("drive");}
         if(watch!==null)navigator.geolocation.clearWatch(watch);
-        watch=null;if(tracking)trackRecorder.stopGuide();tracking=false;cueText="";walkGuide.reset();
+        watch=null;walkFix=null;if(tracking)trackRecorder.stopGuide();tracking=false;cueText="";walkGuide.reset();
     }
     async function startGuide(){
         if(!itinerary || itinerary.incomplete || (itinerary.approach && !itinerary.accepted))return;
@@ -4050,7 +4051,11 @@
         muted=false;tracking=true;guideService(itinerary);
         let track=walkGuide.tracker(itinerary),lastStatus="",waitingForStart=!!itinerary.trail;
         cueText="Finding your location…";explore();walkGuide.prepare(itinerary.steps,itinerary.mode);if(!waitingForStart)walkGuide.say("start",itinerary.steps[0]);
-        watch=navigator.geolocation.watchPosition(pos=>{
+        let webFixAt=0;
+        // The guidance service has its own GPS, also with the screen locked: its position moves the map when the page's own
+        // watch gives none (a phone just unlocked, airplane mode).
+        walkFix=m=>{if(id===guideId && Date.now()-webFixAt>2500)onFix({coords:{latitude:m.lat,longitude:m.lon,accuracy:m.accuracy??10}});};
+        const onFix=pos=>{
             if(id!==guideId)return;
             const {latitude,longitude,accuracy}=pos.coords;
             compass?.fix(pos.coords);
@@ -4069,9 +4074,9 @@
                 cueText="Waiting for a reliable position";
                 if(result.status==="pause" && lastStatus!=="pause")say("pause");
             }else if(result.status==="lost"){
-                const byMode=trip?.footReady && itinerary.mode && itinerary.mode!=="walk";
+                const byMode=trip?.footReady && itinerary.mode && (gl || itinerary.mode!=="walk");
                 const raw=byMode?modeRouter.route(trip.footReady,itinerary.mode,p,picked.point):!itinerary.trail && api.route(p,itinerary.approach?itinerary.line.at(-1):picked.point);
-                const updated=!byMode && itinerary.unmapped && raw?reachPin(raw.incomplete?api.pathApproach(p,picked.point)||raw:raw,p,picked.point):raw;
+                const updated=byMode && itinerary.mode==="walk" && raw?reachPin({...raw,startGap:0},p,picked.point):!byMode && itinerary.unmapped && raw?reachPin(raw.incomplete?api.pathApproach(p,picked.point)||raw:raw,p,picked.point):raw;
                 if(updated && !updated.incomplete){
                     if(itinerary.approach)Object.assign(updated,{approach:itinerary.approach,accepted:true});
                     if(itinerary.mode)updated.mode=itinerary.mode;
@@ -4095,7 +4100,8 @@
             }
             lastStatus=result.status;
             if(tab==="explore" && $('[data-act="stop-guide"]'))explore();else render();
-        },error=>{
+        };
+        watch=navigator.geolocation.watchPosition(pos=>{webFixAt=Date.now();onFix(pos);},error=>{
             if(id!==guideId)return;
             // Only a refused permission ends guidance. A slow fix (a tunnel, a canyon, a locked screen) waits for the next one.
             if(error?.code===1){stopGuide();explore();return toast("Guidance stopped. Allow location access to go on.");}
