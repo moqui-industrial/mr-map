@@ -21,7 +21,7 @@ window.mapGl = (() => {
     const width = (...stops) => ["interpolate", ["exponential", 1.6], ["zoom"], ...stops];
     const cls = (...names) => ["match", ["get", "class"], names, true, false];
 
-    function style({dark = false, type = "default", details = {}} = {}) {
+    function style({dark = false, type = "default", details = {}, feet = false} = {}) {
         const c = dark ? DARK : LIGHT, photo = type === "satellite", L = [];
         const add = (id, layer, from = "map", source) => L.push({id, ...(source === null ? {} : {source: from}), ...(from === "map" ? {"source-layer": source} : {}), ...layer});
         add("sea", {type: "background", paint: {"background-color": ["step", ["zoom"], c.sea, 6, c.land]}}, "none", null);
@@ -95,7 +95,7 @@ window.mapGl = (() => {
         layout: {"symbol-sort-key": ["coalesce", ["get", "rank"], 99], "icon-image": ["concat", "poi|", ["get", "class"], "|", ["coalesce", ["get", "subclass"], ""]], "icon-size": .5, "text-field": NAME, "text-font": BOLD, "text-size": 12, "text-anchor": "top", "text-offset": [0, 1.05],
             "text-max-width": 8, "text-optional": true, "icon-padding": 3, "text-padding": 4},
         paint: {...text(c.text, 1.5), "text-color": photo ? "#ffffff" : ["match", group, "food", dark ? "#f0a36b" : "#b8560f", "shop", dark ? "#86b4f2" : "#2a62b3", "health", dark ? "#f09a93" : "#b3362c", "park", dark ? "#7fcf96" : "#23713c", "sleep", dark ? "#ec94bd" : "#a53570", "culture", dark ? "#c0a3ee" : "#66409f", "move", dark ? "#8fb1d6" : "#3b5f91", c.text]}}, "map", "poi");
-        add("peak", {type: "symbol", minzoom: 10, layout: {"icon-image": "peak", "icon-size": .5, "text-field": ["concat", NAME, "\n", ["coalesce", ["to-string", ["round", ["get", "ele"]]], ""], " m"], "text-font": FONT, "text-size": 11, "text-anchor": "top", "text-offset": [0, .7], "text-max-width": 8}, paint: text(c.parkText)}, "map", "mountain_peak");
+        add("peak", {type: "symbol", minzoom: 10, layout: {"icon-image": "peak", "icon-size": .5, "text-field": ["concat", NAME, "\n", ["coalesce", ["to-string", ["round", ["*", ["get", "ele"], feet ? 3.28084 : 1]]], ""], feet ? " ft" : " m"], "text-font": FONT, "text-size": 11, "text-anchor": "top", "text-offset": [0, .7], "text-max-width": 8}, paint: text(c.parkText)}, "map", "mountain_peak");
         add("park-name", {type: "symbol", minzoom: 9, filter: ["has", "rank"], layout: {"text-field": NAME, "text-font": FONT, "text-size": 11.5, "text-max-width": 8}, paint: text(c.parkText)}, "map", "park");
         add("shield", {type: "symbol", minzoom: 6, filter: ["all", ["has", "ref"], ["!=", ["get", "subclass"], "junction"], ["<=", ["coalesce", ["get", "ref_length"], 9], 6], cls("motorway", "trunk", "primary", "secondary")],
             layout: {"symbol-placement": ["step", ["zoom"], "point", 9, "line"], "symbol-spacing": 420, "icon-rotation-alignment": "viewport", "text-rotation-alignment": "viewport", "icon-image": ["concat", "shield|", ["coalesce", ["get", "network"], "road"], "|", ["get", "ref"]], "icon-size": .5, "icon-padding": 12}}, "map", "transportation_name");
@@ -129,6 +129,14 @@ window.mapGl = (() => {
         picnic_site: "deck", dog_park: "pets", attraction: "attractions", zoo: "pets", museum: "museum", theatre: "theater_comedy", cinema: "movie", art_gallery: "palette", music: "music_note", library: "local_library", monument: "account_balance", castle: "castle",
         place_of_worship: "church", stadium: "stadium", railway: "train", bus: "directions_bus", airport: "flight", ferry_terminal: "directions_boat", fuel: "local_gas_station", charging_station: "ev_station", parking: "local_parking", bicycle: "directions_bike", bicycle_rental: "pedal_bike", car_rental: "car_rental",
         car: "directions_car", school: "school", college: "school", kindergarten: "child_care", post: "local_post_office", police: "local_police", fire_station: "fire_truck", town_hall: "account_balance", laundry: "local_laundry_service", hairdresser: "content_cut", alcohol_shop: "liquor", aerialway: "gondola_lift"};
+    // The icon and color of a kind of place in words ("Coffee shop", "Gas station").
+    const kinds = [[/coffee|cafe|café|tea /, "cafe"], [/fast food|burger/, "fast_food"], [/bakery/, "bakery"], [/ice cream|dessert/, "ice_cream"], [/restaurant|eatery|diner|pizz|food|bistro/, "restaurant"], [/\bbar\b|pub|brewery|nightlife/, "bar"],
+        [/charging/, "charging_station"], [/gas station|fuel/, "fuel"], [/parking/, "parking"], [/hotel|motel|lodging|hostel|resort|inn\b/, "lodging"], [/grocery|supermarket/, "grocery"], [/pharmacy|drug/, "pharmacy"], [/hospital|clinic|medical/, "hospital"],
+        [/dentist/, "dentist"], [/museum/, "museum"], [/bank|atm/, "bank"], [/school|college|university/, "school"], [/library/, "library"], [/cinema|movie/, "cinema"], [/church|temple|mosque|worship/, "place_of_worship"], [/park|garden/, "park"], [/station|transit/, "railway"], [/store|shop|retail/, "shop"]];
+    function kindIcon(kind) {
+        const name = kinds.find(([re]) => re.test(String(kind || "").toLowerCase()))?.[1] || "";
+        return {symbol: symbols[name] || "location_on", color: colors[groupOf(name)]};
+    }
     const canvas = (w, h) => { const el = document.createElement("canvas"); el.width = w; el.height = h; return el; };
     function image(id) {
         const [kind, a = "", ...rest] = id.split("|"), b = rest.join("|");
@@ -227,5 +235,5 @@ window.mapGl = (() => {
             redraw() { if (!lost) map.redraw(); }
         };
     }
-    return {create, style, image, groupOf, symbols, colors};
+    return {create, style, image, groupOf, symbols, colors, kindIcon};
 })();

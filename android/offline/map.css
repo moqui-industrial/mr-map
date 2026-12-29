@@ -141,6 +141,12 @@
 #field.nearby .content {height:42dvh;max-height:none}
 #field.nearby.expanded .content {height:calc(100dvh - 104px - var(--safe) - var(--low));max-height:none}
 #field.nearby .item b {flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#cf3b2c;color:white;font-size:13px;font-weight:600}
+#field.gl.nearby .item b {display:none}
+#field .hearing {position:absolute;left:0;right:0;bottom:0;max-width:540px;margin:auto;z-index:9;background:var(--bg);border-radius:28px 28px 0 0;box-shadow:0 0 0 100vmax #0006,var(--shade);padding:26px 24px calc(26px + var(--low));display:grid;justify-items:center;gap:8px;text-align:center}
+#field .hearing b {font-size:23px;font-weight:500}#field .hearing small {color:var(--muted);font-size:14.5px}
+#field .hearing .ear {width:72px;height:72px;margin-top:16px;background:var(--soft);color:var(--accent)}#field .hearing .ear .icon {font-size:32px}
+#field .hearing.on .ear {background:#d93a2b;color:#fff;animation:hear 1.4s ease-in-out infinite}
+@keyframes hear {50% {box-shadow:0 0 0 14px #d93a2b33}}
 #field.nearby .item strong {margin-left:auto;white-space:nowrap;color:var(--muted);font-size:13.5px;font-weight:500}
 #field.nearby .item {align-items:flex-start}
 #field.gl.nearby [data-act=near-gps] {display:none}
@@ -165,7 +171,7 @@
 #field .fact.hours summary .icon {color:var(--accent);font-size:22px}#field .fact.hours summary .icon:last-child {margin-left:auto;color:var(--muted)}
 #field .place-facts ol {list-style:none;margin:8px 0 4px 40px;padding:0;font-size:14.5px;line-height:1.9}
 #field .place-facts .source {font-size:12px;color:var(--muted);margin-left:40px}
-#field #card-drive {display:flex;align-items:center;gap:8px;margin:2px 0;font-size:14.5px}#field #card-drive:empty {display:none}
+#field #card-drive {display:flex;align-items:center;gap:8px;margin:2px 0 10px;font-size:14.5px}#field #card-drive:empty {display:none}
 #field #card-drive .icon {font-size:20px;color:var(--muted)}
 #field .place-links {display:flex;flex-wrap:wrap;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
 #field .place-links a {display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:20px;background:var(--soft);color:inherit;font-weight:500;text-decoration:none;font-size:14px}

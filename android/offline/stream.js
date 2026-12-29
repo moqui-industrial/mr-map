@@ -976,6 +976,44 @@ window.streetStream=(()=>{
             if(incomplete){delete archives[theme];return "Partial coverage · Retry when online";}
             return summary;
         }
+        // The boundary of a town (Overture divisions): its lines at zoom 10, tile by tile, without the edges that only
+        // come from cutting the shape into tiles. Kept with the browsed tiles.
+        async function outline(name,la,lo,online=true){
+            const z=10,n=1024,fold=window.localMap.fold,first=[Math.floor((lo+180)*n/360),Math.floor(tileY(la,n))],todo=[first],seen=new Set(),lines=[];
+            let id=null;
+            while(todo.length && seen.size<12){
+                const [x,y]=todo.shift(),key=[areaDownload.release,"divisions",z,x,y].join("/");
+                if(seen.has(key))continue;
+                seen.add(key);
+                let bytes=(await stored(key).catch(()=>null))?.bytes;
+                if(!bytes){
+                    if(!online || !read)continue;
+                    bytes=(await (archives.divisions??=archive("divisions",read)).getZxy(z,x,y))?.data||new ArrayBuffer(0);
+                    save(key,bytes).catch(()=>{});
+                }
+                const layer=bytes.byteLength?vectorMaps.decode(bytes).division_area:null,found=[];
+                for(let i=0;i<(layer?.length||0);i++){
+                    const f=layer.feature(i),p=f.properties;
+                    if(p.is_land===false || !["locality","localadmin"].includes(p.subtype))continue;
+                    if(id?p.division_id===id:fold(p["@name"]||"")===fold(name) || String(p.names||"").toLowerCase().includes('"'+name.toLowerCase()+'"'))found.push(f);
+                }
+                const f=found.sort((a,b)=>(a.properties.subtype==="locality"?0:1)-(b.properties.subtype==="locality"?0:1))[0];
+                if(!f)continue;
+                id=f.properties.division_id;
+                const e=f.extent,at=p=>[lat(y+p.y/e,n),lon(x+p.x/e,n)],inner=p=>p.x>0 && p.y>0 && p.x<e && p.y<e;
+                for(const ring of f.loadGeometry()){
+                    let line=[];
+                    for(let i=1;i<ring.length;i++){
+                        const a=ring[i-1],b=ring[i];
+                        if(inner(a)||inner(b)){if(!line.length)line.push(at(a));line.push(at(b));}
+                        else if(line.length){lines.push(line);line=[];}
+                        for(const p of [a,b]){if(p.x<=0)todo.push([x-1,y]);if(p.x>=e)todo.push([x+1,y]);if(p.y<=0)todo.push([x,y-1]);if(p.y>=e)todo.push([x,y+1]);}
+                    }
+                    if(line.length)lines.push(line);
+                }
+            }
+            return lines;
+        }
         window.addEventListener("online",()=>{failed.clear();redraw();});
         function status(){
             if(storageFull)return "Storage full · View only";
@@ -1001,7 +1039,7 @@ window.streetStream=(()=>{
             }
             return {places,waterways};
         }
-        return {draw,stop,ready,status,clear,search,water};
+        return {draw,stop,ready,status,clear,search,water,outline};
     }
     // Opening hours tiles (hours.js): kept with a section like a map tile (owners), or in the browsing cache.
     async function keep(key,bytes,owner){

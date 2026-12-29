@@ -25,7 +25,7 @@
     const $ = sel => field.querySelector(sel);
     const coord = p => degrees(p).map(n=>n.toFixed(5)).join(", ");
     // Miles and feet where the road signs use them (Automatic: the country of the position), else kilometers.
-    let country=null;
+    let country=localStorage.getItem("map.country");
     const miles=()=>{const u=localStorage.getItem("map.units")||"auto";return u==="mi" || (u==="auto" && ["US","GB","LR","MM"].includes(country));};
     const metres = d => {
         if(miles()){const mi=d/1609.344;return mi<.1?Math.max(0,Math.round(d*3.28084/10)*10)+" ft":mi<10?mi.toFixed(1)+" mi":Math.round(mi)+" mi";}
@@ -56,11 +56,15 @@
     const theme=()=>localStorage.getItem("map.theme")||"auto";
     const darkMedia=window.matchMedia?.("(prefers-color-scheme:dark)");
     const isDark=()=>theme()==="dark" || (theme()==="auto" && !!darkMedia?.matches);
-    const applyTheme=()=>{field.dataset.theme=isDark()?"dark":"light";gl?.set({dark:isDark()});};
+    const applyTheme=()=>{field.dataset.theme=isDark()?"dark":"light";gl?.set({dark:isDark(),feet:miles()});screenBars(true);};
+    // The map under the status bar (MapScreen.kt): the port gives the bar's height, and the controls stay below it.
+    const screenBars=under=>{try{window.mapScreen?.postMessage(JSON.stringify({under,dark:isDark()}));}catch{}};
+    if(window.mapScreen)window.mapScreen.onmessage=e=>{try{field.style.setProperty("--safe",Number(JSON.parse(e.data).top||0)+"px");}catch{}};
+    addEventListener("pagehide",()=>screenBars(false));addEventListener("pageshow",e=>{if(e.persisted)screenBars(true);});
     try{
         gl=window.mapGl?.create({read:readTile,online:()=>streaming && navigator.onLine!==false,pack:()=>data && !data.virtual?data:null,degrees:()=>degrees,
             picture:(kind,z,x,y)=>mapPicture(kind,z,x,y)},
-            {look:{dark:isDark(),type:lookSaved.type||"default",details:lookSaved.details||{}},onLost(){gl=null;field.classList.remove("gl");render();},onIdle(){if(data && $(".content"))idleMoved();}})||null;
+            {look:{dark:isDark(),feet:miles(),type:lookSaved.type||"default",details:lookSaved.details||{}},onLost(){gl=null;field.classList.remove("gl");render();},onIdle(){if(data && $(".content"))idleMoved();}})||null;
     }catch(error){console.warn("Simple map: "+String(error?.message||error).slice(0,200));gl=null;}
     field.classList.toggle("gl",!!gl);applyTheme();
     darkMedia?.addEventListener?.("change",applyTheme);
@@ -215,17 +219,24 @@
     }
     function drawMarks(){
         for(const p of pins) marker(p.point,"#e1942c",5);
+        if(gl && picked?.outline && !itinerary){
+            ctx.save();ctx.lineJoin=ctx.lineCap="round";
+            for(const line of picked.outline)stroke(line,"#d93a2b22",9);
+            ctx.setLineDash([7,6]);
+            for(const line of picked.outline)stroke(line,"#d93a2b",2.4);
+            ctx.restore();
+        }
         if(near){
             field.classList.toggle("changed",near.zoom!==zoom || distance(near.center,center)*zoom>1);
             ctx.font="bold 12px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
             near.groups=[];
-            for(const [i,result] of results.entries()){
+            if(gl)resultPins();else for(const [i,result] of results.entries()){
                 const point=result.point;
                 const group=near.groups.find(g=>distance(g.point,point)*zoom<36);
                 if(group)group.items.push(result);
                 else near.groups.push({point,index:i,items:[result]});
             }
-            for(const {point,index,items} of near.groups){
+            if(!gl)for(const {point,index,items} of near.groups){
                 const multiple=items.length>1;
                 marker(point,multiple?"#125751":"#ab3f25",multiple?16:12);
                 ctx.fillStyle="white";ctx.fillText(multiple?items.length+"+":String(index+1),...pixel(point));
@@ -245,7 +256,7 @@
             ctx.restore();
         }
         if(!gl)marker(from?.point,"#115848",8);const goalPoint=(picked && picked.name!=="My location"?picked:destination)?.point;
-        if(gl)dropPin(goalPoint);else marker((picked||destination)?.point,"#d84f3e",9);
+        if(gl){if(!picked?.outline || itinerary)dropPin(goalPoint);}else marker((picked||destination)?.point,"#d84f3e",9);
         if(driving() && (drive.shown||drive.point)){
             // The car: an arrow in its heading, the map turned so it points up.
             const [x,y]=pixel(drive.shown||drive.point),turn=((drive.heading??0)*Math.PI/180)-bearing;
@@ -262,7 +273,7 @@
                 ctx.save();ctx.translate(x,y);ctx.rotate(h*Math.PI/180-bearing);
                 ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,36,-Math.PI/2-.42,-Math.PI/2+.42);ctx.closePath();
                 ctx.fillStyle=compass.state.source==="gps"?"#186eda33":"#186eda55";ctx.fill();
-                ctx.beginPath();ctx.moveTo(0,-20);ctx.lineTo(7,-10);ctx.lineTo(-7,-10);ctx.closePath();ctx.fillStyle="#186eda";ctx.fill();
+                if(!gl){ctx.beginPath();ctx.moveTo(0,-20);ctx.lineTo(7,-10);ctx.lineTo(-7,-10);ctx.closePath();ctx.fillStyle="#186eda";ctx.fill();}
                 ctx.restore();
             }
             if(gl && me){
@@ -282,15 +293,49 @@
         }
         people?.draw((lat,lon)=>pixel(project(lat,lon)));
     }
+    // The results on the drawn map: the best ones a pin with the icon of their kind and their name, where there is
+    // room; the others a small red dot.
+    function resultPins(){
+        const boxes=[],names=[],free=(list,b)=>list.every(o=>b[2]<o[0]||b[0]>o[2]||b[3]<o[1]||b[1]>o[3]),dots=[];
+        const dark=field.dataset.theme==="dark",me=!outside && gps?pixel(gps):null;
+        if(me)names.push([me[0]-12,me[1]-12,me[0]+12,me[1]+12]);
+        ctx.save();ctx.textBaseline="middle";ctx.lineJoin="round";
+        const pinsHere=[];
+        for(const [i,p] of results.entries()){
+            const [x,y]=pixel(p.point);
+            if(x<-30||y<-30||x>width+30||y>height+40)continue;
+            const box=[x-14,y-36,x+14,y+2];
+            near.groups.push({point:p.point,index:i,items:[p],x,y});
+            if(free(boxes,box)){boxes.push(box);names.push(box);pinsHere.push([p,x,y]);}else dots.push([x,y]);
+        }
+        for(const [x,y] of dots){ctx.beginPath();ctx.arc(x,y,5,0,7);ctx.fillStyle="#d93a2b";ctx.fill();ctx.lineWidth=1.6;ctx.strokeStyle="#fff";ctx.stroke();}
+        for(const [p,x,y] of pinsHere.reverse()){
+            const {symbol}=mapGl.kindIcon(p.kind);
+            dropPin(p.point,"#d93a2b",symbol);
+        }
+        ctx.font="600 12.5px Roboto,system-ui,sans-serif";
+        for(const [p,x,y] of pinsHere.reverse()){
+            const label=p.name.length>22?p.name.slice(0,21).trimEnd()+"…":p.name,w=ctx.measureText(label).width;
+            for(const left of [false,true]){
+                const at=left?x-17-w:x+17,box=[at-2,y-29,at+w+2,y-13];
+                if(at<4 || at+w>width-4 || !free(names,box))continue;
+                names.push(box);ctx.textAlign="left";ctx.lineWidth=3.4;ctx.strokeStyle=dark?"#14191bdd":"#ffffffee";ctx.strokeText(label,at,y-21);
+                ctx.fillStyle=dark?"#ff9d94":"#b3261e";ctx.fillText(label,at,y-21);break;
+            }
+        }
+        ctx.restore();
+    }
     // A pin: a drop with a white dot, its tip on the place.
-    function dropPin(point,color="#d93a2b"){
+    function dropPin(point,color="#d93a2b",symbol=""){
         if(!point)return;
         const [x,y]=pixel(point);
         ctx.save();ctx.translate(x,y);
         ctx.beginPath();ctx.ellipse(0,0,6,2.4,0,0,7);ctx.fillStyle="#0003";ctx.fill();
         ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(-3,-10,-13,-15,-13,-26);ctx.arc(0,-26,13,Math.PI,0);ctx.bezierCurveTo(13,-15,3,-10,0,0);ctx.closePath();
         ctx.fillStyle=color;ctx.fill();ctx.lineWidth=1.2;ctx.strokeStyle="#0004";ctx.stroke();
-        ctx.beginPath();ctx.arc(0,-26,4.8,0,7);ctx.fillStyle="#fff";ctx.fill();ctx.restore();
+        if(symbol){ctx.fillStyle="#fff";ctx.font='17px "Material Symbols Outlined"';ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(symbol,0,-25.5);}
+        else{ctx.beginPath();ctx.arc(0,-26,4.8,0,7);ctx.fillStyle="#fff";ctx.fill();}
+        ctx.restore();
     }
     function drawOver(){
         const canvas=$("canvas");
@@ -846,6 +891,15 @@
         stopGuide();
         select({name,kind:"City",address:rest.join(", "),point:project(c.lat,c.lon),city:true});
         zoom=.045;center=project(c.lat,c.lon);center[1]+=height*.12/zoom;moved=true;render();
+        // Its boundary, and the map moved to show all of it (Google Maps).
+        const town=picked;
+        stream?.outline?.(name,c.lat,c.lon,streaming && navigator.onLine!==false).then(lines=>{
+            if(!lines.length || picked!==town)return;
+            const at=center.slice(),scale=zoom;
+            town.outline=lines.map(line=>line.map(q=>project(...q)));
+            if(!moved || (distance(at,center)<1 && scale===zoom))fitLine(town.outline.flat());
+            render();
+        }).catch(()=>{});
     }
     function placeMore(){
         if(!picked)return;
@@ -946,10 +1000,11 @@
         const web=/^https?:\/\//i.test(m.u||"")?m.u:"";
         return '<div class="place-facts">'+(brand?'<p>'+escape(placeKind(p)+brand)+'</p>':"")+
             '<p id="card-drive">'+(p.drive!=null?icon("directions_car")+" "+escape(duration(p.drive)+" drive"):"")+'</p>'+
-            (address?fact("location_on",escape(address)):"")+
+            (address?fact("location_on",escape(address)):p.near?fact("location_on","Near "+escape(p.near)):"")+
             (now?'<details class="fact hours">'+'<summary>'+icon("schedule")+'<span class="'+(now.open?"open":"closed")+'">'+escape(now.label)+'</span>'+icon("expand_more")+'</summary><ol>'+
                 week.map(line=>'<li>'+escape(line)+'</li>').join("")+'</ol><p class="source">Hours from OpenStreetMap'+(zone?" · "+escape(zone.replace(/_/g," ")):"")+'. Check before you go.</p></details>':
-                fact("schedule",escape(window.placeHours?placeHours.missing():"Hours: not in the map data. Check before you go."),"quiet"))+
+                gl && /park|garden|monument|building|government|memorial|art|sculpture|peak|station|stop|parking|viewpoint|attraction|cemetery|school|worship|church|plaza|square|playground|field|court/i.test(p.kind||"")?"":
+                fact("schedule",gl && window.placeHours?.state!=="signed-out"?"Hours not known":escape(window.placeHours?placeHours.missing():"Hours: not in the map data. Check before you go."),"quiet"))+
             (m.p?fact("call",'<a href="tel:'+attr(String(m.p).replace(/[^+0-9]/g,""))+'">'+escape(m.p)+'</a>'):"")+
             (web?fact("language",'<a href="'+attr(web)+'" rel="noopener noreferrer">'+escape(web.replace(/^https?:\/\/(www\.)?/i,"").replace(/[?#].*$/,"").replace(/\/$/,""))+'</a>'):"")+
             ((m.s||[]).length?'<div class="place-links">'+m.s.map(url=>'<a href="'+attr(url)+'" rel="noopener noreferrer">'+icon("public")+escape(socialName(url))+'</a>').join("")+'</div>':"")+
@@ -1843,7 +1898,7 @@
     // arrival card, the banner and an ETA share then say a name, not numbers.
     const coordName=n=>n==="Dropped pin" || /^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(String(n||"").trim());
     const goalName=g=>g?(g.label||g.name||"the destination"):"the destination";
-    async function pointName(point){
+    async function pointName(point,themes=["places","addresses"]){
         const box=[point[0]-150,point[1]-150,point[0]+150,point[1]+150];
         let best=null;
         const take=places=>{
@@ -1856,8 +1911,8 @@
                 if(label && (!best || score<best.score))best={score,label};
             }
         };
-        if(!outside)for(const p of api.points||[])take([[p.name,p.kind,...p.point]]);
-        if(stream)for(const theme of ["places","addresses"]){
+        if(!outside && themes.length>1)for(const p of api.points||[])take([[p.name,p.kind,...p.point]]);
+        if(stream)for(const theme of themes){
             try{await within(stream.search(geographic(box),theme,project,box,streaming,()=>true,take),5000);}catch(_){}
         }
         return best?.label||"";
@@ -2468,6 +2523,7 @@
         $('[data-act="get-missing"]').onclick=()=>confirmDownload({lat,lon,name:"Map section",km:6});
     }
     function select(p){
+        p=written(p);
         onMap=false;
         if(choosing){
             const k=choosing;choosing=null;
@@ -2517,9 +2573,12 @@
     }
     // The address at a dropped pin.
     function nearAddress(p){
-        if(p.kind!=="Coordinates" || !gl || p.near!==undefined)return;
+        if(!gl || p.near!==undefined || p.city || p.name==="My location")return;
+        // A place with no address of its own shows the one next to it.
+        const place=p.kind!=="Coordinates";
+        if(place && (placeAddress(p) || p.address || p.kind==="Address"))return;
         p.near="";
-        pointName(p.point).then(label=>{if(!label)return;p.near=label;if(picked===p && !itinerary && tab==="explore")explore();}).catch(()=>{});
+        pointName(p.point,place?["addresses"]:undefined).then(label=>{if(!label)return;p.near=label;if(picked===p && !itinerary && tab==="explore")explore();}).catch(()=>{});
     }
     // A place tapped on the drawn map: its card at once, then its address, phone, website and hours from the place tiles.
     async function selectShown(hit){
@@ -2820,6 +2879,9 @@
         const kind=String(p.kind||"Place");
         return kind.charAt(0).toUpperCase()+kind.slice(1);
     }
+    // "South State Street 451" as people write it there: "451 S State St". Other countries keep the street first.
+    const written=p=>p?.kind==="Address" && p.postal?.number && ["us","ca"].includes(p.postal.country)?
+        {...p,name:localMap.addressLabel(p.postal),postal:{...p.postal,locality:localMap.localityLabel(p.postal)}}:p;
     function placeAddress(p){
         const m=p.meta||{},line=p.address||[m.a,m.l].filter(Boolean).join(", ");
         return line && !String(p.kind||"").includes(line)?line:"";
@@ -2850,8 +2912,18 @@
         const pool=new Map(),started=Date.now(),limit=window.mapSearchLimit||12000;
         let ranked=[],status="Searching…",radius=0;
         const worth=placeSearch.probe(intent);
+        // "Harmons City Creek": the map knows the shop as Harmons. A place whose whole name or brand starts the query
+        // counts when nothing has the full name.
+        let exactHit=false,exactTimer=0,exactDone=null;
+        const landmark=p=>gl && !intent.category && asked.includes(" ") && fold(p.name)===asked && fold(p.meta?.b||"")!==asked;
+        const asked=fold(text),loose=new Map(),starts=n=>{const f=fold(n||"");return f.length>=4 && asked.startsWith(f+" ");};
         function add(p){
-            if(!p?.name || p.kind==="Address" || !Array.isArray(p.point) || !worth(p))return;
+            if(!p?.name || p.kind==="Address" || !Array.isArray(p.point))return;
+            const lead=intent.category?"":starts(p.name)?fold(p.name):starts(p.meta?.b)?fold(p.meta.b):"";
+            if(lead)loose.set(fold(p.name)+"|"+Math.round(p.point[0]/40)+"|"+Math.round(p.point[1]/40),{...p,lead:lead.length,meta:{...(p.meta||{})},gap:distance(origin,p.point)});
+            if(!worth(p))return;
+            // The one place with exactly this name ("Liberty Park"): no need to read farther out.
+            if(landmark(p)){exactHit=true;clearTimeout(exactTimer);exactTimer=setTimeout(()=>exactDone?.(""),500);}
             const key=fold(p.name)+"|"+Math.round(p.point[0]/40)+"|"+Math.round(p.point[1]/40);
             const old=pool.get(key);
             // Its own details object: the hours join (hoursLater) fills it in place for the ranked copies too.
@@ -2863,14 +2935,20 @@
             const rows=results.map((p,i)=>placeRow(p,i,metres(p.gap))).join("");
             const where=request.gps?"My location":area?"This area":"Map center";
             const searching=status==="Searching…";
-            panel(title,[where,radius?"Within "+metres(radius):"",rows||searching?status:"Nothing found"+(status?" · "+status:"")].filter(Boolean).join(" · "),"",
+            panel(title,(gl?[request.gps?"Near you":area?"In this area":"Near the map center",rows?(status==="Straight line"?"":status):searching?status:ranked.length?"":"Nothing found"]:
+                [where,radius?"Within "+metres(radius):"",rows||searching?status:"Nothing found"+(status?" · "+status:"")]).filter(Boolean).join(" · "),"",
                 // Near me only when the list is not already around you; Search all maps at the end of the list.
                 (request.gps?"":button("near-gps","my_location","Near me"))+(ranked.length?sortChips():"")+
                 (rows||'<p>'+(searching?"Searching…":ranked.length?"None of these places is open now by its mapped hours.":"No matching places nearby.")+'</p>')+
                 button("all-maps","search","Search all maps","item more-results"),true);
             render();
         }
-        resort=show;
+        // Open now looks farther out when nothing near is open (one round of the radii at a time).
+        let done=false,ringAt=0;
+        const openNow=()=>placeSort!=="open" || sortPlaces(ranked).length>=3;
+        resort=()=>{show();if(done && !openNow() && ringAt+1<placeSearch.radii.length && placeSearch.radii[ringAt]<25000){done=false;status="Searching…";show();rings(ringAt+1);}};
+        let soonTimer=0;
+        const soon=()=>{if(!soonTimer)soonTimer=setTimeout(()=>{soonTimer=0;if(!live() || done)return;ranked=placeSearch.rank([...pool.values()],intent,origin);if(ranked.length>=3)show();},220);};
         // The open map answers at once, before any other map or tile is read.
         if(!outside){
             const t0=performance.now();
@@ -2888,11 +2966,16 @@
         if(!live())return;
         // Chains of the bundled directory whose brand matches the query, with their branches.
         directory=(retail||[]).filter(([brand,kind])=>placeSearch.textScore({name:brand,kind,meta:{b:brand}},intent)>=.9);
-        const loaded=new Map();
-        let partial="";
-        for(const r of placeSearch.radii){
+        const loaded=new Map(),readTiles=new Set();
+        let partial="",began=started;
+        return rings(0);
+        async function rings(first){
+        if(first)began=Date.now();
+        for(const [at,r] of placeSearch.radii.entries()){
+            if(at<first)continue;
+            ringAt=at;
             if(!live())return;
-            if(Date.now()-started>limit){partial="Results so far · Some maps did not answer";break;}
+            if(Date.now()-began>limit){partial="Results so far · Some maps did not answer";break;}
             radius=r;
             const box=[origin[0]-r,origin[1]-r,origin[0]+r,origin[1]+r],bounds=geographic(box);
             const [w,s,e,n]=bounds,inBox=pt=>pt[0]>=box[0] && pt[1]>=box[1] && pt[0]<=box[2] && pt[1]<=box[3];
@@ -2923,9 +3006,12 @@
                 }catch(_){loaded.set(area.id,null);}
             }
             // The names of the map itself: parks, peaks, stations.
-            const named=gl && r<=4000?gl.tiles.names(bounds,rows=>{for(const [name,kind,lat,lon] of rows)add({name,kind,point:project(lat,lon)});},live).catch(()=>{}):null;
+            const named=gl && r<=4000?gl.tiles.names(bounds,rows=>{for(const [name,kind,lat,lon] of rows)add({name,kind,point:project(lat,lon)});soon();},live).catch(()=>{}):null;
             if(stream){
                 try{
+                    // Up to 10 km: every tile once, the nearest first. Farther out: a sample of the area.
+                    const tiles=gl && r<=10000 && streetStream.nearTiles?await streetStream.nearTiles(bounds,"places",readTiles):undefined;
+                    for(const t of tiles||[])readTiles.add(t.key);
                     const read=stream.search(bounds,"places",project,box,streaming,live,rows=>{
                         for(const row of rows){
                             if(row[1]==="Address")continue;
@@ -2933,24 +3019,39 @@
                             add({name:row[0],kind:row[1],point:[row[2],row[3]],meta,
                                 address:[meta?.a||row[7],meta?.l||row[5]].filter(Boolean).join(", ")});
                         }
-                    });
-                    const answer=await within(read,Math.max(50,limit-(Date.now()-started)));
+                        soon();
+                    },tiles);
+                    const answer=await within(Promise.race([read,new Promise(resolve=>{exactDone=resolve;if(exactHit)setTimeout(()=>resolve(""),500);})]),Math.max(50,limit-(Date.now()-began)));
                     if(answer===undefined)partial="Results so far · Some maps did not answer";
                     else if(answer)partial=answer;
                 }catch(_){partial="Partial map coverage";}
             }
-            await within(named,4000);
+            await within(named,exactHit || placeSearch.enough(placeSearch.rank([...pool.values()],intent,origin),r)?200:2500);
             if(!live())return;
             ranked=placeSearch.rank([...pool.values()],intent,origin);
             show();
-            if(placeSearch.enough(ranked,r))break;
+            if((placeSearch.enough(ranked,r) || (exactHit && ranked.length)) && openNow())break;
+            if(!ranked.length && r>=4000 && loose.size)break;
         }
         if(!live())return;
+        if(!ranked.length && loose.size){
+            // The longest name first, then a place in the part of town the rest of the words name, then the nearest.
+            const rest=p=>asked.split(" ").filter(w=>w.length>2 && !fold(p.name).split(" ").includes(w)),
+                of=p=>{const where=fold([p.address,p.meta?.a,p.meta?.l].filter(Boolean).join(" ")),words=rest(p);return words.length?words.filter(w=>where.includes(w)).length/words.length:0;};
+            ranked=[...loose.values()].sort((a,b)=>b.lead-a.lead||of(b)-of(a)||!!b.meta.b-!!a.meta.b||a.gap-b.gap);
+        }
         // Nothing here: the general search names a reason, other maps and cities.
         if(!ranked.length)return search(text,true,false,false,true);
-        status=partial||"Straight line";
+        done=true;status=partial||"Straight line";
+        // One place has exactly the name asked for: its card at once, as Google Maps does.
+        const same=ranked.filter(p=>landmark(p));
+        if(same.length && near===request && same.every(p=>distance(p.point,same[0].point)<1500)){
+            near=null;results=[];field.classList.remove("nearby");
+            return select(same.sort((a,b)=>Object.keys(b.meta||{}).length-Object.keys(a.meta||{}).length)[0]);
+        }
         show();
         showAll(request);
+        }
     }
     // The map moves out until the best places show above the sheet.
     function showAll(request){
@@ -2982,6 +3083,17 @@
         };
         const add=hit=>{if(!found.some(h=>h.name===hit.name && distance(h.point,hit.point)<5))found.push({...hit,gap:distance(origin,hit.point)});};
         const exact=()=>found.filter(h=>!/^Nearest match/.test(h.note||""));
+        // The address of a business is an address too: it knows the second name of a street (Broadway for 300 South)
+        // that the address list does not have.
+        let early=()=>{};
+        const fromPlaces=list=>{
+            for(const r of list){
+                const typed=r[7] && localMap.addressKey(r[7])?.query;
+                if(!typed || (key.query!==typed && !(key.query.startsWith(typed+" ") && townWords(r).has(key.query.slice(typed.length+1)))))continue;
+                add({name:r[7],kind:"Address",point:[r[2],r[3]],address:[r[5],r[6]].filter(Boolean).join(", ")});early();
+            }
+        };
+        const townWords=r=>{const city=localMap.canonical(r[5]||""),state=localMap.canonical(r[6]||"");return new Set([city,state,city+" "+state].filter(Boolean));};
         // Installed maps first: the open map and the saved ones.
         if(!outside)for(const hit of api.search(text,origin))if(hit.kind==="Address")add(hit);
         let saved=[];
@@ -2994,7 +3106,8 @@
                 const grid=projection(pack.region),index=localMap.index({...pack,edges:[]},true);
                 for(const hit of index.search(text,grid.project(...degrees(origin))))if(hit.kind==="Address"){
                     const point=project(...grid.degrees(hit.point));
-                    add({...hit,areaId:area.id,original:hit,point});
+                    // A map saved for another town never answers for this one.
+                    if(distance(origin,point)<150000)add({...hit,areaId:area.id,original:hit,point});
                 }
             }catch(_){}
         }
@@ -3007,15 +3120,23 @@
             if(small)small.textContent="Searching addresses within "+metres(r)+"…";
             const tiles=await streetStream.nearTiles(bounds,"addresses",done,stored);
             for(const t of tiles)done.add(t.key);
-            if(tiles.length){
-                const answer=await within(stream.search(bounds,"addresses",project,box,streaming && !stored,live,keep,tiles),Math.max(50,limit-(Date.now()-started)));
+            // Stop reading at the first exact number.
+            const hit=new Promise(resolve=>{early=()=>resolve("");});
+            const read=[];
+            if(tiles.length)read.push(stream.search(bounds,"addresses",project,box,streaming && !stored,live,list=>{
+                keep(list);
+                if(list.some(a=>Array.isArray(a[4]) && localMap.addressKey(a[4][1]+" "+a[4][0])?.query===key.query))early();
+            },tiles));
+            if(r<=4000)read.push(stream.search(bounds,"places",project,box,streaming,live,fromPlaces).then(()=>""));
+            if(read.length){
+                const answer=await within(Promise.race([hit,Promise.all(read).then(a=>a[0])]),Math.max(50,limit-(Date.now()-started)));
                 if(answer)status=answer;
             }
             if(!live())return;
             if(rows.length)for(const hit of localMap.index({places:rows,edges:[]},true).search(text,origin))if(hit.kind==="Address")add(hit);
         }
         if(!live())return;
-        const best=(exact().length?exact():found).sort((a,b)=>a.gap-b.gap)[0];
+        const best=(exact().length?exact():found.filter(h=>h.gap<25000 || !gl)).sort((a,b)=>a.gap-b.gap)[0];
         // Not an address after all ("24 hour fitness"), or nowhere on the device: the place search.
         if(!best)return window.placeSearch?placeResults(text):search(text,true,false,false,true);
         $("input").value=text;
@@ -3752,7 +3873,7 @@
                 $("input").value=nearRequest.text;
                 return nearRequest.places?placeResults(nearRequest.text,{origin:gps}):nearbyPlaces(nearRequest.text,gps,true);
             }
-            locationOverview.load().then(()=>{country=locationOverview.country(latitude,longitude);countryCode??=country;}).catch(()=>{});
+            locationOverview.load().then(()=>{country=locationOverview.country(latitude,longitude);if(country && country!==localStorage.getItem("map.country")){localStorage.setItem("map.country",country);applyTheme();}countryCode??=country;}).catch(()=>{});
             // At start the map only centres on you (Google Maps): no card. Tap the blue dot or Locate for it.
             if(startup){
                 picked=null;explore();
@@ -3762,9 +3883,18 @@
         },failed,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
     }
     function stopVoice(){
-        voiceSeq++;if(!recorder)return;recorder.stop();recorder=null;clearTimeout(speech);
+        voiceSeq++;hearing("");if(!recorder)return;recorder.stop();recorder=null;clearTimeout(speech);
         $('[data-act="mic"] .icon').textContent="mic";
         $('[data-act="mic"]').setAttribute("aria-label","Voice search");
+    }
+    // The voice sheet, over the bottom of the map: what the phone hears, and one tap to stop.
+    function hearing(title,hint=""){
+        let box=$(".hearing");
+        if(!title){box?.remove();return;}
+        if(!box){box=document.createElement("div");box.className="hearing";box.setAttribute("role","dialog");box.setAttribute("aria-label","Voice search");
+            box.innerHTML='<b aria-live="polite"></b><small></small>'+button("mic","mic","Stop listening","round ear");field.append(box);
+            const ear=box.querySelector("button");ear.innerHTML=icon("mic");ear.setAttribute("aria-label","Stop listening");delete ear.dataset.act;ear.dataset.act="hear-stop";}
+        box.querySelector("b").textContent=title;box.querySelector("small").textContent=hint;box.classList.toggle("on",title!=="Getting ready…");
     }
     async function listen(){
         if(recorder) {stopVoice();toast("Voice search stopped");return;}
@@ -3774,8 +3904,8 @@
         bridge.onmessage=event=>{
             const {id:request,state,text}=JSON.parse(event.data);
             if(id!==voiceSeq || request!==id)return;
-            if(state==="listening"){recorder.pending=false;return toast("Listening offline… Pause to search.");}
-            if(state==="partial")return toast(text);
+            if(state==="listening"){recorder.pending=false;return hearing("Listening…","Say a place, a street address or a kind of place");}
+            if(state==="partial")return hearing(text,"Pause to search");
             stopVoice();
             if(state==="cancelled")return;
             if(state==="preparing")return toast("Voice search downloads automatically on unmetered Wi-Fi. Type a place for now.");
@@ -3788,7 +3918,7 @@
         speech=setTimeout(()=>{stopVoice();toast("Voice search timed out. Try again.");},45000);
         $('[data-act="mic"] .icon').textContent="stop_circle";
         $('[data-act="mic"]').setAttribute("aria-label","Cancel voice search");
-        toast("Starting offline voice search…");
+        hearing("Getting ready…","Voice search runs on this phone");
         bridge.postMessage("start:"+id);
     }
     let watch=null,guideId=0,tracking=false,cueText="",muted=false;
@@ -3917,6 +4047,7 @@
             near=null;$("input").blur();
             return search(query,true,false,true);
         }
+        if(key==="hear-stop")return stopVoice();
         if(key.startsWith("sort-")){placeSort=key.slice(5);return resort?.();}
         if(near?.places && (key==="near-name" || key==="near-center")){
             $("input").blur();
@@ -4156,7 +4287,7 @@
         case "set-display":case "set-navigation":case "set-privacy":case "set-offline":case "set-services":return settingsPanel(key.slice(4));
         case "keep-tolls":case "keep-highways":case "keep-unpaved":{const o=driveOptions(),k=key.slice(5);o[k]=!o[k];localStorage.setItem("map.drive.avoid",JSON.stringify(o));return settingsPanel();}
         case "theme-auto":case "theme-light":case "theme-dark":localStorage.setItem("map.theme",key.slice(6));applyTheme();render();return settingsPanel();
-        case "units-auto":case "units-mi":case "units-km":localStorage.setItem("map.units",key.slice(6));return settingsPanel();
+        case "units-auto":case "units-mi":case "units-km":localStorage.setItem("map.units",key.slice(6));applyTheme();return settingsPanel();
         case "clear-recent-set":if(confirm("Clear the places you used lately from this phone?")){localStorage.removeItem("map.recent");toast("Recent places cleared.");}return;
         case "toggle-traffic":
             localStorage.setItem("map.traffic.share",localStorage.getItem("map.traffic.share")==="on"?"off":"on");return settingsPanel();
@@ -4421,7 +4552,7 @@
                 if(pick && pick.gap<26){trip.choice=pick.i;itinerary=trip.routes.drive=trip.alternatives[pick.i];return explore();}
             }
             if(near){
-                const hit=near.groups?.find(g=>distance(g.point,p)<=20/zoom);
+                const hit=near.groups?.find(g=>distance(g.point,p)<=20/zoom || (gl && Math.abs(g.x-tapPoint[0])<16 && tapPoint[1]>g.y-42 && tapPoint[1]<g.y+6));
                 if(hit?.items.length===1)select(hit.items[0]);
                 else if(hit){
                     const text=near.text,places=near.places;
