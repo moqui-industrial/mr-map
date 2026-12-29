@@ -414,3 +414,4 @@
 #field.gl:not(.expanded):not([data-sheet=full]):not(.searching) .content {touch-action:pan-x}
 #field.gl[data-view=search]:has(.duo) .rowline:has(h2) {margin:0;padding:0}
 #field.gl.expanded:not([data-view=idle]) .rail,#field.gl.expanded:not([data-view=idle]) .layers,#field.gl.expanded .chips {visibility:hidden}
+#field.gl.sos-here .tile-state {left:86px}

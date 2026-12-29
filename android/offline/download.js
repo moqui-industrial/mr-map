@@ -18,7 +18,10 @@ window.mapReader=(()=>{
             if(same){same.signals.push(signal);return same.promise;}
             const job={args,key,signals:[signal]};
             job.promise=new Promise((resolve,reject)=>{job.resolve=resolve;job.reject=reject;});
-            open.set(key,job);wait.push(job);next();
+            open.set(key,job);
+            // A tile of the map on the screen (it has a signal) goes before the reads of a route or a search.
+            if(signal)wait.unshift(job);else wait.push(job);
+            next();
             return job.promise;
         };
     }
